@@ -1,0 +1,222 @@
+//! Uses the real app from the keyboard on a project full of traps, and checks that nothing in the
+//! project changed and that nothing reached the network (docs/spec.md, section 5).
+//!
+//! `cargo test --features driver --test session`. On Linux it needs a display and `strace`.
+//! With `SESSION_PICTURE` set to a `.png` path, it saves a picture of the window. On Linux that needs
+//! `import`, from ImageMagick.
+
+#[path = "../../core/tests/common/mod.rs"]
+mod common;
+
+use common::{TempDir, build, snapshot};
+use serde_json::Value;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::thread::sleep;
+use std::time::Duration;
+
+const APP: &str = env!("CARGO_BIN_EXE_readtree");
+
+struct App {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl App {
+    fn start(mut command: Command) -> Self {
+        command.env("GPUI_KIT_DRIVER", "stdin");
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            stdin,
+            stdout,
+        }
+    }
+    fn ask(&mut self, line: &str) -> Value {
+        writeln!(self.stdin, "{line}").unwrap();
+        let mut reply = String::new();
+        self.stdout.read_line(&mut reply).unwrap();
+        serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{line}: {e}: {reply:?}"))
+    }
+    fn tell(&mut self, line: &str) -> Value {
+        let reply = self.ask(line);
+        assert_eq!(reply["ok"], true, "{line}: {reply}");
+        reply
+    }
+}
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Writes a line to a file for each connection it sees.
+struct Watch {
+    log: std::path::PathBuf,
+    polling: Option<Child>,
+}
+
+impl Watch {
+    /// The command that runs `program`, and the watch over it.
+    fn over(program: &str, log: &Path) -> (Command, Self) {
+        let mut watch = Self {
+            log: log.into(),
+            polling: None,
+        };
+        if cfg!(target_os = "linux") {
+            // Sees every call, however short.
+            let mut strace = Command::new("strace");
+            strace.args([
+                "-f",
+                "-qq",
+                "-e",
+                "trace=connect,sendto,sendmsg,sendmmsg",
+                "-o",
+            ]);
+            strace.arg(log).arg(program);
+            return (strace, watch);
+        }
+        // Looks several times per second, so a very short connection could be missed. It starts before
+        // the program. The names are the ones of the app and of this test, which makes a connection too.
+        let mut poll = if cfg!(windows) {
+            let mut c = Command::new("powershell");
+            // Windows itself connects to shared folders, so the address counts for any process.
+            c.args(["-NoProfile", "-Command", &format!(
+                "while ($true) {{ $ids = (Get-Process readtree, session-* -ErrorAction SilentlyContinue).Id; \
+                 Get-NetTCPConnection -ErrorAction SilentlyContinue | \
+                 Where-Object {{ $_.OwningProcess -in $ids -or $_.RemoteAddress -eq '{}' }} | \
+                 ForEach-Object {{ \"tcp $($_.OwningProcess) $($_.RemoteAddress):$($_.RemotePort)\" }}; \
+                 Get-NetUDPEndpoint -ErrorAction SilentlyContinue | \
+                 Where-Object {{ $_.OwningProcess -in $ids }} | \
+                 ForEach-Object {{ \"udp $($_.OwningProcess) $($_.LocalPort)\" }}; \
+                 Start-Sleep -Milliseconds 100 }}", common::OTHER_COMPUTER)]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "while :; do lsof -nP -a -i -c readtree -c session- | grep -v ^COMMAND; sleep 0.1; done"]);
+            c
+        };
+        poll.stdout(File::create(log).unwrap())
+            .stderr(Stdio::null());
+        watch.polling = Some(poll.spawn().unwrap());
+        (Command::new(program), watch)
+    }
+    fn seen(&self) -> Vec<String> {
+        let log = fs::read_to_string(&self.log).unwrap_or_default();
+        let internet = |l: &&str| !cfg!(target_os = "linux") || l.contains("AF_INET");
+        log.lines().filter(internet).map(String::from).collect()
+    }
+    /// An empty list only means something if the same watch does see a connection.
+    fn check_that_it_works(&self) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        if cfg!(target_os = "linux") {
+            let connect = format!("exec 3<>/dev/tcp/127.0.0.1/{}", address.port());
+            let (mut bash, watch) = Self::over("bash", &self.log.with_extension("control"));
+            assert!(bash.args(["-c", &connect]).status().unwrap().success());
+            assert!(!watch.seen().is_empty(), "strace did not see a connection");
+            return;
+        }
+        let _connection = std::net::TcpStream::connect(address).unwrap();
+        for _ in 0..300 {
+            if !self.seen().is_empty() {
+                return;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        panic!("the watch did not see a connection");
+    }
+}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if let Some(polling) = &mut self.polling {
+            let _ = polling.kill();
+            let _ = polling.wait();
+        }
+    }
+}
+
+#[test]
+fn a_session_changes_nothing_and_connects_to_nothing() {
+    let dir = TempDir::new("session");
+    let project = build(&dir.0);
+    let logs = TempDir::new("session-log");
+    let before = snapshot(&dir.0);
+
+    let (mut command, watch) = Watch::over(APP, &logs.0.join("connections.txt"));
+    command.arg(&project);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    // One row for each file and folder, without `.git`. Enter expands a folder and opens a file.
+    let shown = |p: &&std::path::PathBuf| {
+        p.strip_prefix(&project)
+            .is_ok_and(|r| !r.as_os_str().is_empty() && !r.starts_with(".git"))
+    };
+    let rows = before.keys().filter(shown).count();
+    // Windows has the fewest: the fixture has 25 that every system can create.
+    assert!(rows >= 25, "{rows}");
+    for _ in 0..rows {
+        app.tell("key down enter");
+        app.tell("wait 100");
+    }
+    // The last row was reached from the keyboard, inside a folder that had to be expanded.
+    let last = app.tell("find role:treeitem label:last.txt");
+    assert_eq!(last["count"], 1, "{last}");
+    app.tell("click role:treeitem label:main.rs");
+    app.tell("wait 500");
+    let editor = app.tell("find role:multilinetextinput");
+    assert_eq!(
+        editor["elements"][0]["value"],
+        "fn main() {\n    println!(\"changed\");\n}\n"
+    );
+    // Typing in the editor changes nothing, and Tab leaves it.
+    app.tell("key tab x enter backspace");
+    let editor = app.tell("find role:multilinetextinput");
+    assert_eq!(editor["elements"][0]["focused"], true);
+    assert_eq!(
+        editor["elements"][0]["value"],
+        "fn main() {\n    println!(\"changed\");\n}\n"
+    );
+    // After the editor comes the fold button of the current line, and then the tree again.
+    for keys in ["key shift-tab", "key tab tab tab"] {
+        app.tell(keys);
+        assert_eq!(
+            app.tell("find role:tree")["elements"][0]["focused"],
+            true,
+            "{keys}"
+        );
+    }
+    app.tell("key tab");
+    if let Ok(picture) = std::env::var("SESSION_PICTURE") {
+        if cfg!(target_os = "linux") {
+            // GPUI cannot save its own picture on Linux, so this takes one of the whole screen.
+            let mut import = Command::new("import");
+            assert!(
+                import
+                    .args(["-window", "root", &picture])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        } else {
+            app.tell(&format!("screenshot '{picture}'"));
+        }
+    }
+    app.tell("quit");
+    let status = app.child.wait().unwrap();
+    assert!(status.success(), "{status}");
+
+    assert_eq!(watch.seen(), Vec::<String>::new(), "connections");
+    watch.check_that_it_works();
+    assert_eq!(before, snapshot(&dir.0));
+}

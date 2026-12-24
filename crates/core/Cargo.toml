@@ -1,0 +1,9 @@
+[package]
+name = "readtree-core"
+description = "Reads projects from the disk for Readtree. It never writes to them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true

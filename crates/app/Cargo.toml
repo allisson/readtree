@@ -1,0 +1,47 @@
+[package]
+name = "readtree"
+description = "A read-only code browser."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Lets a test control the real window. Never enable it in a published build.
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+readtree-core = { path = "../core" }
+# Both are updated on purpose, in a separate change (docs/spec.md, section 7).
+gpui = "=0.3.0"
+gpui-kit = { version = "=1.1.0", features = [
+    "tree-sitter-bash",
+    "tree-sitter-c",
+    "tree-sitter-cpp",
+    "tree-sitter-csharp",
+    "tree-sitter-css",
+    "tree-sitter-go",
+    "tree-sitter-html",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-markdown",
+    "tree-sitter-php",
+    "tree-sitter-python",
+    "tree-sitter-ruby",
+    "tree-sitter-rust",
+    "tree-sitter-sql",
+    "tree-sitter-toml",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+    "tree-sitter-yaml",
+] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[[test]]
+name = "session"
+harness = true
+required-features = ["driver"]

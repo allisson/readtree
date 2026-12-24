@@ -1,0 +1,2 @@
+# The same bytes on every system, so a test that reads a file sees the same text on Windows.
+* text=auto eol=lf

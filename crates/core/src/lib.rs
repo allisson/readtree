@@ -1,0 +1,125 @@
+//! Everything Readtree reads from the disk goes through this crate. It has no function that writes.
+//!
+//! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
+//! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
+
+mod path;
+mod read;
+
+pub use path::RelPath;
+pub use read::{Entry, Kind};
+
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+use std::{fmt, io};
+
+/// Files over this size are not opened yet: section 6 of the spec asks for a warning first.
+pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ProjectId(usize);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    NotFound,
+    NoPermission,
+    /// The path leaves the project, names another computer or is not a valid relative path.
+    Outside,
+    /// The symbolic links form a cycle.
+    LinkCycle,
+    NotAFolder,
+    NotAFile,
+    Binary,
+    UnsupportedEncoding,
+    TooLarge(u64),
+    Other(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for Error {}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::NotFound => Error::NotFound,
+            io::ErrorKind::PermissionDenied => Error::NoPermission,
+            io::ErrorKind::NotADirectory => Error::NotAFolder,
+            io::ErrorKind::IsADirectory => Error::NotAFile,
+            _ => Error::Other(e.to_string()),
+        }
+    }
+}
+
+struct Project {
+    /// The real path of the folder, without symbolic links.
+    root: PathBuf,
+    /// The folder as the person named it. A link inside the project may use this name.
+    named: PathBuf,
+}
+
+/// The open projects.
+#[derive(Default)]
+pub struct Core {
+    projects: RwLock<Vec<Project>>,
+}
+
+impl Core {
+    /// Opens the folders given in the command line of this process.
+    pub fn open_from_command_line(&self) -> Vec<Result<ProjectId, Error>> {
+        let folders = std::env::args_os().skip(1);
+        folders.map(|f| self.open(Path::new(&f))).collect()
+    }
+
+    /// Opens a folder the person chose in the system folder picker. `picker.rs` in the interface is the
+    /// only caller, and a test there keeps it that way.
+    pub fn open_picked(&self, folder: &Path) -> Result<ProjectId, Error> {
+        self.open(folder)
+    }
+
+    fn open(&self, folder: &Path) -> Result<ProjectId, Error> {
+        let named = std::path::absolute(folder)?;
+        let root = folder.canonicalize()?;
+        if !root.is_dir() {
+            return Err(Error::NotAFolder);
+        }
+        let mut projects = self.projects.write().unwrap();
+        let at = projects.iter().position(|p| p.root == root);
+        Ok(ProjectId(at.unwrap_or_else(|| {
+            projects.push(Project { root, named });
+            projects.len() - 1
+        })))
+    }
+
+    /// The name of the project's folder, to show on the screen.
+    pub fn name(&self, id: ProjectId) -> String {
+        self.with(id, |p| {
+            let name = p.root.file_name().unwrap_or(p.root.as_os_str());
+            name.to_string_lossy().into_owned()
+        })
+    }
+
+    /// Lists one folder: folders first, then by name. It does not read the folders inside it.
+    pub fn list(&self, id: ProjectId, folder: &RelPath) -> Result<Vec<Entry>, Error> {
+        let (root, named) = self.roots(id);
+        read::list(&root, &named, folder)
+    }
+
+    /// Reads a file as text, following a symbolic link only while it stays in the project.
+    pub fn read(&self, id: ProjectId, file: &RelPath) -> Result<String, Error> {
+        let (root, named) = self.roots(id);
+        read::read(&root, &named, file)
+    }
+
+    fn roots(&self, id: ProjectId) -> (PathBuf, PathBuf) {
+        self.with(id, |p| (p.root.clone(), p.named.clone()))
+    }
+
+    fn with<R>(&self, id: ProjectId, f: impl FnOnce(&Project) -> R) -> R {
+        // An id only comes from `open`, and projects are never removed, so it always exists.
+        f(&self.projects.read().unwrap()[id.0])
+    }
+}
