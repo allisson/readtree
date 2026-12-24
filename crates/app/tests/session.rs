@@ -2,7 +2,8 @@
 //! project changed and that nothing reached the network (docs/spec.md, section 5).
 //!
 //! `cargo test --features driver --test session`. On Linux it needs a display and `strace`.
-//! With `SESSION_PICTURE` set to a `.png` path, it saves a picture of the window.
+//! With `SESSION_PICTURE` set to a `.png` path, it saves a picture of the window. On Linux that needs
+//! `import`, from ImageMagick.
 
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
@@ -196,7 +197,19 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     }
     app.tell("key tab");
     if let Ok(picture) = std::env::var("SESSION_PICTURE") {
-        app.tell(&format!("screenshot '{picture}'"));
+        if cfg!(target_os = "linux") {
+            // GPUI cannot save its own picture on Linux, so this takes one of the whole screen.
+            let mut import = Command::new("import");
+            assert!(
+                import
+                    .args(["-window", "root", &picture])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        } else {
+            app.tell(&format!("screenshot '{picture}'"));
+        }
     }
     app.tell("quit");
     let status = app.child.wait().unwrap();
