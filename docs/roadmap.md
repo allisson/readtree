@@ -68,9 +68,10 @@ Project search comes last because it depends on reading files and on opening the
 - [ ] Make each screen work from the keyboard, with visible focus and support for reduced motion, from the start and in every phase.
 - [x] Open a folder and browse the tree (P1 with one project, C1), with or without Git (P3, reading only).
 - [ ] Show code with colors and line numbers (C2, C3).
-- [ ] Find in the file and go to a file by name (C4, C5).
+- [x] Find in the file and go to a file by name (C4, C5).
 - [x] Apply the Git ignore rules to the tree, reading the index so a tracked file never counts as ignored (C1).
-- [ ] Apply the same rules to go to file and search (C5, C8).
+- [x] Apply the same rules to go to file (C5).
+- [ ] Apply the same rules to the project search (C8).
 - [ ] Turn wrapping off for files with very long lines, with a notice.
 - [ ] Handle binary files, large files, encodings and read errors (C6).
 - [ ] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
@@ -178,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. Next, find in the file and go to a file by name.
+Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. Next, update the tree and the open file when the disk changes.

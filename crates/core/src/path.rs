@@ -35,6 +35,11 @@ impl RelPath {
         Self(self.0.join(name))
     }
 
+    /// The path on the disk, with no check. Only for a path that came from listing the folders.
+    pub(crate) fn under(&self, root: &Path) -> PathBuf {
+        root.join(&self.0)
+    }
+
     /// The last name, as it is on the disk. Empty for the project folder.
     pub(crate) fn file_name(&self) -> &OsStr {
         self.0.file_name().unwrap_or_default()

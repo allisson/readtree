@@ -9,9 +9,12 @@ use gix::bstr::{BStr, BString, ByteSlice};
 use gix::config::{File, Source, file::Metadata, file::includes, file::init};
 use gix::glob::pattern::Case;
 use gix::ignore::{Search, search::Ignore};
+use std::cell::OnceCell;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 struct Repo {
     /// The folder with the `.git` entry.
@@ -21,90 +24,168 @@ struct Repo {
     common_dir: PathBuf,
 }
 
+/// The repository of a folder, read once for all the folders inside it.
+struct Opened {
+    repo: Repo,
+    config: File,
+    case: Case,
+    /// Read only when a rule matches something.
+    index: OnceCell<Result<Option<gix::index::File>, Error>>,
+}
+
+/// The rules that apply inside one folder.
+pub(crate) struct Rules {
+    opened: Rc<Opened>,
+    /// The ones that the folder itself adds. They win over the ones above.
+    own: Search,
+    above: Option<Rc<Rules>>,
+    /// The folder is ignored. Git does not look inside it, so no rule there can bring a file back.
+    all: bool,
+}
+
 /// Marks the entries of `folder` that Git ignores. After an error or without Git, none is marked.
-///
-/// The repository is the nearest one, so a repository inside another follows its own rules.
 pub(crate) fn mark_ignored(folder: &Path, entries: &mut [Entry]) -> Result<(), Error> {
-    let Some(repo) = find(folder)? else {
+    let Some(rules) = Rules::of(folder)? else {
         return Ok(());
     };
-    let config = repo.common_dir.join("config");
-    let local_config = read(&config)?.unwrap_or_default();
-    // shortcut: files that the repository configuration includes are not read. Check each of their paths
-    // here if someone sets `core.excludesFile` that way.
-    let meta = Metadata::from(Source::Local);
-    let local_config = File::from_bytes_no_includes(&local_config, meta, Default::default())
-        .map_err(|e| Error::Other(e.to_string()))?;
-    let case = match local_config.boolean("core.ignoreCase") {
-        Ok(Some(true)) => Case::Fold,
-        _ => Case::Sensitive,
-    };
-
-    let mut rules = Search::default();
-    let mut add = |file: &Path, base: Option<&Path>| -> Result<(), Error> {
-        let bytes = read(file)?.unwrap_or_default();
-        Ok(rules.add_patterns_buffer(&bytes, file, base, Ignore::default())?)
-    };
-    // The last rule that matches wins, so the order goes from the weakest file to the strongest.
-    if let Some(file) = excludes_file(&repo, &local_config)? {
-        add(&file, None)?;
-    }
-    add(&repo.common_dir.join("info/exclude"), None)?;
-
-    let inside = folder.strip_prefix(&repo.workdir).unwrap_or(Path::new(""));
-    let mut dir = repo.workdir.clone();
-    let mut prefix = BString::default();
-    let mut all = false;
-    for part in std::iter::once(None).chain(inside.iter().map(Some)) {
-        if let Some(name) = part {
-            dir.push(name);
-            prefix.extend_from_slice(&bytes_of(name.as_ref())?);
-            if is_match(&rules, prefix.as_bstr(), true, case) {
-                // Git does not look inside an ignored folder, so no rule there can bring a file back.
-                all = true;
-                break;
-            }
-            prefix.push(b'/');
-        }
-        let file = dir.join(".gitignore");
-        // Like Git, it does not follow a link here.
-        if fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
-            let bytes = read(&file)?.unwrap_or_default();
-            rules.add_patterns_buffer(&bytes, &file, Some(&repo.workdir), Ignore::default())?;
-        }
-    }
-
-    let mut prefix = bytes_of(inside)?;
-    if !prefix.is_empty() {
-        prefix.push(b'/');
-    }
-    let mut ignored = vec![];
-    for (ix, entry) in entries.iter().enumerate() {
-        let mut path = prefix.clone();
-        path.extend_from_slice(&bytes_of(entry.path.file_name().as_ref())?);
-        if all || is_match(&rules, path.as_bstr(), entry.kind == Kind::Folder, case) {
-            ignored.push((ix, path));
-        }
-    }
-    if ignored.is_empty() {
-        return Ok(());
-    }
-    // shortcut: names are compared byte by byte. A tracked file whose name on disk differs in case or in
-    // Unicode form from the index would show as ignored, if a rule also matches it.
-    let index = index(&repo, &local_config)?;
-    for (ix, path) in ignored {
-        let path = path.as_bstr();
-        entries[ix].ignored = !index
-            .as_ref()
-            .is_some_and(|i| i.entry_range(path).is_some() || i.path_is_directory(path));
+    let names = entries
+        .iter()
+        .map(|e| (e.path.file_name(), e.kind == Kind::Folder));
+    let ignored = rules.ignored(folder, names)?;
+    for (entry, ignored) in entries.iter_mut().zip(ignored) {
+        entry.ignored = ignored;
     }
     Ok(())
 }
 
-fn is_match(rules: &Search, path: &BStr, folder: bool, case: Case) -> bool {
-    rules
-        .pattern_matching_relative_path(path, Some(folder), case)
-        .is_some_and(|m| !m.pattern.is_negative())
+impl Rules {
+    /// Reads the repository of `folder`: the nearest one, so a repository inside another follows its own
+    /// rules. `None` without Git.
+    pub(crate) fn of(folder: &Path) -> Result<Option<Rc<Self>>, Error> {
+        let Some(repo) = find(folder)? else {
+            return Ok(None);
+        };
+        let config = read(&repo.common_dir.join("config"))?.unwrap_or_default();
+        // shortcut: files that the repository configuration includes are not read. Check each of their paths
+        // here if someone sets `core.excludesFile` that way.
+        let meta = Metadata::from(Source::Local);
+        let config = File::from_bytes_no_includes(&config, meta, Default::default())
+            .map_err(|e| Error::Other(e.to_string()))?;
+        let case = match config.boolean("core.ignoreCase") {
+            Ok(Some(true)) => Case::Fold,
+            _ => Case::Sensitive,
+        };
+
+        let mut own = Search::default();
+        let mut add = |file: &Path| -> Result<(), Error> {
+            let bytes = read(file)?.unwrap_or_default();
+            Ok(own.add_patterns_buffer(&bytes, file, None, Ignore::default())?)
+        };
+        // The last rule that matches wins, so the order goes from the weakest file to the strongest.
+        if let Some(file) = excludes_file(&repo, &config)? {
+            add(&file)?;
+        }
+        add(&repo.common_dir.join("info/exclude"))?;
+
+        let mut dir = repo.workdir.clone();
+        add_gitignore(&mut own, &dir, &repo.workdir)?;
+        let inside = folder.strip_prefix(&dir).unwrap_or(Path::new(""));
+        let mut rules = Rc::new(Self {
+            opened: Rc::new(Opened {
+                repo,
+                config,
+                case,
+                index: OnceCell::new(),
+            }),
+            own,
+            above: None,
+            all: false,
+        });
+        for name in inside {
+            dir.push(name);
+            rules = rules.enter(&dir)?;
+        }
+        Ok(Some(rules))
+    }
+
+    /// The rules of a folder directly inside this one, in the same repository.
+    pub(crate) fn enter(self: &Rc<Self>, folder: &Path) -> Result<Rc<Self>, Error> {
+        if self.all {
+            return Ok(self.clone());
+        }
+        let workdir = &self.opened.repo.workdir;
+        let path = bytes_of(folder.strip_prefix(workdir).unwrap_or(folder))?;
+        let all = self.is_match(path.as_bstr(), true);
+        let mut own = Search::default();
+        if !all && !add_gitignore(&mut own, folder, workdir)? {
+            return Ok(self.clone());
+        }
+        Ok(Rc::new(Self {
+            opened: self.opened.clone(),
+            own,
+            above: Some(self.clone()),
+            all,
+        }))
+    }
+
+    /// Which of the names in `folder` are ignored. The flag of each one says that it is a folder.
+    pub(crate) fn ignored<'a>(
+        &self,
+        folder: &Path,
+        names: impl Iterator<Item = (&'a OsStr, bool)>,
+    ) -> Result<Vec<bool>, Error> {
+        let Opened {
+            repo,
+            config,
+            index: tracked,
+            ..
+        } = &*self.opened;
+        let mut prefix = bytes_of(folder.strip_prefix(&repo.workdir).unwrap_or(folder))?;
+        if !prefix.is_empty() {
+            prefix.push(b'/');
+        }
+        names
+            .map(|(name, is_folder)| {
+                let mut path = prefix.clone();
+                path.extend_from_slice(&bytes_of(name.as_ref())?);
+                let path = path.as_bstr();
+                if !self.all && !self.is_match(path, is_folder) {
+                    return Ok(false);
+                }
+                // shortcut: names are compared byte by byte. A tracked file whose name on disk differs in
+                // case or in Unicode form from the index would show as ignored, if a rule also matches it.
+                match tracked.get_or_init(|| index(repo, config)) {
+                    Ok(index) => Ok(!index.as_ref().is_some_and(|i| {
+                        i.entry_range(path).is_some() || i.path_is_directory(path)
+                    })),
+                    Err(e) => Err(e.clone()),
+                }
+            })
+            .collect()
+    }
+
+    fn is_match(&self, path: &BStr, folder: bool) -> bool {
+        std::iter::successors(Some(self), |rules| rules.above.as_deref())
+            .find_map(|rules| {
+                let case = self.opened.case;
+                rules
+                    .own
+                    .pattern_matching_relative_path(path, Some(folder), case)
+            })
+            .is_some_and(|m| !m.pattern.is_negative())
+    }
+}
+
+/// Adds the rules in the `.gitignore` of `folder`, and says if there is one.
+fn add_gitignore(rules: &mut Search, folder: &Path, workdir: &Path) -> Result<bool, Error> {
+    let file = folder.join(".gitignore");
+    // Like Git, it does not follow a link here.
+    if !fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+        return Ok(false);
+    }
+    let bytes = read(&file)?.unwrap_or_default();
+    rules.add_patterns_buffer(&bytes, &file, Some(workdir), Ignore::default())?;
+    Ok(true)
 }
 
 /// The path as Git writes it, with `/` on every system.

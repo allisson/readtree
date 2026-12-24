@@ -19,10 +19,12 @@ fn write(dir: &Path, name: &str, text: &str) {
 }
 
 /// Every file, and the ones marked as ignored. The folders marked go in the third list.
+/// It also checks that go to file finds the others, except the links.
 fn marked(folder: &Path) -> [BTreeSet<String>; 3] {
     let core = Core::default();
     let id = core.open_picked(folder).unwrap();
     let [mut files, mut ignored, mut folders] = [const { BTreeSet::new() }; 3];
+    let mut to_find = BTreeSet::new();
     let mut todo = vec![RelPath::root()];
     while let Some(at) = todo.pop() {
         for entry in core.list(id, &at).unwrap() {
@@ -36,10 +38,16 @@ fn marked(folder: &Path) -> [BTreeSet<String>; 3] {
             }
             if entry.ignored {
                 ignored.insert(path.clone());
+            } else if entry.kind == Kind::File {
+                to_find.insert(path.clone());
             }
             files.insert(path);
         }
     }
+    let all = core.files(id).unwrap();
+    let found: Vec<_> = all.find("", usize::MAX);
+    assert_eq!(found.len(), to_find.len(), "{}", folder.display());
+    assert_eq!(to_find, found.iter().map(|p| p.to_string()).collect());
     [files, ignored, folders]
 }
 
