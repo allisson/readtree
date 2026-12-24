@@ -1,7 +1,7 @@
 //! Lists folders and reads files.
 
 use crate::path::{RelPath, is_link, resolve};
-use crate::{Error, MAX_FILE_BYTES};
+use crate::{Error, MAX_FILE_BYTES, git};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -26,14 +26,17 @@ pub struct Entry {
     pub name: String,
     pub path: RelPath,
     pub kind: Kind,
+    /// Git ignores it, and it is not tracked.
+    pub ignored: bool,
 }
 
 pub(crate) fn list(root: &Path, named: &Path, folder: &RelPath) -> Result<Vec<Entry>, Error> {
     if is_link(root, folder)? {
         return Err(Error::NotAFolder);
     }
+    let real = resolve(root, named, folder)?;
     let mut entries = vec![];
-    for item in fs::read_dir(resolve(root, named, folder)?)? {
+    for item in fs::read_dir(&real)? {
         let item = item?;
         let name = item.file_name();
         if name == ".git" {
@@ -42,8 +45,15 @@ pub(crate) fn list(root: &Path, named: &Path, folder: &RelPath) -> Result<Vec<En
         let path = folder.child(&name);
         let kind = kind(root, named, &path, item.file_type()?);
         let name = name.to_string_lossy().into_owned();
-        entries.push(Entry { name, path, kind });
+        entries.push(Entry {
+            name,
+            path,
+            kind,
+            ignored: false,
+        });
     }
+    // Without the rules, the folder still shows, with nothing dimmed.
+    let _ = git::mark_ignored(&real, &mut entries);
     entries.sort_by_cached_key(|e| {
         (
             e.kind != Kind::Folder,

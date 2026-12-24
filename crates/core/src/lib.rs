@@ -3,6 +3,7 @@
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
 
+mod git;
 mod path;
 mod read;
 

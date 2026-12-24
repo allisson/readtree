@@ -58,18 +58,19 @@ Throwaway prototypes, with no final interface.
 Project search comes last because it depends on reading files and on opening them at the right line.
 
 - [x] Create the repository with the MIT license and a README.
-- [ ] Set up continuous integration on all three systems.
+- [x] Set up continuous integration on all three systems.
 - [x] Create the workspace with two crates, the core and the GPUI interface, with fixed versions of `gpui` and `gpui-kit`.
 - [x] Make continuous integration fail if the interface crate uses `std::fs`, `std::process` or `std::net`.
 - [x] Create the test that proves nothing changed in the project, including `.git`.
-- [ ] Create the test that proves the app makes no network calls on its own, including the ones Windows makes for it when a path names another computer (spec, section 5).
+- [x] Create the test that proves the app makes no network calls on its own, including the ones Windows makes for it when a path names another computer (spec, section 5).
 - [x] Validate every path in the core and apply the symbolic link rules, with tests that include a cycle (spec, sections 4.2 and 5).
 - [x] Let only the core add projects, and accept only project identifiers and relative paths from the interface (spec, section 5).
 - [ ] Make each screen work from the keyboard, with visible focus and support for reduced motion, from the start and in every phase.
 - [x] Open a folder and browse the tree (P1 with one project, C1), with or without Git (P3, reading only).
 - [ ] Show code with colors and line numbers (C2, C3).
 - [ ] Find in the file and go to a file by name (C4, C5).
-- [ ] Apply the Git ignore rules to the tree, go to file and search, reading the index so tracked files are never left out (C1, C5, C8).
+- [x] Apply the Git ignore rules to the tree, reading the index so a tracked file never counts as ignored (C1).
+- [ ] Apply the same rules to go to file and search (C5, C8).
 - [ ] Turn wrapping off for files with very long lines, with a notice.
 - [ ] Handle binary files, large files, encodings and read errors (C6).
 - [ ] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
@@ -177,4 +178,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. Next, see continuous integration pass on the three systems, and then apply the Git ignore rules.
+Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. Next, find in the file and go to a file by name.

@@ -157,21 +157,31 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     command.arg(&project);
     let mut app = App::start(command);
     app.tell("wait 1000");
+    // The size of a small screen, so that every computer shows the same rows.
+    app.tell("resize 1000 500");
     // One row for each file and folder, without `.git`. Enter expands a folder and opens a file.
     let shown = |p: &&std::path::PathBuf| {
         p.strip_prefix(&project)
-            .is_ok_and(|r| !r.as_os_str().is_empty() && !r.starts_with(".git"))
+            .is_ok_and(|r| !r.as_os_str().is_empty() && r.iter().all(|name| name != ".git"))
     };
     let rows = before.keys().filter(shown).count();
-    // Windows has the fewest: the fixture has 25 that every system can create.
-    assert!(rows >= 25, "{rows}");
+    // Windows has the fewest: the fixture has 33 that every system can create.
+    assert!(rows >= 33, "{rows}");
     for _ in 0..rows {
         app.tell("key down enter");
         app.tell("wait 100");
     }
-    // The last row was reached from the keyboard, inside a folder that had to be expanded.
+    // Only the rows on the screen can be found, so it goes back to the first one.
+    for _ in 1..rows {
+        app.tell("key up");
+    }
+    app.tell("wait 200");
+    // This row was reached from the keyboard, inside a folder that had to be expanded.
     let last = app.tell("find role:treeitem label:last.txt");
     assert_eq!(last["count"], 1, "{last}");
+    // `traps` is open and pushes `main.rs` off a small screen, so this closes it.
+    app.tell("click role:treeitem label:traps");
+    app.tell("wait 200");
     app.tell("click role:treeitem label:main.rs");
     app.tell("wait 500");
     let editor = app.tell("find role:multilinetextinput");
