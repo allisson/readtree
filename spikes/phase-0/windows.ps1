@@ -1,12 +1,13 @@
-# Runs on a GitHub runner, which has no GPU: Windows draws on the CPU (WARP). Read the times as "works", not as speed.
-param([ValidateSet('gpui', 'core')] $part)
+# gpui and core run on a GitHub runner, which has no GPU: Windows draws on the CPU (WARP). Read the times as "works", not as speed.
+# package builds a folder that runs notebook on any Windows 10 or 11 PC, with nothing to install. notebook must work in PowerShell 5.1.
+param([ValidateSet('gpui', 'core', 'package', 'notebook')] $part)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $out = (New-Item -ItemType Directory -Force out).FullName
 
 # Starts a program, stops it after $secs and prints what it wrote. $during runs twice a second while it is open.
 function Run($name, $exe, $argList, $vars, $secs, $during) {
-  foreach ($k in 'MODE', 'ONLY', 'SECS', 'SHOTS') { [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+  foreach ($k in 'MODE', 'ONLY', 'SECS', 'SHOTS', 'DOCS') { [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
   $options = @{ FilePath = $exe; PassThru = $true; NoNewWindow = $true; RedirectStandardOutput = "$out/$name.txt"; RedirectStandardError = "$out/$name.err.txt" }
   if ($argList) { $options.ArgumentList = $argList }
   $p = Start-Process @options
@@ -18,6 +19,17 @@ function Run($name, $exe, $argList, $vars, $secs, $during) {
   Get-Content "$out/$name.txt", "$out/$name.err.txt" -TotalCount 60 | ForEach-Object { $_.Substring(0, [Math]::Min(900, $_.Length)) } | Write-Host
 }
 
+function Watch-Connections($bench) {
+  $script:net = @(); $script:memory = ''
+  Run 'connections' $bench $null @{ SECS = '10' } 40 {
+    param($p)
+    $script:net += Get-NetTCPConnection -OwningProcess $p.Id -ErrorAction SilentlyContinue | ForEach-Object { "tcp $($_.RemoteAddress):$($_.RemotePort)" }
+    $script:net += Get-NetUDPEndpoint -OwningProcess $p.Id -ErrorAction SilentlyContinue | ForEach-Object { "udp $($_.LocalPort)" }
+    $p.Refresh(); if (-not $p.HasExited) { $script:memory = "private $([int]($p.PrivateMemorySize64 / 1MB)) MB, working set $([int]($p.WorkingSet64 / 1MB)) MB" }
+  }
+  Write-Host "memory: $memory"; Write-Host "connections: $(if ($net) { ($net | Sort-Object -Unique) -join ', ' } else { 'none' })"
+}
+
 if ($part -eq 'gpui') {
   Get-CimInstance Win32_VideoController | ForEach-Object { Write-Host "video: $($_.Name)" }
   Push-Location gpui
@@ -27,14 +39,7 @@ if ($part -eq 'gpui') {
   $bench = Resolve-Path gpui-bench.exe
   foreach ($i in 1..3) { Run "empty-$i" $bench $null @{ SECS = '2' } 30 }
 
-  $script:net = @(); $script:memory = ''
-  Run 'connections' $bench $null @{ SECS = '10' } 40 {
-    param($p)
-    $script:net += Get-NetTCPConnection -OwningProcess $p.Id -ErrorAction SilentlyContinue | ForEach-Object { "tcp $($_.RemoteAddress):$($_.RemotePort)" }
-    $script:net += Get-NetUDPEndpoint -OwningProcess $p.Id -ErrorAction SilentlyContinue | ForEach-Object { "udp $($_.LocalPort)" }
-    $p.Refresh(); if (-not $p.HasExited) { $script:memory = "private $([int]($p.PrivateMemorySize64 / 1MB)) MB, working set $([int]($p.WorkingSet64 / 1MB)) MB" }
-  }
-  Write-Host "memory: $memory"; Write-Host "connections: $(if ($net) { ($net | Sort-Object -Unique) -join ', ' } else { 'none' })"
+  Watch-Connections $bench
 
   foreach ($only in 'diff', '1mb', '5mb', 'one-line-plain', 'one-line-colors') { Run "bench-$only" $bench $null @{ MODE = 'bench'; ONLY = $only } 90 }
   Run 'shots' (Resolve-Path gpui-shots.exe) $null @{ MODE = 'shots'; SHOTS = $out } 90
@@ -63,4 +68,28 @@ if ($part -eq 'core') {
     if ($step -eq 12) { Remove-Item library/zz.txt }
   }
   Pop-Location
+}
+
+if ($part -eq 'package') {
+  $env:RUSTFLAGS = '-C target-feature=+crt-static' # a new PC may not have the Visual C++ runtime
+  Push-Location gpui; cargo build --release; Pop-Location
+  Copy-Item gpui/target/release/phase0-gpui.exe, windows.ps1 $out
+  Copy-Item markdown $out -Recurse
+  Set-Content "$out/test.cmd" -Encoding ascii -Value '@cd /d "%~dp0"', '@powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\windows.ps1 notebook *>&1 | Tee-Object results.txt"', '@pause'
+  Push-Location $out; cmd /c 'test.cmd < nul'; Pop-Location # proves that the package runs, before anyone downloads it
+  if (-not (Select-String -Quiet 'markdown \(exit 0\)' "$out/results.txt")) { throw 'the package did not finish its tests' }
+  Remove-Item "$out/out", "$out/results.txt" -Recurse
+}
+
+if ($part -eq 'notebook') {
+  $os = Get-CimInstance Win32_OperatingSystem
+  Write-Host "system: $($os.Caption) $($os.Version), $([int]($os.TotalVisibleMemorySize / 1MB)) GB, $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)"
+  Get-CimInstance Win32_VideoController | ForEach-Object { Write-Host "video: $($_.Name), driver $($_.DriverVersion), $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) at $($_.CurrentRefreshRate) Hz" }
+  $bench = Resolve-Path phase0-gpui.exe
+  foreach ($i in 1..3) { Run "empty-$i" $bench $null @{ SECS = '2' } 30 }
+  Watch-Connections $bench
+  foreach ($only in 'diff', '1mb', '5mb', 'one-line-colors') { Run "bench-$only" $bench $null @{ MODE = 'bench'; ONLY = $only } 90 }
+  Run 'markdown' $bench $null @{ MODE = 'markdown'; DOCS = 'markdown:README.md' } 60
+  Write-Host 'Now scroll the window by hand, then close it.'
+  Run 'by-hand' $bench $null @{ MODE = 'try' } $(if ($env:CI) { 10 } else { 600 })
 }

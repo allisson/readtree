@@ -1,7 +1,10 @@
 //! The viewer measurements of ../viewer, on GPUI. Same texts, window size and scroll steps.
 //! MODE=bench measures frames, MODE=shots (feature "shots") times the colors and saves pictures to SHOTS.
+//! MODE=try opens the large diff to scroll by hand, and prints the late frames of each scroll.
 //! Any other value opens an empty window for SECS seconds.
+//! MODE=markdown opens each `folder:file` of DOCS (separated by commas).
 extern crate gpui_kit as gpui;
+mod markdown;
 use futures::channel::oneshot;
 use gpui_kit::component::diff::{Diff, DiffFile, DiffLinePosition, DiffMode, DiffSide, DiffState};
 use gpui_kit::component::input::{Editor, EditorState};
@@ -43,13 +46,14 @@ fn patch() -> (String, usize) {
     (out, hunks.len())
 }
 
-enum Shown { Empty, File(Entity<EditorState>), Diff(Entity<DiffState>) }
+enum Shown { Empty, Doc(markdown::Doc), File(Entity<EditorState>), Diff(Entity<DiffState>) }
 struct Host(Shown);
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let el = div().size_full().bg(white());
         match &self.0 {
             Shown::Empty => el,
+            Shown::Doc(d) => el.child(d.view()),
             Shown::File(s) => el.child(Editor::new(s).readonly(true).h(relative(1.)).appearance(false)),
             Shown::Diff(s) => el.child(Diff::new(s).size_full()),
         }
@@ -165,6 +169,22 @@ impl Bench {
         self.show(|_, _| Shown::Empty).await;
     }
 
+    /// Counts only the frames near a change of the first visible line, so that waiting for the person is not measured.
+    async fn by_hand(&mut self) {
+        let mut state = None;
+        self.show(|_, cx| { let s = Self::diff_state(&patch().0, DiffMode::Split, cx); state = Some(s.clone()); Shown::Diff(s) }).await;
+        let s = state.unwrap();
+        let (mut last, mut line, mut still, mut times) = (Instant::now(), None, 0, vec![]);
+        loop {
+            self.frame().await;
+            let ms = last.elapsed().as_secs_f64() * 1000.;
+            last = Instant::now();
+            let now = self.update(|_, cx| s.read(cx).top_visible_line(DiffSide::Modified).map(|p| p.line()));
+            if now == line { still += 1 } else { still = 0; line = now }
+            if still < 6 { times.push(ms) } else if times.len() > 30 { println!("scroll frames={} line={line:?} {}", times.len(), stats(&times)); times.clear() } else { times.clear() }
+        }
+    }
+
     async fn bench(&mut self) {
         profiler::set_trace_enabled(true);
         let (big, line, mb) = (code(5_000_000, "\n"), code(3_000_000, ""), code(1_000_000, "\n"));
@@ -221,10 +241,11 @@ fn main() {
     let start = Instant::now();
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
         let bounds = Bounds::new(point(px(200.), px(100.)), size(px(1200.), px(800.)));
         // On top and without the frame limits, so that working in another window does not change the numbers.
         let mode = std::env::var("MODE").unwrap_or_default();
-        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), focus: false, kind: WindowKind::PopUp, inactive_frame_interval: None, low_power_frame_interval: None, thermal_frame_interval: None, ..Default::default() };
+        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), focus: mode == "try", kind: if mode == "try" { WindowKind::Normal } else { WindowKind::PopUp }, inactive_frame_interval: None, low_power_frame_interval: None, thermal_frame_interval: None, ..Default::default() };
         gpui_kit::open_window(options, cx, move |window, cx| {
             let host = cx.new(|_| Host(Shown::Empty));
             let view = host.clone();
@@ -234,6 +255,8 @@ fn main() {
                 println!("ready_ms={} pid={}", start.elapsed().as_millis(), std::process::id());
                 match mode.as_str() {
                     "bench" => b.bench().await,
+                    "try" => b.by_hand().await,
+                    "markdown" => b.markdown().await,
                     "shots" => b.shots().await,
                     _ => b.cx.background_executor().timer(Duration::from_secs(std::env::var("SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(10))).await,
                 }
