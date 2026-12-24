@@ -85,7 +85,7 @@ Term `HashMap`, 4,839 matching lines, the same number as `rg`. Files over 5 MB a
 | `grep-searcher`, macOS, new copy of the files | 2.8 to 6.8 ms | 1.10 to 1.15 s |
 | `grep-searcher`, Linux, warm | 1.8 to 1.9 ms | 71 ms |
 
-- The speed is the same, so `grep-searcher` wins: it already handles line numbers, binary files and encodings.
+- The speed is the same, so `grep-searcher` wins: it already handles line numbers, binary files and encodings. Phase 1 used `regex` instead, on the files and the text that the core already reads (spec, section 7).
 - Cancelling after 100 ms stopped the search at 110 ms.
 - 14 tracked files match an ignore rule in this repository, so adding them back from the index matters.
 - The "new copy" row is an approximation of a cold cache. A real one needs `sudo purge` or a restart.

@@ -16,3 +16,4 @@ gix = { version = "0.91", default-features = false, features = [
     "sha256",
 ] }
 notify = "9.0.1"
+regex = "1.13"

@@ -3,8 +3,9 @@
 use crate::Error;
 use crate::git::Rules;
 use crate::path::RelPath;
+use crate::read;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// The files of a project, without what Git ignores and without symbolic links.
@@ -47,22 +48,47 @@ impl Files {
 /// Reads every folder of the project, except the ones that Git ignores. A folder that cannot be read is
 /// left out: the tree shows its error.
 ///
-/// shortcut: it goes to the end even if the project closes meanwhile, and has no limit. Add a way to cancel
-/// it with the project search (C8), which needs one too.
+/// shortcut: it goes to the end even if the project closes meanwhile. Stop it when projects can close, in
+/// phase 2.
 pub(crate) fn files(root: &Path) -> Result<Files, Error> {
-    let mut files = vec![];
-    let mut todo: Vec<(RelPath, Option<Rc<Rules>>)> = vec![(RelPath::root(), None)];
-    while let Some((folder, above)) = todo.pop() {
-        let at_root = folder == RelPath::root();
-        let dir = folder.under(root);
-        let items = match fs::read_dir(&dir) {
-            Err(e) if at_root => return Err(e.into()),
-            Err(_) => continue,
-            Ok(items) => items,
+    let file = |path: RelPath| {
+        let text = path.to_string().to_lowercase();
+        let name = text.rfind('/').map_or(0, |at| at + 1);
+        File { path, text, name }
+    };
+    Ok(Files(Walk::new(root)?.map(file).collect()))
+}
+
+/// Gives the files one by one in the order of the tree, reading each folder only when it gets there.
+pub(crate) struct Walk {
+    root: PathBuf,
+    /// The next one is the last.
+    todo: Vec<Step>,
+    /// Folders that could not be read.
+    pub unread: usize,
+}
+
+enum Step {
+    Folder(RelPath, Option<Rc<Rules>>),
+    File(RelPath),
+}
+
+impl Walk {
+    pub fn new(root: &Path) -> Result<Self, Error> {
+        let mut walk = Self {
+            root: root.to_path_buf(),
+            todo: vec![],
+            unread: 0,
         };
-        let mut starts_repo = at_root;
+        walk.enter(&RelPath::root(), None)?;
+        Ok(walk)
+    }
+
+    fn enter(&mut self, folder: &RelPath, above: Option<Rc<Rules>>) -> Result<(), Error> {
+        let dir = folder.under(&self.root);
+        let mut starts_repo = *folder == RelPath::root();
         let mut entries = vec![];
-        for item in items.flatten() {
+        for item in fs::read_dir(&dir)?.flatten() {
             let name = item.file_name();
             if name == ".git" {
                 starts_repo = true;
@@ -84,21 +110,36 @@ pub(crate) fn files(root: &Path) -> Result<Files, Error> {
         let rules = rules.unwrap_or(None);
         let names = entries.iter().map(|(name, is_dir)| (&**name, *is_dir));
         let ignored = rules.as_ref().and_then(|r| r.ignored(&dir, names).ok());
-        for (ix, (name, is_dir)) in entries.iter().enumerate() {
-            if ignored.as_ref().is_some_and(|i| i[ix]) {
-                continue;
+        let mut kept: Vec<_> = (entries.into_iter().enumerate())
+            .filter(|(ix, _)| !ignored.as_ref().is_some_and(|i| i[*ix]))
+            .map(|(_, entry)| entry)
+            .collect();
+        kept.sort_by_cached_key(|(name, is_dir)| read::order(*is_dir, &name.to_string_lossy()));
+        self.todo
+            .extend(kept.into_iter().rev().map(|(name, is_dir)| {
+                let path = folder.child(&name);
+                match is_dir {
+                    true => Step::Folder(path, rules.clone()),
+                    false => Step::File(path),
+                }
+            }));
+        Ok(())
+    }
+}
+
+impl Iterator for Walk {
+    type Item = RelPath;
+
+    fn next(&mut self) -> Option<RelPath> {
+        loop {
+            match self.todo.pop()? {
+                Step::File(path) => return Some(path),
+                Step::Folder(path, rules) => {
+                    self.unread += usize::from(self.enter(&path, rules).is_err());
+                }
             }
-            let path = folder.child(name);
-            if *is_dir {
-                todo.push((path, rules.clone()));
-                continue;
-            }
-            let text = path.to_string().to_lowercase();
-            let name = text.rfind('/').map_or(0, |at| at + 1);
-            files.push(File { path, text, name });
         }
     }
-    Ok(Files(files))
 }
 
 #[cfg(test)]

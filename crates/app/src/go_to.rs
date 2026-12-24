@@ -91,7 +91,7 @@ impl GoTo {
         window.close_dialog(cx);
         let _ = self
             .main
-            .update(cx, |main, cx| main.open_file(path, true, window, cx));
+            .update(cx, |main, cx| main.open_file(path, None, true, window, cx));
     }
 }
 

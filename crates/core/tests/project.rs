@@ -2,10 +2,12 @@ mod common;
 
 use common::{TempDir, build, snapshot};
 use readtree_core::{
-    Core, Entry, Error, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, ProjectId, RelPath,
+    Core, Entry, Error, Hit, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress, ProjectId, RelPath,
 };
 use std::collections::BTreeMap;
 use std::fs;
+use std::thread::sleep;
+use std::time::Duration;
 
 struct Opened {
     core: Core,
@@ -28,6 +30,23 @@ impl Opened {
     fn list(&self, path: &str) -> Result<Vec<Entry>, Error> {
         self.core.list(self.id, &RelPath::parse(path).unwrap())
     }
+    /// Each hit as `path:line`, and how the search ended.
+    fn search(&self, term: &str, match_case: bool) -> (Vec<String>, Progress) {
+        let search = self.core.search(self.id, term, match_case);
+        let mut lines = vec![];
+        for _ in 0..3000 {
+            let (found, progress) = search.take();
+            for file in found {
+                let line = |h: Hit| format!("{}:{}", file.path, h.line + 1);
+                lines.extend(file.hits.into_iter().map(line));
+            }
+            if progress.done {
+                return (lines, progress);
+            }
+            sleep(Duration::from_millis(10));
+        }
+        panic!("the search for {term:?} did not end");
+    }
 }
 
 #[test]
@@ -47,6 +66,7 @@ fn reading_everything_changes_nothing() {
         }
     }
     assert!(read >= 8, "only {read} files were read");
+    assert_eq!(o.search("e", false).1.error, None);
     let after = snapshot(&o.dir.0);
     assert!(before.len() > 30 && before.keys().any(|p| p.ends_with(".git/index")));
     assert_eq!(before, after);
@@ -152,4 +172,68 @@ fn opens_a_folder_once_and_refuses_the_rest() {
         o.core.open_picked(&project.join("gone")),
         Err(Error::NotFound)
     );
+}
+
+#[test]
+fn searches_only_what_the_project_shows() {
+    let o = open("search");
+    let project = o.dir.0.join("project");
+    let write = |name: &str, bytes: &[u8]| fs::write(project.join(name), bytes).unwrap();
+    // Not through the links, which lead to the same file or outside.
+    assert_eq!(o.search("hello", false).0, ["README.md:1"]);
+    assert_eq!(o.search("hello", true).0, [""; 0]);
+    assert_eq!(o.search("secret", false).0, [""; 0]);
+    assert_eq!(o.search("", false).0, [""; 0]);
+
+    write("empty/z.txt", b"NEEDLE\r\n\r\nneedle");
+    write("src/b.txt", b"needle needle\n");
+    write(".env", b"needle");
+    write("a16.txt", b"\xFF\xFEn\0e\0e\0d\0l\0e\0");
+    write("a.bin", b"needle\0");
+    write("a8.txt", b"needle \xE1");
+    let mut large = b"needle\n".repeat(1024 * 1024);
+    write("large.txt", &large);
+    large[0] = 0;
+    write("large.bin", &large);
+    write("out.log", b"needle");
+    write(".gitignore", b"*.log\n");
+    let (lines, progress) = o.search("Needle", false);
+    // The order of the tree, on every run.
+    let all = [
+        "empty/z.txt:1",
+        "empty/z.txt:3",
+        "src/b.txt:1",
+        ".env:1",
+        "a16.txt:1",
+    ];
+    assert_eq!(lines, all);
+    let unread = progress.unread;
+    let expected = Progress {
+        done: true,
+        more: false,
+        hits: 5,
+        files: 4,
+        large: 1,
+        // `latin1.txt` too.
+        encoding: 2,
+        unread,
+        error: None,
+    };
+    assert_eq!(progress, expected);
+    // `denied.txt`. Windows has no such file, and the superuser reads it.
+    assert!(unread <= 2, "{unread}");
+}
+
+#[test]
+fn a_search_stops_at_the_limit() {
+    let o = open("search-limit");
+    let project = o.dir.0.join("project");
+    fs::write(project.join("a.txt"), "needle\n".repeat(1500)).unwrap();
+    fs::write(project.join("b.txt"), "needle\n".repeat(500)).unwrap();
+    let (lines, progress) = o.search("needle", true);
+    assert_eq!((lines.len(), progress.more), (2000, false));
+    fs::write(project.join("c.txt"), "needle\n").unwrap();
+    let (lines, progress) = o.search("needle", true);
+    assert_eq!((lines.len(), progress.more), (2000, true));
+    assert_eq!((progress.hits, progress.files), (2000, 2));
 }

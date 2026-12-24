@@ -7,11 +7,13 @@ mod find;
 mod git;
 mod path;
 mod read;
+mod search;
 mod watch;
 
 pub use find::Files;
 pub use path::RelPath;
 pub use read::{Entry, Kind};
+pub use search::{Found, Hit, Progress, Search};
 pub use watch::{Changes, Watch};
 
 use std::path::{Path, PathBuf};
@@ -122,6 +124,12 @@ impl Core {
     /// Lists every file of the project, to find one by its name. It takes time in a large project.
     pub fn files(&self, id: ProjectId) -> Result<Files, Error> {
         find::files(&self.roots(id).0)
+    }
+
+    /// Searches the files of the project for a text, on other threads. Dropping the result stops it.
+    pub fn search(&self, id: ProjectId, term: &str, match_case: bool) -> Search {
+        let (root, named) = self.roots(id);
+        Search::start(root, named, term, match_case)
     }
 
     /// Reads a file as text, following a symbolic link only while it stays in the project. `large` says
