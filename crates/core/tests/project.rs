@@ -6,7 +6,6 @@ use readtree_core::{
 };
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 
 struct Opened {
     core: Core,
@@ -121,13 +120,13 @@ fn asks_before_a_large_file_and_refuses_a_huge_one() {
 
     fs::write(&path, vec![b'a'; LARGE_FILE_BYTES as usize]).unwrap();
     assert!(read(false).is_ok());
-    let mut file = fs::File::options().append(true).open(&path).unwrap();
-    file.write_all(b"a").unwrap();
+    fs::write(&path, vec![b'a'; LARGE_FILE_BYTES as usize + 1]).unwrap();
     assert_eq!(read(false), Err(Error::Large(LARGE_FILE_BYTES + 1)));
     let text = read(true).unwrap();
     assert_eq!(text.len() as u64, LARGE_FILE_BYTES + 1);
 
     // The rest of the file is zeros, but only its start is read.
+    let file = fs::File::options().write(true).open(&path).unwrap();
     file.set_len(MAX_FILE_BYTES + 1).unwrap();
     for large in [false, true] {
         assert_eq!(read(large), Err(Error::TooLarge(MAX_FILE_BYTES + 1)));
