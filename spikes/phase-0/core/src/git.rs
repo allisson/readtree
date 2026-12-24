@@ -67,7 +67,7 @@ fn status_gix(lib: &str, dir: &str) -> R<Vec<String>> {
     let repo = open_gix(lib, dir)?;
     let prefix = std::fs::canonicalize(dir)?.strip_prefix(std::fs::canonicalize(repo.workdir().ok_or("bare")?)?)?.to_owned();
     let patterns: Vec<BString> = if prefix.as_os_str().is_empty() { vec![] } else {
-        vec![format!(":(top,literal){}", prefix.display()).into()]
+        vec![format!(":(top,literal){}", gix::path::to_unix_separators_on_windows(gix::path::into_bstr(prefix)?)).into()]
     };
     // gix cannot read references from reftable. git2 resolves HEAD, and the low-level gix calls do the rest.
     let reftable = lib == "gix" && repo.config_snapshot().string("extensions.refStorage").is_some_and(|v| v.to_string() == "reftable");

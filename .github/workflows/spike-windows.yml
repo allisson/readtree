@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [package] # also: gpui, core
+        part: [git] # also: gpui, core, package
     runs-on: windows-2025
     timeout-minutes: 60
     steps:

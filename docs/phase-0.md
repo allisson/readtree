@@ -29,7 +29,7 @@ Large repository: `rust-lang/rust` at `9431e4e320dee2ca9b1ddc393113a8d41d673ad5`
 
 ## Git: `gix` 0.91 and `git2` 0.22 (libgit2 2.0)
 
-`fixtures.py` builds 20 small repositories for the cases in the spec, plus the hostile one. `check.py` compares each library with the reference command in those 20, in a subfolder of one of them and in a real LFS repository: 22 cases on macOS. The fixtures are synthetic: the real ones were the large repository and the LFS one, and the LFS one had pointers only.
+`fixtures.py` builds 20 small repositories for the cases in the spec, plus the hostile one. `check.py` compares each library with the reference command in those 20, in a subfolder of one of them and in a real LFS repository: 22 cases on macOS. For Windows, three more repositories (links with `core.symlinks` on, links kept as text files, and a path over 260 characters) and a second level of subfolder were added, and they pass on macOS too. The fixtures are synthetic: the real ones were the large repository and the LFS one, and the LFS one had pointers only.
 
 | | `gix` | `git2` |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ The index never changed. LFS extensions and pointers with an older version line 
 Still open:
 
 - **Sparse index:** neither library supports it. Changes should say the format is not supported.
-- **Reference command:** Git 2.47 lists CRLF-only files as modified and Git 2.98 does not. The tests must pin the Git version.
+- **Reference command:** Git 2.47, Apple Git 2.54 and Git for Windows 2.56.1 list CRLF-only files as modified, and Git 2.98 does not. The core follows Git 2.98, so a person with an older Git sees a file in `git status` that Readtree does not show. The tests must pin the Git version.
 
 ## Project search
 
@@ -230,7 +230,12 @@ The notebook above, with the package that `windows.ps1 package` builds. At 120 H
 
 Closing the window while scrolling also crashed the prototype on Windows. It was an error in the measuring code, now fixed and checked on macOS.
 
-The 20 small Git repositories did not run on Windows, so CRLF, symbolic links and long paths are still open there.
+**The small Git repositories pass on Windows.** On the runner, with Git for Windows 2.56.1, `gix` matches in 22 of 25 cases (23 repositories and 2 subfolders), and `git2` in 19. The 3 of `gix`:
+
+- `crlf` and `crlf-system`: the file with only CRLF differences. It is the Git version, not Windows: Apple Git 2.54 gives the same answer on macOS. Against Git 2.98, `gix` is right.
+- `sparse-index`: not supported, as on the other systems.
+
+Symbolic links, links kept as text and paths over 260 characters match Git in both libraries. Nothing was written, and no program of the hostile repository ran, while Git itself ran three. `gix` with its defaults ran none there either, but it also returned no changes, so that is not proof that it is safe on Windows: the filters still have to be removed. LFS was not tested on Windows.
 
 ## Empty Tauri app
 
@@ -263,7 +268,7 @@ The 300 MB target needs a defined metric: footprint on macOS and PSS on Linux. M
 - [x] Windows: GPUI, `notify` and connections, on a runner without a GPU.
 - [x] A real Windows 11 PC, at 120 Hz.
 - [x] Confirm on Windows that a Markdown file no longer waits for another computer.
-- [ ] The 20 small Git repositories on Windows.
+- [x] The small Git repositories on Windows.
 - [ ] Why resizing the window is slow on the Windows notebook.
 - Left out, no hardware: Linux with an NVIDIA card, and memory on a real Linux desktop.
 - [ ] Why the wheel is ignored right after opening a large diff.

@@ -39,7 +39,7 @@ Throwaway prototypes, with no final interface.
 - [x] Run the GPUI prototype on Windows, with `notify` and the connections. Done on a runner without a GPU.
 - [x] Open the prototype on a real Windows 11 notebook without an NVIDIA card, at 120 Hz: smooth.
 - [x] Confirm on Windows that a Markdown file no longer waits for another computer: from 22.3 s to 1.9 s.
-- [ ] Run the 20 small Git repositories on Windows.
+- [x] Run the small Git repositories on Windows: `gix` matches Git in all but the sparse index, once the Git version is taken into account.
 - [x] Render the READMEs of a few known projects with the Markdown view of GPUI Kit, with remote images blocked: it stays.
 - [x] Scroll the large diff by hand on macOS: smooth.
 - [x] Compare a file with downloaded LFS content: it matches Git, without running the LFS program.
@@ -176,4 +176,4 @@ Candidates, in suggested order. None of them is promised.
 
 Clear the name, because the repository is already public and a change gets more expensive with time.
 
-Then run the 20 small Git repositories on Windows.
+Then confirm the minimum system versions.
