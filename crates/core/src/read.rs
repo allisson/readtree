@@ -1,0 +1,134 @@
+//! Lists folders and reads files.
+
+use crate::path::{RelPath, is_link, resolve};
+use crate::{Error, MAX_FILE_BYTES};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Folder,
+    File,
+    LinkToFile,
+    /// Shows in the tree but does not expand, so there are no cycles.
+    LinkToFolder,
+    /// Points outside the project or to another computer. It is not followed.
+    LinkOutside,
+    /// The target does not exist, or the links form a cycle.
+    LinkBroken,
+    /// A pipe, a socket or a device. Reading one could wait forever.
+    Special,
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: String,
+    pub path: RelPath,
+    pub kind: Kind,
+}
+
+pub(crate) fn list(root: &Path, named: &Path, folder: &RelPath) -> Result<Vec<Entry>, Error> {
+    if is_link(root, folder)? {
+        return Err(Error::NotAFolder);
+    }
+    let mut entries = vec![];
+    for item in fs::read_dir(resolve(root, named, folder)?)? {
+        let item = item?;
+        let name = item.file_name();
+        if name == ".git" {
+            continue;
+        }
+        let path = folder.child(&name);
+        let kind = kind(root, named, &path, item.file_type()?);
+        let name = name.to_string_lossy().into_owned();
+        entries.push(Entry { name, path, kind });
+    }
+    entries.sort_by_cached_key(|e| {
+        (
+            e.kind != Kind::Folder,
+            e.name.to_lowercase(),
+            e.name.clone(),
+        )
+    });
+    Ok(entries)
+}
+
+fn kind(root: &Path, named: &Path, path: &RelPath, own: fs::FileType) -> Kind {
+    if own.is_dir() {
+        return Kind::Folder;
+    }
+    if own.is_file() {
+        return Kind::File;
+    }
+    if !own.is_symlink() {
+        return Kind::Special;
+    }
+    match resolve(root, named, path).and_then(|real| Ok(fs::symlink_metadata(real)?)) {
+        Ok(target) if target.is_dir() => Kind::LinkToFolder,
+        Ok(target) if target.is_file() => Kind::LinkToFile,
+        Ok(_) => Kind::Special,
+        Err(Error::Outside) => Kind::LinkOutside,
+        Err(_) => Kind::LinkBroken,
+    }
+}
+
+pub(crate) fn read(root: &Path, named: &Path, file: &RelPath) -> Result<String, Error> {
+    let real = resolve(root, named, file)?;
+    // Checked before opening, because opening a pipe waits for someone to write to it.
+    let meta = fs::symlink_metadata(&real)?;
+    if !meta.is_file() {
+        return Err(Error::NotAFile);
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(Error::TooLarge(meta.len()));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    // The file can grow after the check above.
+    File::open(real)?
+        .take(MAX_FILE_BYTES)
+        .read_to_end(&mut bytes)?;
+    decode(bytes)
+}
+
+/// UTF-8, or UTF-16 with a byte order mark (docs/spec.md, section 4.2).
+fn decode(bytes: Vec<u8>) -> Result<String, Error> {
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let (pairs, rest) = bytes[2..].as_chunks::<2>();
+        let units = pairs.iter().map(|p| unit(*p));
+        let text = char::decode_utf16(units)
+            .collect::<Result<String, _>>()
+            .ok();
+        text.filter(|_| rest.is_empty())
+            .ok_or(Error::UnsupportedEncoding)
+    };
+    match bytes.as_slice() {
+        [0xFF, 0xFE, ..] => utf16(u16::from_le_bytes),
+        [0xFE, 0xFF, ..] => utf16(u16::from_be_bytes),
+        b if b.contains(&0) => Err(Error::Binary),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => {
+            let text = std::str::from_utf8(rest).map_err(|_| Error::UnsupportedEncoding)?;
+            Ok(text.to_owned())
+        }
+        _ => String::from_utf8(bytes).map_err(|_| Error::UnsupportedEncoding),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_the_supported_encodings_only() {
+        let ok = |b: &[u8]| decode(b.to_vec()).unwrap();
+        assert_eq!(ok("olá".as_bytes()), "olá");
+        assert_eq!(ok(b"\xEF\xBB\xBFa"), "a");
+        assert_eq!(ok(b"\xFF\xFEa\0\xE1\0"), "aá");
+        assert_eq!(ok(b"\xFE\xFF\0a\0\xE1"), "aá");
+        assert_eq!(ok(b""), "");
+        assert_eq!(decode(b"a\0b".to_vec()), Err(Error::Binary));
+        for bad in [&b"ol\xE1"[..], b"\xFF\xFEa", b"\xFF\xFE\0\xD8"] {
+            assert_eq!(decode(bad.to_vec()), Err(Error::UnsupportedEncoding));
+        }
+    }
+}

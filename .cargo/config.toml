@@ -1,0 +1,3 @@
+# The oldest macOS the app supports (docs/spec.md, section 2). Rust declares a much older one by default.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "15.0"
