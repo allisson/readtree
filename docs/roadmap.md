@@ -67,7 +67,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Let only the core add projects, and accept only project identifiers and relative paths from the interface (spec, section 5).
 - [ ] Make each screen work from the keyboard, with visible focus and support for reduced motion, from the start and in every phase.
 - [x] Open a folder and browse the tree (P1 with one project, C1), with or without Git (P3, reading only).
-- [ ] Show code with colors and line numbers (C2, C3).
+- [x] Show code with colors and line numbers (C2, C3).
 - [x] Find in the file and go to a file by name (C4, C5).
 - [x] Apply the Git ignore rules to the tree, reading the index so a tracked file never counts as ignored (C1).
 - [x] Apply the same rules to go to file (C5).
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. It searches the whole project and opens a result at its line. Next, check what is missing in colors and line numbers (C2, C3).
+Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. It searches the whole project and opens a result at its line. It shows colors for every language in the initial list, and line numbers. Next, the themes, the text size and the basic shortcuts (S4).
