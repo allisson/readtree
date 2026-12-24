@@ -1,0 +1,58 @@
+# Throwaway: builds and opens the phase 0 prototype on the oldest systems that GitHub offers. Delete it with the spike.
+name: spike-versions
+on:
+  push:
+    branches: [spike/versions]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/phase-0
+jobs:
+  oldest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2022, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libx11-xcb-dev libasound2-dev libssl-dev mesa-vulkan-drivers xvfb xauth weston > /dev/null
+      - name: Build
+        run: |
+          (cd core && cargo build --release)
+          (cd gpui && cargo build --release --features shots)
+      - name: What the program asks from the system
+        run: |
+          case $RUNNER_OS in
+            macOS) sw_vers; uname -m; otool -l gpui/target/release/phase0-gpui | grep -A3 LC_BUILD_VERSION ;;
+            Linux) uname -m; ldd --version | head -1; objdump -T gpui/target/release/phase0-gpui | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 ;;
+            Windows) cmd //c ver ;;
+          esac
+      - name: Git status
+        run: core/target/release/phase0-core status gix ../..
+      - name: Open and draw
+        run: |
+          mkdir out; app=$PWD/gpui/target/release/phase0-gpui; screen=()
+          if [ $RUNNER_OS = Linux ]; then screen=(xvfb-run -a -s '-screen 0 1500x1000x24'); fi
+          SECS=2 "${screen[@]}" "$app"
+          MODE=shots SHOTS=out "${screen[@]}" "$app"
+      - name: Open and draw on Wayland
+        if: runner.os == 'Linux'
+        run: |
+          export XDG_RUNTIME_DIR=/tmp/xdg; mkdir -p -m 700 $XDG_RUNTIME_DIR; mkdir out/wayland
+          xvfb-run -a -s '-screen 0 1500x1000x24' sh -c 'weston --backend=x11 --width=1480 --height=960 --socket=wl-t > out/weston.log 2>&1 & sleep 3; env -u DISPLAY WAYLAND_DISPLAY=wl-t MODE=shots SHOTS=out/wayland gpui/target/release/phase0-gpui; code=$?; pkill weston; exit $code'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: spikes/phase-0/out
+          retention-days: 7
