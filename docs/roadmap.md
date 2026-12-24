@@ -43,7 +43,8 @@ Throwaway prototypes, with no final interface.
 - [x] Render the READMEs of a few known projects with the Markdown view of GPUI Kit, with remote images blocked: it stays.
 - [x] Scroll the large diff by hand on macOS: smooth.
 - [x] Compare a file with downloaded LFS content: it matches Git, without running the LFS program.
-- [ ] Confirm the minimum system versions.
+- [x] Build and open the prototype on macOS 15 and Ubuntu 24.04, on x64 and arm64, and on Windows Server 2022.
+- [x] Choose the minimum versions: macOS 15, Windows 11 and glibc 2.39. Windows 10 is not supported.
 
 **Left out, because the maintainer has no such hardware:** a real Linux desktop with an NVIDIA card. It stays as a known risk, and the first public version asks for people to test it.
 
@@ -175,5 +176,3 @@ Candidates, in suggested order. None of them is promised.
 ## Next step
 
 Clear the name, because the repository is already public and a change gets more expensive with time.
-
-Then confirm the minimum system versions.

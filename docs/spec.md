@@ -16,7 +16,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | --- | --- | --- |
 | Name | Readtree, with `readtree` as the terminal command. Final checks are still pending, see section 9 | Decided |
 | Platforms | macOS, Windows and Linux | Handoff |
-| Minimum versions | macOS 15 (arm64, x64), Windows 10 22H2 and 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Proposed |
+| Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
 | Git scope in v1 | Local changes only: staged, unstaged and untracked | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
@@ -330,7 +330,6 @@ In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the fo
 
 | Decision | Options | Recommendation | Deadline |
 | --- | --- | --- | --- |
-| Minimum versions | Confirm the ones in section 2 | Build and open the app on the oldest version of each system. GPUI Kit documents macOS 15, Windows 10 and Ubuntu 24.04 for building | End of phase 0 |
 | Performance targets | Values in section 6 | Adjust with measurements of the real app | End of phase 1 |
 | Name clearance | Keep Readtree, or change it if a conflict appears | Check trademarks, domain, Homebrew, winget and the GitHub organization. Known uses of the name: two reading apps for books, in Japan and Korea, and the `readTree` function in several libraries. Git also has a `git read-tree` command, which is unrelated and can write the index | Overdue: the repository is already public. Before version 0.1 at the latest |
 | macOS signing and Homebrew | Sign and notarize, or start with our own Homebrew tap | Decide together. The official cask repository [requires passing Gatekeeper](https://docs.brew.sh/Acceptable-Casks) and has a [popularity threshold](https://docs.brew.sh/Package-Acceptance-Policy), higher when the author submits | Before phase 5 |

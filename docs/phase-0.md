@@ -14,7 +14,7 @@ Measured on December 23 and 24, 2026. The prototypes are in `spikes/phase-0` and
 | Search library | `ignore` and `grep-searcher` | Tested on macOS, Linux and Windows |
 | Watching the disk | `notify`, without read events | Tested on macOS, Linux and Windows |
 | Network promise | Keep it, except for remote images in Markdown after a click (maintainer's choice, not in the prototype) | No webview, and no connection seen on macOS, Linux or Windows |
-| Minimum versions | See below | Documentation and judgment, not tested on old systems |
+| Minimum versions | macOS 15, Windows 11, glibc 2.39 | Tested on macOS 15, Windows 11 and Ubuntu 24.04 |
 | Name | Not cleared | See below |
 
 ## Machines
@@ -219,7 +219,7 @@ The notebook above, with the package that `windows.ps1 package` builds. At 120 H
 | Wheel speed, files and both diffs | None of 90 late, 8.3 to 8.5 ms on average, the worst at 21 ms |
 | Jumping through the file | 8 to 22 ms per frame on average. The unified diff is the slowest, with 2 of 60 late |
 | Files and diffs, open | 21 to 92 ms |
-| Resizing the window | **41 to 69 ms per frame, almost every one late**, even when the app prepares the frame in 1 to 2 ms. The cause was not investigated |
+| Resizing the window | **41 to 69 ms per frame, almost every one late**, even when the app prepares the frame in 1 to 2 ms. The cause is not known, see below |
 | Empty app | Ready in 222 to 311 ms. 67 MB private, 84 MB working set. No connection in 10 s |
 | Wheel right after opening a diff | Ignored for longer than on macOS: all 90 events in the unified diff, 54 of 90 side by side |
 | Markdown | All 13 clicks correct and no late frames, but **22.6 s to open a 2 KB file** |
@@ -239,7 +239,9 @@ Symbolic links, links kept as text and paths over 260 characters match Git in bo
 
 **The wheel ignored after opening a diff is a defect of GPUI Kit 1.1.0.** It also happens on macOS, for about 400 ms. In its first draw, the `Diff` list is only as wide as the text: 430 px side by side and 492 px unified, in a window of 1,200 px. The component then asks for another draw at the full width, but it asks while drawing, and GPUI drops that request. Until the colors are ready and cause a new draw, a wheel event to the right of the list reaches nothing. With the pointer on the left, no event was lost.
 
-The prototype now asks for a redraw right after the first one: 90 of 90 wheel steps move the diff, in both modes, in 3 runs on macOS. Before, it was about 70. Not run again on Windows. The app needs the same workaround until GPUI Kit fixes it.
+The prototype now asks for a redraw right after the first one: 90 of 90 wheel steps move the diff, in both modes, in 3 runs on macOS. Before, it was about 70. On the Windows runner, [90 of 90 steps](https://github.com/allisson/readtree/actions/runs/51592189935) were drawn in both modes, against 42 to 59 before. Not run again on the notebook. The app needs the same workaround until GPUI Kit fixes it.
+
+**Slow resizing on the Windows notebook is a known limitation, accepted for now.** About 35 to 40 ms per frame are spent outside the preparation of the frame, whatever the content, so the cause is probably in GPUI or in Windows. The runner does not reproduce it: most files take 11 to 20 ms per frame there. The suspect is GPUI recreating the window buffers at every size (`ResizeBuffers`), but it was not confirmed: Windows blocked the measuring package on the notebook, and the maintainer chose to skip it. It only shows while the edge is dragged. To resume, commit `1b04d97` of the branch `spike/windows` times each step and has a possible fix to compare.
 
 ## Empty Tauri app
 
@@ -253,13 +255,19 @@ The 300 MB target needs a defined metric: footprint on macOS and PSS on Linux. M
 
 **Windows, if Tauri is reconsidered:** Microsoft says WebView2 [collects required diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy), and that the person controls the optional part in the Windows settings, not the app. `wry` already turns SmartScreen off. Proposed text for the spec: "Readtree makes no network calls. On Windows, the WebView2 component from Microsoft may send its own diagnostic data, according to the Windows settings."
 
-## Minimum versions (proposed)
+## Minimum versions
 
-| System | Minimum | Reason |
+| System | Minimum | Checked |
 | --- | --- | --- |
-| macOS | 15, arm64 and x64 | The [GPUI Kit guide](https://gpui-kit.com) asks for macOS 15 to build. Only 26.7 on arm64 was tested |
-| Windows | 10 22H2 and 11, x64 | The guide asks for Windows 10. Only Windows 11 and Windows Server 2025 were tested |
-| Linux | glibc 2.39 with X11 or Wayland, such as Ubuntu 24.04, x64 and arm64 | The guide was verified on Ubuntu 24.04. Only Debian 13 on arm64 was tested. An older glibc may work if the app is built on it |
+| macOS | 15, arm64 and x64 | On 15.8.3, both |
+| Windows | 11, x64 | On a Windows 11 notebook and on Windows Server 2022 |
+| Linux | glibc 2.39 with X11 or Wayland, such as Ubuntu 24.04, x64 and arm64 | On Ubuntu 24.04, both, in X11 and Wayland |
+
+On each GitHub machine, the prototype was built, read the status of this repository with `gix`, opened its window and drew the large diff with colors, checked in pictures. The first [run](https://github.com/allisson/readtree/actions/runs/51596972917) passed on macOS arm64 and Windows, and the second [run](https://github.com/allisson/readtree/actions/runs/51600974939) on the other three, after fixing the test script. These machines say nothing about speed, and Linux had no GPU and used a virtual screen.
+
+- **Windows 10 is not supported** (maintainer's choice). It was not tested, because GitHub does not offer it. It may work, since Windows Server 2022 is only slightly newer, but nothing is promised.
+- **The macOS programs declare a lower minimum than the real one:** 11.0 on arm64 and 10.12 on x64, the defaults of Rust. The app must declare 15.0, so that an older macOS refuses it with a clear message.
+- **Linux needs glibc 2.39 because it was built on Ubuntu 24.04.** Building on an older system may lower it. Not tested.
 
 ## Name
 
@@ -273,9 +281,10 @@ The 300 MB target needs a defined metric: footprint on macOS and PSS on Linux. M
 - [x] A real Windows 11 PC, at 120 Hz.
 - [x] Confirm on Windows that a Markdown file no longer waits for another computer.
 - [x] The small Git repositories on Windows.
-- [ ] Why resizing the window is slow on the Windows notebook.
+- Skipped: why resizing the window is slow on the Windows notebook. It is a known limitation.
 - Left out, no hardware: Linux with an NVIDIA card, and memory on a real Linux desktop.
 - [x] Why the wheel is ignored right after opening a large diff.
+- [x] Minimum versions, on macOS 15, Ubuntu 24.04 and Windows Server 2022.
 - [ ] Trademark databases.
 - [x] Add the source of the interface prototype to the repository.
 
