@@ -14,11 +14,12 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 
 | Topic | Decision | Source |
 | --- | --- | --- |
-| Name | Readtree, with `readtree` as the terminal command. Final checks are still pending, see section 9 | Decided |
+| Name | Readtree, with `readtree` as the terminal command. No conflict in software was found, see `docs/phase-0.md` | Decided |
 | Platforms | macOS, Windows and Linux | Handoff |
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
 | Git scope in v1 | Local changes only: staged, unstaged and untracked | Decided |
+| Repository and site | `github.com/allisson/readtree`, and `readtree.allisson.dev` on Cloudflare Pages. No domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
 | Model | Open source, MIT license, one maintainer | Decided |
@@ -331,7 +332,6 @@ In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the fo
 | Decision | Options | Recommendation | Deadline |
 | --- | --- | --- | --- |
 | Performance targets | Values in section 6 | Adjust with measurements of the real app | End of phase 1 |
-| Name clearance | Keep Readtree, or change it if a conflict appears | Check trademarks, domain, Homebrew, winget and the GitHub organization. Known uses of the name: two reading apps for books, in Japan and Korea, and the `readTree` function in several libraries. Git also has a `git read-tree` command, which is unrelated and can write the index | Overdue: the repository is already public. Before version 0.1 at the latest |
 | macOS signing and Homebrew | Sign and notarize, or start with our own Homebrew tap | Decide together. The official cask repository [requires passing Gatekeeper](https://docs.brew.sh/Acceptable-Casks) and has a [popularity threshold](https://docs.brew.sh/Package-Acceptance-Policy), higher when the author submits | Before phase 5 |
 | Windows signing | Sign or not | Weigh the cost against the installation warnings | Before phase 5 |
 | Linux package format | AppImage, deb, rpm or Flatpak | Choose one that also installs the terminal command | Before phase 5 |

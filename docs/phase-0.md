@@ -15,7 +15,7 @@ Measured on December 23 and 24, 2026. The prototypes are in `spikes/phase-0` and
 | Watching the disk | `notify`, without read events | Tested on macOS, Linux and Windows |
 | Network promise | Keep it, except for remote images in Markdown after a click (maintainer's choice, not in the prototype) | No webview, and no connection seen on macOS, Linux or Windows |
 | Minimum versions | macOS 15, Windows 11, glibc 2.39 | Tested on macOS 15, Windows 11 and Ubuntu 24.04 |
-| Name | Not cleared | See below |
+| Name | Keep Readtree | No software trademark with this name found in the United States, Brazil or the European Union |
 
 ## Machines
 
@@ -273,7 +273,14 @@ On each GitHub machine, the prototype was built, read the status of this reposit
 
 - **Free:** Homebrew (formula and cask), winget, crates.io, npm and PyPI. The domains `readtree.dev`, `readtree.app` and `readtree.io` have no registration record.
 - **Taken:** the GitHub account `readtree` (a user since 2021, no public repositories), `readtree.com` (since 2016) and `readtree.org` (since September 14, 2026). `readtree-app` is free on GitHub.
-- **Trademarks:** a web search found no exact match. That is not clearance: the USPTO, EUIPO and INPI databases still have to be searched.
+- **Other uses:** two reading apps for books, in Japan and Korea, and the `readTree` function in several libraries. Git also has a `git read-tree` command, which is unrelated and can write the index.
+- **Trademarks, searched on December 24, 2026:**
+  - USPTO (United States): one live READTREE, [serial number 97309592](https://tsdr.uspto.gov/#caseNumber=97309592&caseType=SERIAL_NO&searchType=statusSearch), in class 20 only: furniture and pet items. No READTREE for software. OXFORD READING TREE is live in class 9, for educational CD-ROMs.
+  - INPI (Brazil): nothing for "readtree" or "read tree". The same search finds SOURCETREE and GITHUB.
+  - EUIPO (European Union) and the other offices in [TMview](https://www.tmdn.org/tmview/#/tmview/results?page=1&pageSize=30&criteria=C&basicSearch=readtree): the same company has Readtree in class 20 in the European Union (018663699) and in the United Kingdom (UK00003760225). No READTREE for software in any office.
+  - The closest names in class 9: OXFORD READING TREE, from Oxford University Press, live in the European Union, the United Kingdom, the United States and South Korea, for educational material, and BREADTREE, in China.
+  - This is not legal clearance.
+- **Decision:** the maintainer kept Readtree on December 24, 2026, with the repository at `allisson/readtree` and the site at `readtree.allisson.dev`, so no domain or GitHub organization is needed. The alternative was `rdtree`, but on Windows `rd` is the command that deletes folders.
 
 ## Still to do
 
@@ -285,7 +292,7 @@ On each GitHub machine, the prototype was built, read the status of this reposit
 - Left out, no hardware: Linux with an NVIDIA card, and memory on a real Linux desktop.
 - [x] Why the wheel is ignored right after opening a large diff.
 - [x] Minimum versions, on macOS 15, Ubuntu 24.04 and Windows Server 2022.
-- [ ] Trademark databases.
+- [x] Trademark databases: USPTO, INPI and EUIPO.
 - [x] Add the source of the interface prototype to the repository.
 
 ## Running it again
