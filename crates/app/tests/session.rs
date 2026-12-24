@@ -157,6 +157,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     command.arg(&project);
     let mut app = App::start(command);
     app.tell("wait 1000");
+    // The size of a small screen, so that every computer shows the same rows.
+    app.tell("resize 1000 500");
     // One row for each file and folder, without `.git`. Enter expands a folder and opens a file.
     let shown = |p: &&std::path::PathBuf| {
         p.strip_prefix(&project)
@@ -177,6 +179,9 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     // This row was reached from the keyboard, inside a folder that had to be expanded.
     let last = app.tell("find role:treeitem label:last.txt");
     assert_eq!(last["count"], 1, "{last}");
+    // `traps` is open and pushes `main.rs` off a small screen, so this closes it.
+    app.tell("click role:treeitem label:traps");
+    app.tell("wait 200");
     app.tell("click role:treeitem label:main.rs");
     app.tell("wait 500");
     let editor = app.tell("find role:multilinetextinput");
