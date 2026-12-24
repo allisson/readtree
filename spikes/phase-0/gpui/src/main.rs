@@ -83,7 +83,13 @@ impl Bench {
     async fn painted(&mut self) { self.frame().await; self.frame().await; }
     async fn show(&mut self, build: impl FnOnce(&mut Window, &mut App) -> Shown) -> f64 {
         let (t, host) = (Instant::now(), self.host.clone());
-        self.update(|w, cx| { let shown = build(w, cx); host.update(cx, |h, cx| { h.0 = shown; cx.notify() }) });
+        self.update(|w, cx| {
+            let shown = build(w, cx);
+            // The diff first draws only as wide as its text, and asks for the full width in a way that GPUI drops while drawing.
+            // Until something else redraws it, the wheel does nothing on the right side. The first of the two frames comes before the first draw.
+            if let Shown::Diff(s) = &shown { let s = s.clone(); w.on_next_frame(move |w, _| w.on_next_frame(move |_, cx| s.update(cx, |_, cx| cx.notify()))) }
+            host.update(cx, |h, cx| { h.0 = shown; cx.notify() })
+        });
         self.painted().await;
         t.elapsed().as_secs_f64() * 1000.
     }

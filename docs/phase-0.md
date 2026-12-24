@@ -237,6 +237,10 @@ Closing the window while scrolling also crashed the prototype on Windows. It was
 
 Symbolic links, links kept as text and paths over 260 characters match Git in both libraries. Nothing was written, and no program of the hostile repository ran, while Git itself ran three. `gix` with its defaults ran none there either, but it also returned no changes, so that is not proof that it is safe on Windows: the filters still have to be removed. LFS was not tested on Windows.
 
+**The wheel ignored after opening a diff is a defect of GPUI Kit 1.1.0.** It also happens on macOS, for about 400 ms. In its first draw, the `Diff` list is only as wide as the text: 430 px side by side and 492 px unified, in a window of 1,200 px. The component then asks for another draw at the full width, but it asks while drawing, and GPUI drops that request. Until the colors are ready and cause a new draw, a wheel event to the right of the list reaches nothing. With the pointer on the left, no event was lost.
+
+The prototype now asks for a redraw right after the first one: 90 of 90 wheel steps move the diff, in both modes, in 3 runs on macOS. Before, it was about 70. Not run again on Windows. The app needs the same workaround until GPUI Kit fixes it.
+
 ## Empty Tauri app
 
 | | macOS | Linux (container) |
@@ -271,7 +275,7 @@ The 300 MB target needs a defined metric: footprint on macOS and PSS on Linux. M
 - [x] The small Git repositories on Windows.
 - [ ] Why resizing the window is slow on the Windows notebook.
 - Left out, no hardware: Linux with an NVIDIA card, and memory on a real Linux desktop.
-- [ ] Why the wheel is ignored right after opening a large diff.
+- [x] Why the wheel is ignored right after opening a large diff.
 - [ ] Trademark databases.
 - [x] Add the source of the interface prototype to the repository.
 
