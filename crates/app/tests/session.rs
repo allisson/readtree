@@ -15,7 +15,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const APP: &str = env!("CARGO_BIN_EXE_readtree");
 
@@ -159,6 +159,15 @@ impl Drop for Watch {
     }
 }
 
+fn time_to_resize(app: &mut App) -> Duration {
+    let start = Instant::now();
+    for step in 1..=10 {
+        app.tell(&format!("resize {} 500", 900 + step * 10));
+        app.tell("wait 10");
+    }
+    start.elapsed()
+}
+
 #[test]
 fn a_session_changes_nothing_and_connects_to_nothing() {
     let dir = TempDir::new("session");
@@ -295,6 +304,13 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until(button, Value::is_null);
     fs::write(&large, "small\n").unwrap();
     app.until(editor, |e| e["value"] == "small\n" && e["focused"] == true);
+    // With wrapping on, each new size of the window takes about five times longer with a line this long.
+    let small = time_to_resize(&mut app);
+    fs::write(&large, "f(1); ".repeat(512 * 1024)).unwrap();
+    // The editor does not tell the driver a text this large.
+    app.until(editor, |e| e.is_object() && e["value"].is_null());
+    let long = time_to_resize(&mut app);
+    assert!(long < small * 3, "{long:?}, and {small:?} for a small file");
     let before = snapshot(&dir.0);
     app.tell("quit");
     let status = app.child.wait().unwrap();
