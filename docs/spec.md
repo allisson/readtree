@@ -261,7 +261,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 
 ## 8. Interface
 
-The prototype is the reference for behavior. Visuals and wording can still change. Its source is in `docs/prototype`, copied on December 24, 2026 from a Claude design artifact. It needs the runtime of that artifact (`support.js`), which is not in the repository, so the files do not open by themselves.
+The prototype is the reference for behavior. Visuals and wording can still change. Its source is in `docs/prototype`, copied on December 24, 2026 from a Claude design artifact. It needs the runtime of that artifact (`support.js`), which is not in the repository, so the files do not open by themselves. [Pictures of every screen](prototype/README.md) are next to the source.
 
 - **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update), the open project button and, at the bottom, the settings.
 - **Top bar:** current project, go to file, text size and theme.

@@ -28,7 +28,7 @@ Throwaway prototypes, with no final interface.
 - [x] Choose where the project lives: the repository stays at `allisson/readtree`, and the site goes to `readtree.allisson.dev`.
 - [x] Add the source of the prototype to the repository and link it from the spec.
 - [x] Update the prototype where it differed from the spec.
-- [ ] Make the prototype viewable by contributors.
+- [x] Make the prototype viewable by contributors, with [pictures of every screen](prototype/README.md).
 - [x] Choose the reference machine for the measurements and record it: Apple M1, 16 GB.
 - [x] Decide whether project content search is part of v1: it is.
 - [x] Compare `gix` and `git2` on a large real repository, on a real one with LFS (pointers only) and on test repositories, including SHA-256, reftable and `working-tree-encoding`: `gix`.
@@ -177,4 +177,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Make the prototype viewable by contributors, the last open item of phase 0.
+Phase 0 is done. Start phase 1 with the workspace and continuous integration on the three systems.
