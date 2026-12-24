@@ -73,7 +73,7 @@ Rules for the command (P7):
 | C6 | Handle special files | Binary files, files without permission and unsupported encodings each have their own message |
 | C7 | Mark changed lines in the code | The mark shows next to the number, and the View changes button opens the diff |
 | C8 | Search content across the whole project | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
-| C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. A deleted file keeps its tab, with the last content read and a notice |
+| C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice |
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown.
 - **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.

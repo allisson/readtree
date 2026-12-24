@@ -52,6 +52,19 @@ impl App {
         assert_eq!(reply["ok"], true, "{line}: {reply}");
         reply
     }
+    /// Asks again until the first element, or null without one, passes `check`, and returns it.
+    fn until(&mut self, line: &str, check: impl Fn(&Value) -> bool) -> Value {
+        let mut reply = Value::Null;
+        for _ in 0..100 {
+            reply = self.tell(line);
+            let first = reply["elements"].get(0).cloned().unwrap_or_default();
+            if check(&first) {
+                return first;
+            }
+            self.tell("wait 100");
+        }
+        panic!("{line}: {reply}");
+    }
 }
 impl Drop for App {
     fn drop(&mut self) {
@@ -246,6 +259,32 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             app.tell(&format!("screenshot '{picture}'"));
         }
     }
+
+    // Reading changed nothing. From here on, this test changes the project and the app follows.
+    assert_eq!(before, snapshot(&dir.0));
+    let editor = "find role:multilinetextinput";
+    let main = project.join("src/main.rs");
+    app.tell("click role:treeitem label:main.rs");
+    let shown = app.until(editor, |e| {
+        e["value"]
+            .as_str()
+            .is_some_and(|v| v.starts_with("fn main"))
+    });
+    fs::write(&main, "fn other() {}\n").unwrap();
+    app.until(editor, |e| e["value"] == "fn other() {}\n");
+    fs::write(project.join("src/a.rs"), "").unwrap();
+    app.until("find role:treeitem label:a.rs", |e| !e.is_null());
+    // The notice pushes the last content down. The driver does not see the notice itself.
+    fs::remove_file(&main).unwrap();
+    let top = |e: &Value| e["bounds"]["y"].as_f64();
+    let kept = app.until(editor, |e| top(e) > top(&shown));
+    assert_eq!(kept["value"], "fn other() {}\n");
+    app.until("find role:treeitem label:main.rs", Value::is_null);
+    fs::write(&main, "fn back() {}\n").unwrap();
+    app.until(editor, |e| {
+        e["value"] == "fn back() {}\n" && top(e) == top(&shown)
+    });
+    let before = snapshot(&dir.0);
     app.tell("quit");
     let status = app.child.wait().unwrap();
     assert!(status.success(), "{status}");

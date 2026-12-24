@@ -74,7 +74,7 @@ Project search comes last because it depends on reading files and on opening the
 - [ ] Apply the same rules to the project search (C8).
 - [ ] Turn wrapping off for files with very long lines, with a notice.
 - [ ] Handle binary files, large files, encodings and read errors (C6).
-- [ ] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
+- [x] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
 - [ ] Search the whole project, with results by file and cancellation when the term changes (C8).
 - [ ] Open the result at the line, with the match highlighted (C8).
 - [ ] System, light and dark themes, text size and basic shortcuts (S4).
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. Next, update the tree and the open file when the disk changes.
+Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. Next, handle binary files, large files, encodings and read errors.

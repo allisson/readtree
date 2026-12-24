@@ -7,10 +7,12 @@ mod find;
 mod git;
 mod path;
 mod read;
+mod watch;
 
 pub use find::Files;
 pub use path::RelPath;
 pub use read::{Entry, Kind};
+pub use watch::{Changes, Watch};
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -120,6 +122,25 @@ impl Core {
     pub fn read(&self, id: ProjectId, file: &RelPath) -> Result<String, Error> {
         let (root, named) = self.roots(id);
         read::read(&root, &named, file)
+    }
+
+    /// Watches the project folder. It takes time in a large project.
+    pub fn watch(&self, id: ProjectId) -> Watch {
+        Watch::new(&self.roots(id).0)
+    }
+
+    /// Reads a file again if `changes` reach it, or the file that a link leads to. `None` if they do not.
+    pub fn read_changed(
+        &self,
+        id: ProjectId,
+        changes: &Changes,
+        file: &RelPath,
+    ) -> Option<Result<String, Error>> {
+        let (root, named) = self.roots(id);
+        let same = !changes.at(file.as_path())
+            && path::resolve(&root, &named, file)
+                .is_ok_and(|real| real.strip_prefix(&root).is_ok_and(|real| !changes.at(real)));
+        (!same).then(|| read::read(&root, &named, file))
     }
 
     fn roots(&self, id: ProjectId) -> (PathBuf, PathBuf) {
