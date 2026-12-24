@@ -1,6 +1,6 @@
 //! The window: the file tree, the open file and the footer.
 
-use crate::{language, picker, text};
+use crate::{go_to::GoTo, language, picker, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, SharedString, Subscription, Task, Window,
@@ -16,7 +16,10 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use readtree_core::{Core, Entry, Error, Kind, ProjectId, RelPath};
 use std::sync::Arc;
 
-actions!(readtree, [OpenProject, NextPanel, PreviousPanel]);
+actions!(
+    readtree,
+    [OpenProject, GoToFile, FindInFile, NextPanel, PreviousPanel]
+);
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
 const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
@@ -44,6 +47,7 @@ pub struct Main {
     shown: Shown,
     /// Dropping it cancels the file that was still opening.
     opening: Task<()>,
+    go_to: Option<Entity<GoTo>>,
     focus: FocusHandle,
     _tree_events: Subscription,
 }
@@ -68,6 +72,7 @@ impl Main {
                 file: None,
                 shown: Shown::Nothing,
                 opening: Task::ready(()),
+                go_to: None,
                 focus: cx.focus_handle(),
                 _tree_events: events,
             };
@@ -97,6 +102,7 @@ impl Main {
             }
         };
         self.project = Some(id);
+        self.go_to = None;
         self.shown = Shown::Nothing;
         let (name, path) = (self.core.name(id), RelPath::root());
         let kind = Kind::Folder;
@@ -122,6 +128,21 @@ impl Main {
             }
         })
         .detach();
+    }
+
+    fn on_go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.project else { return };
+        let (main, core) = (cx.weak_entity(), self.core.clone());
+        let go_to = self
+            .go_to
+            .get_or_insert_with(|| cx.new(|cx| GoTo::new(main, core, project, window, cx)));
+        go_to.update(cx, |go_to, cx| go_to.open(window, cx));
+    }
+
+    fn on_find_in_file(&mut self, _: &FindInFile, _: &mut Window, cx: &mut Context<Self>) {
+        if let Shown::File(state) = &self.shown {
+            state.update(cx, |state, cx| state.open_search(false, cx));
+        }
     }
 
     fn on_tree_event(
@@ -203,17 +224,28 @@ impl Main {
     fn on_confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let selected = self.tree.read(cx).selected_item().map(|i| i.id.clone());
         if let Some(ix) = selected.and_then(|id| node_index(&id)) {
-            self.open_file(ix, window, cx);
+            self.open_node(ix, window, cx);
         }
     }
 
-    fn open_file(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_node(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let entry = &self.nodes[ix].entry;
-        let Some(project) = self.project.filter(|_| entry.kind != Kind::Folder) else {
-            return;
-        };
-        let (core, path, name) = (self.core.clone(), entry.path.clone(), entry.name.clone());
+        if entry.kind != Kind::Folder {
+            self.open_file(entry.path.clone(), false, window, cx);
+        }
+    }
+
+    /// `focus` moves the keyboard to the file. From the tree it stays there, to open the next one.
+    pub fn open_file(
+        &mut self,
+        path: RelPath,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(project) = self.project else { return };
         self.file = Some(path.clone());
+        let (core, name) = (self.core.clone(), path.name());
         let read = cx
             .background_executor()
             .spawn(async move { core.read(project, &path) });
@@ -221,17 +253,29 @@ impl Main {
             let read = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.shown = match read {
-                    Ok(text) => Shown::File(cx.new(|cx| {
-                        let colors = text.len() <= MAX_COLORED_BYTES;
-                        let language = if colors { language::of(&name) } else { "text" };
-                        EditorState::new(window, cx)
-                            .language(language)
-                            .line_number(true)
-                            .soft_wrap(false)
-                            .default_value(text)
-                    })),
+                    Ok(text) => {
+                        let state = cx.new(|cx| {
+                            let colors = text.len() <= MAX_COLORED_BYTES;
+                            let language = if colors { language::of(&name) } else { "text" };
+                            EditorState::new(window, cx)
+                                .language(language)
+                                .line_number(true)
+                                .soft_wrap(false)
+                                .searchable(true)
+                                .default_value(text)
+                        });
+                        show_first_match(&state, cx);
+                        Shown::File(state)
+                    }
                     Err(e) => Shown::Problem(name.into(), e),
                 };
+                if focus {
+                    let content = match &this.shown {
+                        Shown::File(state) => state.focus_handle(cx),
+                        _ => this.focus.clone(),
+                    };
+                    content.focus(window, cx);
+                }
                 cx.notify();
             });
         });
@@ -265,7 +309,7 @@ impl Main {
                 .children(note),
         )
         .on_click(move |_, window, cx| {
-            main.update(cx, |main, cx| main.open_file(node_ix, window, cx))
+            main.update(cx, |main, cx| main.open_node(node_ix, window, cx))
         })
     }
 
@@ -311,6 +355,26 @@ impl Main {
             ),
         }
     }
+}
+
+/// The editor counts and highlights the matches while someone types, but only scrolls to one with Enter,
+/// and Enter goes to the second.
+fn show_first_match(state: &Entity<EditorState>, cx: &mut App) {
+    let mut last = (String::new(), true);
+    cx.observe(state, move |state, cx| {
+        let search = state.read(cx).search_session();
+        let now = (search.query.clone(), search.case_insensitive);
+        if !search.is_active() || now == last {
+            return;
+        }
+        last = now;
+        state.update(cx, |state, cx| {
+            // There is no call to scroll to the current match, so this leaves it and comes back.
+            state.next_search_match(cx);
+            state.previous_search_match(cx);
+        });
+    })
+    .detach();
 }
 
 /// Rows that only show a message have no node.
@@ -383,6 +447,8 @@ impl Render for Main {
             .text_color(cx.theme().foreground)
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_open_project))
+            .on_action(cx.listener(Self::on_go_to_file))
+            .on_action(cx.listener(Self::on_find_in_file))
             .child(div().flex_1().min_h_0().child(body))
             .child(
                 h_flex()

@@ -1,6 +1,7 @@
 // Without this, Windows opens a console next to the window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod go_to;
 mod language;
 mod picker;
 mod text;
@@ -18,13 +19,16 @@ fn main() {
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
-        let open = if cfg!(target_os = "macos") {
-            "cmd-o"
+        let [open, go_to, find] = if cfg!(target_os = "macos") {
+            ["cmd-o", "cmd-p", "cmd-f"]
         } else {
-            "ctrl-o"
+            ["ctrl-o", "ctrl-p", "ctrl-f"]
         };
         cx.bind_keys([
             KeyBinding::new(open, window::OpenProject, None),
+            KeyBinding::new(go_to, window::GoToFile, None),
+            // The editor has the same key for itself. This one works from anywhere in the window.
+            KeyBinding::new(find, window::FindInFile, None),
             // The tree handles this action, but GPUI Kit binds no key to it.
             KeyBinding::new("enter", Confirm { secondary: false }, Some("Tree")),
             // The editor would keep both to indent, and the keyboard could not leave it.

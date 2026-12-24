@@ -206,6 +206,30 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             "{keys}"
         );
     }
+    // From the tree, go to a file by its name. The keyboard goes with it.
+    let key = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    app.tell(&format!("key {key}-p"));
+    app.tell("wait 1000");
+    app.tell("type 'er/LAST'");
+    app.tell("wait 200");
+    app.tell("key enter");
+    app.tell("wait 500");
+    let editor = app.tell("find role:multilinetextinput");
+    assert_eq!(editor["elements"][0]["value"], "last\n");
+    assert_eq!(editor["elements"][0]["focused"], true);
+    app.tell(&format!("key {key}-f"));
+    app.tell("wait 200");
+    app.tell("type 'AS'");
+    app.tell("wait 200");
+    let count = app.tell("find role:label");
+    assert_eq!(count["elements"][0]["value"], "1/1", "{count}");
+    app.tell("key escape");
+    app.tell("wait 200");
+    assert_eq!(app.tell("find role:label")["count"], 0);
     app.tell("key tab");
     if let Ok(picture) = std::env::var("SESSION_PICTURE") {
         if cfg!(target_os = "linux") {

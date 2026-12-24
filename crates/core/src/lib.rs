@@ -3,10 +3,12 @@
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
 
+mod find;
 mod git;
 mod path;
 mod read;
 
+pub use find::Files;
 pub use path::RelPath;
 pub use read::{Entry, Kind};
 
@@ -107,6 +109,11 @@ impl Core {
     pub fn list(&self, id: ProjectId, folder: &RelPath) -> Result<Vec<Entry>, Error> {
         let (root, named) = self.roots(id);
         read::list(&root, &named, folder)
+    }
+
+    /// Lists every file of the project, to find one by its name. It takes time in a large project.
+    pub fn files(&self, id: ProjectId) -> Result<Files, Error> {
+        find::files(&self.roots(id).0)
     }
 
     /// Reads a file as text, following a symbolic link only while it stays in the project.
