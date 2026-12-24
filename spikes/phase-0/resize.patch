@@ -1,0 +1,135 @@
+diff --git a/gpui_platform_windows-0.3.0/src/events.rs b/gpui_platform_windows-0.3.0/src/events.rs
+index b28715e..46f6c08 100644
+--- a/gpui_platform_windows-0.3.0/src/events.rs
++++ b/gpui_platform_windows-0.3.0/src/events.rs
+@@ -269,7 +269,9 @@ impl WindowsWindowInner {
+             self.state.renderer.borrow_mut().resize(device_size);
+         }
+         if let Some(mut callback) = self.state.callbacks.resize.take() {
++            let start = std::time::Instant::now();
+             callback(new_logical_size, scale_factor);
++            eprintln!("probe size-callback {}", start.elapsed().as_micros());
+             self.state.callbacks.resize.set(Some(callback));
+         }
+     }
+diff --git a/gpui_platform_windows-0.3.0/src/vsync.rs b/gpui_platform_windows-0.3.0/src/vsync.rs
+index 5121c41..401d11a 100644
+--- a/gpui_platform_windows-0.3.0/src/vsync.rs
++++ b/gpui_platform_windows-0.3.0/src/vsync.rs
+@@ -42,6 +42,7 @@ impl VSyncProvider {
+         let vsync_start = Instant::now();
+         let wait_succeeded = (self.f)();
+         let elapsed = vsync_start.elapsed();
++        eprintln!("probe dwm-flush {}", elapsed.as_micros());
+         // DwmFlush and DCompositionWaitForCompositorClock returns very early
+         // instead of waiting until vblank when the monitor goes to sleep or is
+         // unplugged (nothing to present due to desktop occlusion). We use 1ms as
+diff --git a/gpui_platform_windows-0.3.0/src/window.rs b/gpui_platform_windows-0.3.0/src/window.rs
+index 24677fa..c15ef0e 100644
+--- a/gpui_platform_windows-0.3.0/src/window.rs
++++ b/gpui_platform_windows-0.3.0/src/window.rs
+@@ -680,6 +680,7 @@ impl PlatformWindow for WindowsWindow {
+         self.inner
+             .executor
+             .spawn(async move {
++                let start = std::time::Instant::now();
+                 unsafe {
+                     SetWindowPos(
+                         hwnd,
+@@ -693,6 +694,7 @@ impl PlatformWindow for WindowsWindow {
+                     .context("unable to set window content size")
+                     .log_err();
+                 }
++                eprintln!("probe set-window-pos {}", start.elapsed().as_micros());
+             })
+             .detach();
+     }
+diff --git a/gpui_renderer_d3d11-0.3.0/src/directx_renderer.rs b/gpui_renderer_d3d11-0.3.0/src/directx_renderer.rs
+index 56c05c8..81391a6 100644
+--- a/gpui_renderer_d3d11-0.3.0/src/directx_renderer.rs
++++ b/gpui_renderer_d3d11-0.3.0/src/directx_renderer.rs
+@@ -71,6 +71,11 @@ use crate::directx_renderer::shader_resources::{ShaderModule, ShaderStage, shade
+ const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
+ const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
+ 
++/// Phase 0 probe: one line per measured call, in microseconds.
++fn probe(name: &str, start: std::time::Instant) {
++    eprintln!("probe {name} {}", start.elapsed().as_micros());
++}
++
+ /// Renders GPUI scenes into a window using Direct3D 11.
+ pub struct D3D11Renderer {
+     hwnd: HWND,
+@@ -406,8 +411,13 @@ impl D3D11Renderer {
+             // and so likely do not have the textures anymore that are required for drawing
+             return Ok(());
+         }
++        let start = std::time::Instant::now();
+         self.render(scene, background_appearance)?;
+-        self.present()
++        probe("render", start);
++        let start = std::time::Instant::now();
++        let result = self.present();
++        probe("present", start);
++        result
+     }
+ 
+     /// Clear the render target for `background_appearance` and encode every
+@@ -635,6 +645,27 @@ impl D3D11Renderer {
+         self.width = width;
+         self.height = height;
+ 
++        // RESIZE=skip never resizes the buffers after the first time, to see what is left without that cost.
++        // RESIZE=keep only resizes them to grow, in steps of 256 px, and draws in the top left corner.
++        let variant = std::env::var("RESIZE").unwrap_or_default();
++        let (mut buffer_width, mut buffer_height) = (width, height);
++        if variant == "skip" || variant == "keep" {
++            let resources = self.resources.as_mut().context("resources missing")?;
++            let desc = unsafe { resources.swap_chain.GetDesc1()? };
++            if variant == "skip" && desc.Width > 1 {
++                return Ok(());
++            }
++            if variant == "keep" {
++                if desc.Width >= width && desc.Height >= height {
++                    resources.viewport.Width = width as f32;
++                    resources.viewport.Height = height as f32;
++                    return Ok(());
++                }
++                buffer_width = width.next_multiple_of(256).max(desc.Width);
++                buffer_height = height.next_multiple_of(256).max(desc.Height);
++            }
++        }
++
+         // Clear the render target before resizing
+         let devices = self.devices.as_ref().context("devices missing")?;
+         unsafe { devices.device_context.OMSetRenderTargets(None, None) };
+@@ -646,20 +677,26 @@ impl D3D11Renderer {
+         // The app might have moved to a monitor that's attached to a different graphics device.
+         // When a graphics device is removed or reset, the desktop resolution often changes, resulting in a window size change.
+         // But here we just return the error, because we are handling device lost scenarios elsewhere.
++        let start = std::time::Instant::now();
+         unsafe {
+             resources
+                 .swap_chain
+                 .ResizeBuffers(
+                     BUFFER_COUNT as u32,
+-                    width,
+-                    height,
++                    buffer_width,
++                    buffer_height,
+                     RENDER_TARGET_FORMAT,
+                     DXGI_SWAP_CHAIN_FLAG(0),
+                 )
+                 .context("Failed to resize swap chain")?;
+         }
+ 
+-        resources.recreate_resources(devices, width, height)?;
++        probe("resize-buffers", start);
++        let start = std::time::Instant::now();
++        resources.recreate_resources(devices, buffer_width, buffer_height)?;
++        resources.viewport.Width = width as f32;
++        resources.viewport.Height = height as f32;
++        probe("recreate-targets", start);
+ 
+         unsafe {
+             devices.device_context.OMSetRenderTargets(

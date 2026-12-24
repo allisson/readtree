@@ -83,7 +83,13 @@ impl Bench {
     async fn painted(&mut self) { self.frame().await; self.frame().await; }
     async fn show(&mut self, build: impl FnOnce(&mut Window, &mut App) -> Shown) -> f64 {
         let (t, host) = (Instant::now(), self.host.clone());
-        self.update(|w, cx| { let shown = build(w, cx); host.update(cx, |h, cx| { h.0 = shown; cx.notify() }) });
+        self.update(|w, cx| {
+            let shown = build(w, cx);
+            // The diff first draws only as wide as its text, and asks for the full width in a way that GPUI drops while drawing.
+            // Until something else redraws it, the wheel does nothing on the right side. The first of the two frames comes before the first draw.
+            if let Shown::Diff(s) = &shown { let s = s.clone(); w.on_next_frame(move |w, _| w.on_next_frame(move |_, cx| s.update(cx, |_, cx| cx.notify()))) }
+            host.update(cx, |h, cx| { h.0 = shown; cx.notify() })
+        });
         self.painted().await;
         t.elapsed().as_secs_f64() * 1000.
     }
@@ -139,6 +145,19 @@ impl Bench {
         println!("{out}");
         self.show(|_, _| Shown::Empty).await;
     }
+    /// Resizes an empty window and one with a file. windows.ps1 reads the times that the patched GPUI writes between the two marks.
+    async fn resize_probe(&mut self) {
+        profiler::set_trace_enabled(true);
+        for name in ["empty", "5mb-plain"] {
+            self.show(|w, cx| if name == "empty" { Shown::Empty } else { Shown::File(Self::editor(&code(5_000_000, "\n"), false, false, w, cx)) }).await;
+            self.cx.background_executor().timer(Duration::from_millis(1500)).await;
+            eprintln!("probe begin-{name} 0");
+            let narrow = self.frames(60, &mut |w, _, i| w.resize(size(px(1200. - 5. * i as f32), px(800.)))).await;
+            let widen = self.frames(60, &mut |w, _, i| w.resize(size(px(900. + 5. * i as f32), px(800.)))).await;
+            eprintln!("probe end 0");
+            println!("{}", json!({ "content": name, "narrow": narrow, "widen": widen }));
+        }
+    }
     /// Narrows the window by 10 px per frame, as when dragging its edge.
     async fn resize(&mut self) -> Value {
         let v = self.frames(30, &mut |w, _, i| w.resize(size(px(1200. - 10. * i as f32), px(800.)))).await;
@@ -179,9 +198,9 @@ impl Bench {
             self.frame().await;
             let ms = last.elapsed().as_secs_f64() * 1000.;
             last = Instant::now();
-            let now = self.update(|_, cx| s.read(cx).top_visible_line(DiffSide::Modified).map(|p| p.line()));
+            let now = self.update(|w, cx| s.read(cx).top_visible_line(DiffSide::Modified).map(|p| (p.line(), w.viewport_size())));
             if now == line { still += 1 } else { still = 0; line = now }
-            if still < 6 { times.push(ms) } else if times.len() > 30 { println!("scroll frames={} line={line:?} {}", times.len(), stats(&times)); times.clear() } else { times.clear() }
+            if still < 6 { times.push(ms) } else if times.len() > 30 { println!("moved frames={} line={line:?} {}", times.len(), stats(&times)); times.clear() } else { times.clear() }
         }
     }
 
@@ -256,6 +275,7 @@ fn main() {
                 match mode.as_str() {
                     "bench" => b.bench().await,
                     "try" => b.by_hand().await,
+                    "resize" => b.resize_probe().await,
                     "markdown" => b.markdown().await,
                     "shots" => b.shots().await,
                     _ => b.cx.background_executor().timer(Duration::from_secs(std::env::var("SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(10))).await,
