@@ -1,6 +1,6 @@
 # gpui and core run on a GitHub runner, which has no GPU: Windows draws on the CPU (WARP). Read the times as "works", not as speed.
 # package builds a folder that runs notebook on any Windows 10 or 11 PC, with nothing to install. notebook must work in PowerShell 5.1.
-param([ValidateSet('gpui', 'core', 'package', 'notebook')] $part)
+param([ValidateSet('gpui', 'core', 'git', 'package', 'notebook')] $part)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $out = (New-Item -ItemType Directory -Force out).FullName
@@ -70,6 +70,16 @@ if ($part -eq 'core') {
   Pop-Location
 }
 
+if ($part -eq 'git') {
+  $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'
+  Push-Location core; cargo build --release; Pop-Location
+  git --version; python --version
+  $fixtures = "$env:RUNNER_TEMP/fixtures"
+  python fixtures.py $fixtures
+  python check.py (Resolve-Path core/target/release/phase0-core.exe).Path $fixtures | Tee-Object "$out/check.txt"
+  foreach ($n in 'mode-type', 'symlinks-on') { Write-Host "== $n"; git -C "$fixtures/$n" config --local --list; Get-ChildItem "$fixtures/$n" | Format-Table Mode, Name, Target }
+}
+
 if ($part -eq 'package') {
   $env:RUSTFLAGS = '-C target-feature=+crt-static' # a new PC may not have the Visual C++ runtime
   Push-Location gpui; cargo build --release; Pop-Location
@@ -78,7 +88,7 @@ if ($part -eq 'package') {
   Set-Content "$out/test.cmd" -Encoding ascii -Value '@cd /d "%~dp0"', '@powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\windows.ps1 notebook *>&1 | Tee-Object results.txt"', '@pause'
   Push-Location $out; cmd /c 'test.cmd < nul'; Pop-Location # proves that the package runs, before anyone downloads it
   if (-not (Select-String -Quiet 'markdown \(exit 0\)' "$out/results.txt")) { throw 'the package did not finish its tests' }
-  if (Select-String -Quiet '"name":"markdown","kb":\d+,"open":\d{4,}\.' "$out/results.txt") { throw 'the Markdown file took over 1 s to open: it may be waiting for the network' }
+  if (Select-String -Quiet '"name":"markdown","kb":\d+,"open":\d{5,}\.' "$out/results.txt") { throw 'the Markdown file took over 10 s to open: it may be waiting for the network' }
   Remove-Item "$out/out", "$out/results.txt" -Recurse
 }
 

@@ -67,7 +67,7 @@ fn status_gix(lib: &str, dir: &str) -> R<Vec<String>> {
     let repo = open_gix(lib, dir)?;
     let prefix = std::fs::canonicalize(dir)?.strip_prefix(std::fs::canonicalize(repo.workdir().ok_or("bare")?)?)?.to_owned();
     let patterns: Vec<BString> = if prefix.as_os_str().is_empty() { vec![] } else {
-        vec![format!(":(top,literal){}", prefix.display()).into()]
+        vec![format!(":(top,literal){}", gix::path::to_unix_separators_on_windows(gix::path::into_bstr(prefix)?)).into()]
     };
     // gix cannot read references from reftable. git2 resolves HEAD, and the low-level gix calls do the rest.
     let reftable = lib == "gix" && repo.config_snapshot().string("extensions.refStorage").is_some_and(|v| v.to_string() == "reftable");
@@ -87,7 +87,7 @@ fn status_gix(lib: &str, dir: &str) -> R<Vec<String>> {
     for item in items {
         match item? {
             Item::IndexWorktree(i) => {
-                if lib == "gix" && same_after_filters(&repo, &mut pipe, &i)? { continue }
+                if lib == "gix" && match same_lfs(&repo, &pipe.1, &i)? { Some(same) => same, None => same_after_filters(&repo, &mut pipe, &i)? } { continue }
                 let t = match i.summary() {
                     None => continue,
                     Some(Summary::Conflict) => { out.push(format!("conflict C {}", i.rela_path())); continue }
@@ -157,6 +157,36 @@ fn same_after_filters(repo: &gix::Repository, pipe: &mut (gix::filter::Pipeline<
     let mut buf = vec![];
     std::io::copy(&mut pipe.0.convert_to_git(std::fs::File::open(repo.workdir().ok_or("bare")?.join(&rel))?, &rel, &pipe.1)?, &mut buf)?;
     Ok(gix::objs::compute_hash(repo.object_hash(), gix::objs::Kind::Blob, &buf)? == entry.id)
+}
+
+/// The Git LFS pointer in the index names the size and SHA-256 of the real file, so no LFS program is needed to compare.
+/// `None` means that this is not downloaded LFS content, and the normal comparison decides.
+fn same_lfs(repo: &gix::Repository, index: &gix::index::State, i: &gix::status::index_worktree::Item) -> R<Option<bool>> {
+    use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
+    let gix::status::index_worktree::Item::Modification { entry, rela_path, status: EntryStatus::Change(Change::Modification { executable_bit_changed: false, .. }), .. } = i else { return Ok(None) };
+    let mut stack = repo.attributes_only(index, gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping)?;
+    let mut found = stack.selected_attribute_matches(["filter"]);
+    stack.at_entry(rela_path.as_bstr(), Some(entry.mode))?.matching_attributes(&mut found);
+    if !found.iter_selected().any(|m| m.assignment.state.as_bstr().is_some_and(|v| v == "lfs")) { return Ok(None) }
+    if repo.find_header(entry.id)?.size() > 1024 { return Ok(None) }
+    let blob = repo.find_blob(entry.id)?;
+    let Some((oid, size)) = pointer(&blob.data) else { return Ok(None) };
+    let mut file = std::fs::File::open(repo.workdir().ok_or("bare")?.join(gix::path::from_bstr(rela_path)?))?;
+    let len = file.metadata()?.len();
+    if len != size { return Ok(if len == blob.data.len() as u64 { None } else { Some(false) }) }
+    let (mut hash, mut buf) = (gix::hash::hasher(gix::hash::Kind::Sha256), vec![0; 1 << 20]);
+    loop {
+        let n = std::io::Read::read(&mut file, &mut buf)?;
+        if n == 0 { break }
+        hash.update(&buf[..n]);
+    }
+    Ok(if hash.try_finalize()?.to_string() == oid { Some(true) } else if len == blob.data.len() as u64 { None } else { Some(false) })
+}
+fn pointer(blob: &[u8]) -> Option<(String, u64)> {
+    let text = std::str::from_utf8(blob).ok()?;
+    if !text.starts_with("version https://git-lfs.github.com/spec/v1\n") { return None }
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k));
+    Some((get("oid sha256:")?.to_string(), get("size ")?.parse().ok()?))
 }
 
 /// Unstaged diff of one file: prints added and removed line counts.
