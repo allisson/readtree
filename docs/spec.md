@@ -177,6 +177,7 @@ Options other than language, font and theme are **[Proposed]**.
 - The app does not include or download fonts. The interface always uses the system font.
 - The typed name stays saved even if the font is uninstalled, and applies again when the font is back.
 - Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
+- The text size changes the code and the documents, and not the rest of the interface. The same line stays at the top of the page.
 - The theme button in the top bar switches to light or dark and stops following the system. To follow it again, use the settings screen.
 - In v1, shortcuts are listed for reference and cannot be changed.
 - Settings live in a text file in the user's configuration folder. An invalid value falls back to the default without blocking startup.

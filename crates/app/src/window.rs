@@ -3,8 +3,8 @@
 use crate::{go_to::GoTo, language, picker, search::SearchPanel, text};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, SharedString, Subscription, Task, Window,
-    actions, div, px, relative,
+    App, Context, Entity, FocusHandle, Focusable as _, Pixels, SharedString, Subscription, Task,
+    Window, actions, div, px, relative,
 };
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
@@ -14,7 +14,9 @@ use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, Theme, ThemeMode, h_flex, v_flex,
+};
 use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -28,6 +30,7 @@ actions!(
         GoToFile,
         FindInFile,
         SearchProject,
+        ToggleSide,
         NextPanel,
         PreviousPanel
     ]
@@ -35,6 +38,10 @@ actions!(
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
 const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
+
+/// The size of the code (docs/spec.md, section 4.5).
+const TEXT_SIZE: Pixels = px(14.);
+const TEXT_SIZES: [Pixels; 2] = [px(13.), px(20.)];
 
 /// A program often changes many files at once. This waits for the others before it reads again.
 const SETTLE: Duration = Duration::from_millis(100);
@@ -83,8 +90,11 @@ pub struct Main {
     search: Option<Entity<SearchPanel>>,
     /// The side panel shows the search, and not the files.
     searching: bool,
+    side_hidden: bool,
+    /// Until someone chooses a theme.
+    system_theme: bool,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Main {
@@ -106,6 +116,13 @@ impl Main {
                     watch.refresh();
                 }
             });
+            Theme::sync_system_appearance(Some(window), cx);
+            Theme::update(cx, |theme| theme.mono_font_size = TEXT_SIZE);
+            let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
+                if this.system_theme {
+                    Theme::sync_system_appearance(Some(window), cx);
+                }
+            });
             let mut main = Self {
                 core,
                 project: None,
@@ -120,8 +137,10 @@ impl Main {
                 go_to: None,
                 search: None,
                 searching: false,
+                side_hidden: false,
+                system_theme: true,
                 focus: cx.focus_handle(),
-                _subscriptions: [events, active],
+                _subscriptions: [events, active, appearance],
             };
             main.focus.focus(window, cx);
             // shortcut: one project at a time, so the last folder wins. Phase 2 keeps them all.
@@ -152,6 +171,7 @@ impl Main {
         self.go_to = None;
         self.search = None;
         self.searching = false;
+        self.side_hidden = false;
         self.shown = Shown::Nothing;
         let (name, path) = (self.core.name(id), RelPath::root());
         let kind = Kind::Folder;
@@ -277,10 +297,61 @@ impl Main {
     ) {
         if self.project.is_some() {
             self.searching = true;
+            self.side_hidden = false;
             let panel = self.search_panel(window, cx);
             panel.update(cx, |panel, cx| panel.focus(window, cx));
             cx.notify();
         }
+    }
+
+    fn on_toggle_side(&mut self, _: &ToggleSide, window: &mut Window, cx: &mut Context<Self>) {
+        if self.project.is_none() {
+            return;
+        }
+        self.side_hidden = !self.side_hidden;
+        if self.side_hidden {
+            // The keyboard may be in the panel, and shortcuts stop working if its place goes away.
+            self.focus_content(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn focus_content(&self, window: &mut Window, cx: &mut App) {
+        let content = match &self.shown {
+            Shown::File(_, state, _) => state.focus_handle(cx),
+            _ => self.focus.clone(),
+        };
+        content.focus(window, cx);
+    }
+
+    fn change_text_size(&mut self, by: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        let old = cx.theme().mono_font_size;
+        let new = (old + by).clamp(TEXT_SIZES[0], TEXT_SIZES[1]);
+        Theme::update(cx, |theme| theme.mono_font_size = new);
+        if let Shown::File(_, state, _) = &self.shown {
+            // The same line stays at the top. The editor rounds the height of a line, 1.5 times the size.
+            let height = |size: Pixels| (size * 1.5).round();
+            let mut scroll = state.read(cx).scroll_offset();
+            scroll.y *= height(new) / height(old);
+            let state = state.clone();
+            state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
+            // Near the end, the first call stops at the old height of the text.
+            after_drawing(window, move |_, cx| {
+                // After another change, only the last one is right.
+                if cx.theme().mono_font_size == new {
+                    state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
+                }
+            });
+        }
+    }
+
+    fn switch_theme(&mut self, cx: &mut Context<Self>) {
+        self.system_theme = false;
+        let mode = match cx.theme().is_dark() {
+            true => ThemeMode::Light,
+            false => ThemeMode::Dark,
+        };
+        Theme::change(mode, None, cx);
     }
 
     fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPanel> {
@@ -456,11 +527,7 @@ impl Main {
                     go_to_place(state.clone(), place, window);
                 }
                 if focus {
-                    let content = match &this.shown {
-                        Shown::File(_, state, _) => state.focus_handle(cx),
-                        _ => this.focus.clone(),
-                    };
-                    content.focus(window, cx);
+                    this.focus_content(window, cx);
                 }
             });
         });
@@ -562,6 +629,63 @@ impl Main {
                 div()
                     .text_color(cx.theme().muted_foreground)
                     .child(body.into()),
+            )
+    }
+
+    fn top_bar(&self, cx: &Context<Self>) -> gpui::Div {
+        let button = |id, icon| Button::new(id).ghost().small().icon(icon);
+        let (theme_icon, theme) = match cx.theme().is_dark() {
+            true => (IconName::Sun, text::USE_LIGHT),
+            false => (IconName::Moon, text::USE_DARK),
+        };
+        let resize =
+            |by| cx.listener(move |this, _, window, cx| this.change_text_size(by, window, cx));
+        let name = self.nodes.first().map(|n| n.entry.name.clone());
+        let has_project = self.project.is_some();
+        h_flex()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .when(has_project, |bar| {
+                bar.child(
+                    button("toggle-side", IconName::PanelLeft)
+                        .tooltip_with_action(text::TOGGLE_SIDE, &ToggleSide, None)
+                        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSide), cx)),
+                )
+            })
+            .child(div().flex_1().min_w_0().truncate().text_sm().children(name))
+            .when(has_project, |bar| {
+                bar.child(
+                    Button::new("go-to-file")
+                        .outline()
+                        .small()
+                        .label(text::GO_TO_FILE)
+                        .tooltip_with_action(text::GO_TO_FILE, &GoToFile, None)
+                        .on_click(|_, window, cx| window.dispatch_action(Box::new(GoToFile), cx)),
+                )
+            })
+            .child(
+                Button::new("smaller-text")
+                    .ghost()
+                    .small()
+                    .label(text::SMALLER_TEXT_LABEL)
+                    .tooltip(text::SMALLER_TEXT)
+                    .on_click(resize(px(-1.))),
+            )
+            .child(
+                Button::new("larger-text")
+                    .ghost()
+                    .small()
+                    .label(text::LARGER_TEXT_LABEL)
+                    .tooltip(text::LARGER_TEXT)
+                    .on_click(resize(px(1.))),
+            )
+            .child(
+                button("theme", theme_icon)
+                    .tooltip(theme)
+                    .on_click(cx.listener(|this, _, _, cx| this.switch_theme(cx))),
             )
     }
 
@@ -764,6 +888,7 @@ impl Render for Main {
                 h_resizable("panels")
                     .child(
                         resizable_panel()
+                            .visible(!self.side_hidden)
                             .size(px(280.))
                             .size_range(px(160.)..px(600.))
                             .child(
@@ -787,6 +912,8 @@ impl Render for Main {
             .on_action(cx.listener(Self::on_go_to_file))
             .on_action(cx.listener(Self::on_find_in_file))
             .on_action(cx.listener(Self::on_search_project))
+            .on_action(cx.listener(Self::on_toggle_side))
+            .child(self.top_bar(cx))
             .child(div().flex_1().min_h_0().child(body))
             .child(
                 h_flex()

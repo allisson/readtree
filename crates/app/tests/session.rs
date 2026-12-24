@@ -219,8 +219,9 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         editor["elements"][0]["value"],
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
-    // After the editor comes the fold button of the current line, then the tabs of the side panel and the tree.
-    for keys in ["key shift-tab", "key tab tab tab tab"] {
+    // After the editor comes the fold button of the current line, then the five buttons of the top bar, the
+    // tabs of the side panel and the tree.
+    for keys in ["key shift-tab", "key tab tab tab tab tab tab tab tab tab"] {
         app.tell(keys);
         assert_eq!(
             app.tell("find role:tree")["elements"][0]["focused"],
@@ -228,12 +229,46 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             "{keys}"
         );
     }
-    // From the tree, go to a file by its name. The keyboard goes with it.
     let key = if cfg!(target_os = "macos") {
         "cmd"
     } else {
         "ctrl"
     };
+    // Hiding the side panel moves the keyboard to the file, or the second shortcut would not work.
+    app.tell(&format!("key {key}-b"));
+    app.until("find role:tree", Value::is_null);
+    let editor = app.tell("find role:multilinetextinput");
+    assert_eq!(editor["elements"][0]["focused"], true);
+    app.tell(&format!("key {key}-b"));
+    app.until("find role:tree", |e| !e.is_null());
+    // The line numbers grow with the text and push the fold button. The size stops at 13 and at 20.
+    let fold = "find role:button label:Fold";
+    let left = |e: &Value| e["bounds"]["x"].as_f64();
+    let normal = app.until(fold, |e| !e.is_null());
+    for _ in 0..8 {
+        app.tell("click role:button label:A+");
+    }
+    app.until(fold, |e| left(e) > left(&normal));
+    for _ in 0..7 {
+        app.tell("click role:button label:A−");
+    }
+    app.until(fold, |e| !e.is_null() && left(e) < left(&normal));
+    app.tell("click role:button label:A+");
+    app.until(fold, |e| left(e) == left(&normal));
+    // The first theme is the one of the system, which may be any of the two.
+    let light = "role:button label:'Use light theme'";
+    let dark = "role:button label:'Use dark theme'";
+    let is_dark = app.tell(&format!("find {light}"))["count"] == 1;
+    for (now, other) in if is_dark {
+        [(light, dark), (dark, light)]
+    } else {
+        [(dark, light), (light, dark)]
+    } {
+        app.tell(&format!("click {now}"));
+        app.until(&format!("find {other}"), |e| !e.is_null());
+    }
+    // From the tree, go to a file by its name. The keyboard goes with it.
+    app.tell("click role:treeitem label:main.rs");
     app.tell(&format!("key {key}-p"));
     app.tell("wait 1000");
     app.tell("type 'er/LAST'");
@@ -318,6 +353,42 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until(editor, |e| {
         e["value"] == "fn back() {}\n" && top(e) == top(&shown)
     });
+    // The page stays in its place with another text size, even with many clicks before it is drawn.
+    // Few lines come after it, because the old height of the text is what used to stop the page.
+    // The only function has the only fold button. The result, 12 lines later, stops near the bottom.
+    let lines = |n: usize| "const A: u8 = 1;\n".repeat(n);
+    let long = format!(
+        "{}fn f() {{\n    1;\n}}\n{}struct Result;\n{}",
+        lines(300),
+        lines(9),
+        lines(8)
+    );
+    fs::write(&main, &long).unwrap();
+    app.until(editor, |e| e["value"] == long.as_str());
+    app.tell(&format!("key {key}-shift-f"));
+    app.tell("key tab space shift-tab");
+    app.tell(&format!("key {key}-a"));
+    app.tell("type 'struct R'");
+    app.until("find role:listitem", |e| {
+        e["label"] == "src/main.rs:313 struct Result;"
+    });
+    app.tell("key tab tab down enter");
+    app.tell("wait 500");
+    let line = app.until(fold, |e| !e.is_null());
+    for _ in 0..6 {
+        app.tell("click role:button label:A+");
+    }
+    app.tell("wait 500");
+    let larger = app.until(fold, |e| left(e) > left(&line));
+    // Below the first line on the screen, everything moves by 30 / 21, the heights of a line.
+    let [from, to] = [&line, &larger].map(|e| top(e).unwrap() - top(&shown).unwrap());
+    assert!(to > from && to < from * 1.6, "{from} {to}");
+    for _ in 0..6 {
+        app.tell("click role:button label:A−");
+    }
+    app.until(fold, |e| top(e) == top(&line));
+    app.tell("click role:tab label:Files");
+    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
     // A large file opens only after the button, which the keyboard reaches from the tree.
     let large = project.join("src/b.txt");
     fs::write(&large, "a line\n".repeat(8 * 1024 * 1024)).unwrap();
