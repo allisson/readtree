@@ -1,0 +1,967 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2347c5}a:hover{color:#16308c}
+.cb{--bg:#fff;--chrome:#f2f3f1;--line:#dcdfdb;--ink:#1c1f1e;--dim:#5b625f;--sel:#e0e6fb;--hov:#e7e9e6;--acc:#2347c5;--addb:#dcf3ea;--add:#0a6850;--delb:#ffe5d8;--del:#a1390a;--hit:#ffe58a;--now:#ffb52e;--kw:#8a2c6b;--str:#1f6b3a;--num:#944800;--com:#656b70;--fn:#1c4fa0;--ty:#0b6570;position:relative;display:flex;flex-direction:column;width:100%;height:100vh;min-height:480px;overflow:hidden;box-sizing:border-box;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;outline:0}
+.cb.dark{--bg:#17191b;--chrome:#202326;--line:#34393d;--ink:#e6e8e7;--dim:#a3aaa8;--sel:#2c3a69;--hov:#2b2f33;--acc:#a9bcff;--addb:#143c32;--add:#7fdcbd;--delb:#4a2819;--del:#ffb08a;--hit:#6b5714;--now:#b87900;--kw:#e59fca;--str:#9fce92;--num:#e8b07a;--com:#99a0a7;--fn:#94b9f3;--ty:#80ced6}
+.cb *{box-sizing:border-box;min-width:0}
+.cb button,.cb input{font:inherit;color:inherit}
+.cb button{border:0;background:none;padding:0;cursor:pointer;text-align:left}
+.cb button:hover{background:var(--hov)}
+.cb :focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.cb svg{flex:none;display:block}
+.cb .bar{display:flex;align-items:center;gap:8px;flex:none;border-bottom:1px solid var(--line)}
+.cb .ic{width:32px;height:32px;display:grid;place-items:center;border-radius:6px;flex:none;color:var(--dim)}
+.cb .cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb .dim{color:var(--dim)}
+.cb .tile{display:grid;place-items:center;flex:none;border-radius:8px;color:#fff;font-weight:600}
+.cb .rail{position:relative;width:48px;height:48px;border-radius:12px;display:grid;place-items:center}
+.cb .rail.on{background:var(--sel)}
+.cb .seg{display:flex;padding:2px;gap:2px;border-radius:8px;background:var(--hov);flex:none}
+.cb .seg button{height:28px;padding:0 12px;border-radius:6px;white-space:nowrap;text-align:center;color:var(--dim)}
+.cb .seg button.on{background:var(--bg);color:var(--ink);font-weight:500}
+.cb .row{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding-right:12px}
+.cb .row.on{background:var(--sel)}
+.cb .chev{transition:transform .12s ease-out}
+.cb .chev.open{transform:rotate(90deg)}
+.cb .chev.leaf{visibility:hidden}
+.cb .st{margin-left:auto;font:600 13px ui-monospace,'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace;flex:none}
+.cb .st-M,.cb .st-T{color:var(--acc)}.cb .st-X{font:inherit;font-size:13px;color:var(--dim)}.cb .st-A,.cb .st-U{color:var(--add)}.cb .st-D,.cb .st-C{color:var(--del)}
+.cb .mk{background:var(--hov);font-weight:600}
+.cb .gone{filter:grayscale(1)}
+.cb .ftab{display:flex;align-items:center;height:38px;border-right:1px solid var(--line);flex:0 0 auto;max-width:240px;color:var(--dim)}
+.cb .ftab.on{background:var(--bg);color:var(--ink);box-shadow:inset 0 -2px var(--acc)}
+.cb .ftab>button:first-child{display:flex;align-items:center;gap:7px;height:38px;padding:0 2px 0 12px}
+.cb .x{width:26px;height:26px;display:grid;place-items:center;border-radius:5px;margin-right:5px;flex:none;color:var(--dim)}
+.cb .btn{height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line);white-space:nowrap;flex:none}
+.cb .code{font-family:var(--mono);min-width:max-content;padding:12px 0 48px}
+.cb .code.wrap{min-width:0}.cb .code.wrap .tx{white-space:pre-wrap;overflow-wrap:anywhere}
+.cb .code.nonum .no{width:14px;padding:0;font-size:0}
+.cb .ln{display:flex;white-space:pre}
+.cb .no{width:4.2em;flex:none;text-align:right;padding-right:1.3em;color:var(--dim);user-select:none;border-left:3px solid transparent}
+.cb .no.chg{border-left-color:var(--add)}
+.cb .tx{white-space:pre;padding-right:24px}
+.cb .sg{width:1.6em;flex:none;text-align:center;user-select:none;font-weight:600}
+.cb .add{background:var(--addb)}.cb .add .sg{color:var(--add)}
+.cb .del{background:var(--delb)}.cb .del .sg{color:var(--del)}
+.cb .add .no,.cb .del .no{color:var(--ink)}
+.cb .gap{background:var(--chrome);color:var(--dim);padding:5px 16px;font:13px system-ui,sans-serif}
+.cb .void{background:var(--chrome)}
+.cb .half{width:50%;flex:none;overflow:hidden}
+.cb .half .tx{white-space:pre-wrap;overflow-wrap:anywhere}
+.cb .half .no{width:3.4em;padding-right:.8em}
+.cb .kw{color:var(--kw)}.cb .str{color:var(--str)}.cb .num{color:var(--num)}.cb .com{color:var(--com)}.cb .fn{color:var(--fn)}.cb .ty{color:var(--ty)}
+.cb .hit{background:var(--hit);border-radius:2px}.cb .hit.now{background:var(--now)}
+.cb .doc{font-family:var(--doc);max-width:46em;margin:0 auto;padding:36px 32px 72px;line-height:1.65}
+.cb .doc h1{font-size:2em;line-height:1.15;margin:0 0 .6em;font-weight:600;letter-spacing:-.015em}
+.cb .doc h2{font-size:1.35em;line-height:1.25;margin:1.7em 0 .5em;font-weight:600}
+.cb .doc p{margin:0 0 1em}
+.cb .doc .li{display:flex;gap:.7em;margin:0 0 .4em}
+.cb .doc .tb{display:grid;border-top:1px solid var(--line);margin:0 0 1.2em}
+.cb .doc .td{padding:.5em .8em .5em 0;border-bottom:1px solid var(--line)}
+.cb .doc .th{font-weight:600}
+.cb .doc .pre{background:var(--chrome);border-radius:8px;padding:14px 16px;overflow-x:auto;font:.92em/1.6 var(--mono);margin:0 0 1.2em;white-space:pre}
+.cb .doc .cd{font:.92em var(--mono);background:var(--chrome);padding:.12em .35em;border-radius:4px}
+.cb .doc .b{font-weight:600}
+.cb .doc .lk{color:var(--acc);text-decoration:underline;text-underline-offset:3px;display:inline}
+.cb .veil{position:absolute;inset:0;background:rgba(15,18,20,.42);display:flex;justify-content:center;align-items:flex-start;padding:88px 16px 16px;z-index:5}
+.cb .dlg{width:min(600px,100%);max-height:100%;overflow:auto;background:var(--bg);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.28);padding:8px}
+.cb .opt{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 12px;border-radius:8px}
+.cb .opt.on{background:var(--sel)}
+.cb .side .seg button{padding:0 10px}
+.cb .res{display:flex;gap:10px;width:100%;min-height:28px;padding:4px 12px 4px 14px;font:13px/20px ui-monospace,'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace}
+.cb .res.on{background:var(--sel)}
+.cb .tog.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cb .fld{border:1px solid var(--line);background:var(--bg);border-radius:7px;height:32px;padding:0 10px;width:100%}
+.cb .side{width:300px;flex:none;display:flex;flex-direction:column;background:var(--chrome);border-right:1px solid var(--line)}
+.cb .pnav{width:236px;flex:none;padding:14px 8px;background:var(--chrome);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.cb .pnav button{height:36px;padding:0 12px;border-radius:7px;white-space:nowrap}
+.cb .pnav button.on{background:var(--sel);font-weight:500}
+.cb .prow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:16px 0;border-bottom:1px solid var(--line)}
+.cb .prow>div:first-child{flex:1 1 220px}
+.cb .chips{display:flex;flex-wrap:wrap;gap:6px}
+.cb .chips button{height:34px;padding:0 12px;border:1px solid var(--line);border-radius:7px;white-space:nowrap}
+.cb .chips button.on{border-color:var(--acc);background:var(--sel);font-weight:500}
+.cb .sw{width:46px;height:28px;border-radius:14px;background:var(--dim)!important;position:relative;flex:none}
+.cb .sw::after{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--bg);transition:transform .12s ease-out}
+.cb .sw.on{background:var(--acc)!important}.cb .sw.on::after{transform:translateX(18px)}
+@media(max-width:820px){.cb .wide{display:none!important}}
+@media(max-width:640px){.cb .side{position:absolute;z-index:4;top:45px;bottom:0;right:0;width:min(300px,calc(100% - 65px));border-left:1px solid var(--line)}}
+@media(max-width:640px){.cb .pbody{flex-direction:column}.cb .pnav{width:100%;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){.cb *{transition:none!important}}
+</style>
+</helmet>
+<div class="cb {{themeCls}}" style="--mono: {{mono}}; --doc: {{docFont}}" ref="{{rootRef}}" tabindex="-1" onFocus="{{onFocus}}" onKeyDown="{{keys}}">
+
+<header class="bar" style="height: 45px; background: var(--chrome); padding-right: 8px">
+<button class="ic" style="margin-left: 8px" aria-label="Show or hide side panel" title="Show or hide side panel" onClick="{{toggleSide}}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2"></rect><path d="M7 3v12"></path></svg></button>
+<div class="cut" style="flex: 1 1 0"><strong style="font-weight: 600">{{curName}}</strong> <span class="dim wide">{{curWhere}}</span></div>
+<button class="btn wide" style="background: var(--bg); color: var(--dim); min-width: 190px" onClick="{{askQuick}}">Go to file&nbsp;&nbsp;Ctrl P</button>
+<button class="ic wide" aria-label="Decrease text size" title="Decrease text size" onClick="{{smaller}}">A−</button>
+<button class="ic wide" aria-label="Increase text size" title="Increase text size" onClick="{{bigger}}">A+</button>
+<button class="ic" aria-label="Switch between light and dark theme" title="Switch between light and dark theme" onClick="{{flipTheme}}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M9 2.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"></path></svg></button>
+</header>
+
+<div style="display: flex; flex: 1 1 0; min-height: 0">
+<nav aria-label="Projects" style="width: 64px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 10px; background: var(--chrome); border-right: 1px solid var(--line); overflow-y: auto">
+<sc-for list="{{projects}}" as="p" hint-placeholder-count="3"><button class="rail {{p.on}}" onClick="{{p.pick}}" aria-label="{{p.label}}" title="{{p.label}}"><span class="tile {{p.gone}}" style="width: 34px; height: 34px; font-size: 15px; background: {{p.color}}">{{p.ini}}</span><sc-if value="{{p.n}}" hint-placeholder-val="{{false}}"><span style="position: absolute; right: 1px; bottom: 1px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px; line-height: 19px; text-align: center">{{p.n}}</span></sc-if></button></sc-for>
+<button class="rail" aria-label="Open project" title="Open project" onClick="{{askOpen}}"><svg width="18" height="18" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v12M2 8h12"></path></svg></button>
+<button class="rail {{prefOn}}" style="margin: auto 0 10px; flex: none" aria-label="Settings" title="Settings (Ctrl ,)" onClick="{{flipPrefs}}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"></path><circle cx="12" cy="6" r="2"></circle><circle cx="8" cy="14" r="2"></circle></svg></button>
+</nav>
+
+<sc-if value="{{showSide}}" hint-placeholder-val="{{true}}"><aside class="side" aria-label="Project navigation">
+<div style="display: flex; align-items: center; gap: 6px; padding: 10px 8px 8px 12px">
+<div class="seg"><button class="{{filesOn}}" onClick="{{viewFiles}}">Files</button><button class="{{chgOn}}" onClick="{{viewChg}}">Changes {{chgCount}}</button><button class="{{schOn}}" onClick="{{viewSch}}" title="Search in project (Ctrl Shift F)">Search</button></div>
+<button class="x" style="margin: 0 0 0 auto" aria-label="Close this project" title="Close this project" onClick="{{closeCur}}"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"></path></svg></button>
+</div>
+<sc-if value="{{searching}}" hint-placeholder-val="{{false}}"><div style="padding: 0 8px 8px 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line)"><div style="display: flex; gap: 6px"><input class="fld" id="psearch" aria-label="{{schLabel}}" placeholder="{{schLabel}}" value="{{term}}" onChange="{{setTerm}}" onKeyDown="{{termKey}}"><button class="btn tog {{caseOn}}" style="padding: 0 9px" aria-pressed="{{caseSt}}" aria-label="Match case" title="Match case" onClick="{{flipCase}}">Aa</button></div><span class="dim" aria-live="polite">{{schInfo}}</span></div></sc-if>
+<div style="flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: 16px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+<sc-if value="{{r.head}}" hint-placeholder-val="{{false}}"><div style="padding: 12px 12px 4px; font-weight: 600">{{r.name}} <span class="dim" style="font-weight: 400">{{r.info}}</span></div></sc-if>
+<sc-if value="{{r.note}}" hint-placeholder-val="{{false}}"><p class="dim" style="margin: 0; padding: 6px 12px">{{r.name}}</p></sc-if>
+<sc-if value="{{r.runs}}" hint-placeholder-val="{{false}}"><button class="res {{r.c}}" onClick="{{r.pick}}" title="{{r.path}}"><span class="dim" style="flex: none; min-width: 2ch; text-align: right">{{r.n}}</span><span class="cut" style="white-space: pre"><sc-for list="{{r.runs}}" as="k" hint-placeholder-count="2"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></button></sc-if>
+<sc-if value="{{r.item}}" hint-placeholder-val="{{true}}"><div style="display: flex; align-items: center"><button class="row {{r.c}}" style="padding-left: {{r.pad}}px" onClick="{{r.pick}}" title="{{r.path}}"><svg class="chev {{r.chev}}" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 1l4 4-4 4"></path></svg><span class="cut">{{r.name}}</span><sc-if value="{{r.info}}" hint-placeholder-val="{{false}}"><span class="dim cut" style="font-weight: 400">{{r.info}}</span></sc-if><sc-if value="{{r.st}}" hint-placeholder-val="{{false}}"><span class="st {{r.stc}}" title="{{r.stName}}">{{r.st}}</span></sc-if></button></div></sc-if>
+</sc-for>
+</div>
+</aside></sc-if>
+
+<sc-if value="{{prefs}}" hint-placeholder-val="{{false}}"><main class="pbody" style="flex: 1 1 0; display: flex; min-height: 0" aria-label="Settings">
+<nav class="pnav" aria-label="Settings sections"><sc-for list="{{psecs}}" as="x" hint-placeholder-count="4"><button class="{{x.on}}" onClick="{{x.pick}}">{{x.t}}</button></sc-for></nav>
+<div style="flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 28px clamp(16px, 4vw, 48px) 48px"><div style="max-width: 760px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px"><div><h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600">{{ptitle}}</h1><p class="dim" style="margin: 6px 0 10px">{{pintro}}</p></div><button class="btn" onClick="{{flipPrefs}}">Done</button></div>
+<sc-for list="{{prows}}" as="o" hint-placeholder-count="5"><div class="prow"><div><div style="font-weight: 500">{{o.t}}</div><sc-if value="{{o.h}}" hint-placeholder-val="{{true}}"><div class="dim" aria-live="polite">{{o.h}}</div></sc-if></div>
+<sc-if value="{{o.opts}}" hint-placeholder-val="{{true}}"><div class="chips" role="group" aria-label="{{o.t}}"><sc-for list="{{o.opts}}" as="k" hint-placeholder-count="3"><button class="{{k.on}}" aria-pressed="{{k.st}}" style="font-family: {{k.font}}" onClick="{{k.pick}}">{{k.t}}</button></sc-for></div></sc-if>
+<sc-if value="{{o.flip}}" hint-placeholder-val="{{false}}"><button class="sw {{o.on}}" role="switch" aria-checked="{{o.st}}" aria-label="{{o.t}}" onClick="{{o.flip}}"></button></sc-if>
+<sc-if value="{{o.inc}}" hint-placeholder-val="{{false}}"><div style="display: flex; align-items: center; gap: 10px"><button class="btn" aria-label="Decrease text size" onClick="{{o.dec}}">−</button><span style="min-width: 44px; text-align: center">{{o.v}}</span><button class="btn" aria-label="Increase text size" onClick="{{o.inc}}">+</button></div></sc-if>
+<sc-if value="{{o.input}}" hint-placeholder-val="{{false}}"><input class="fld" id="{{o.id}}" style="width: 260px" aria-label="{{o.t}}" autocomplete="off" spellcheck="false" placeholder="System font" value="{{o.v}}" onChange="{{o.input}}"></sc-if>
+<sc-if value="{{o.kbd}}" hint-placeholder-val="{{false}}"><span style="font: 500 14px ui-monospace,'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace">{{o.kbd}}</span></sc-if>
+</div></sc-for>
+<sc-if value="{{pprev}}" hint-placeholder-val="{{true}}"><section aria-label="Preview" style="margin-top: 22px"><h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Preview</h2><div style="border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; font-size: {{fs}}px"><div class="code {{codeCls}}" style="padding: 10px 0; line-height: {{lh}}; tab-size: {{tab}}; font-variant-ligatures: {{lig}}"><sc-for list="{{plines}}" as="l" hint-placeholder-count="4"><div class="ln"><span class="no">{{l.n}}</span><span class="tx"><sc-for list="{{l.runs}}" as="k" hint-placeholder-count="2"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></div></sc-for></div><p style="margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); font-family: var(--doc); line-height: 1.65">This is how README text looks in the reading view, with <strong style="font-weight: 600">emphasis</strong> and regular text.</p></div></section></sc-if>
+<sc-if value="{{canReset}}" hint-placeholder-val="{{true}}"><button class="btn" style="margin-top: 22px" onClick="{{resetPrefs}}">Restore defaults</button></sc-if>
+</div></div></main></sc-if>
+
+<sc-if value="{{reader}}" hint-placeholder-val="{{true}}"><main style="flex: 1 1 0; display: flex; flex-direction: column">
+<sc-if value="{{hasTabs}}" hint-placeholder-val="{{true}}"><nav class="bar" aria-label="Open files" style="height: 39px; gap: 0; background: var(--chrome); overflow-x: auto; overflow-y: hidden">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><div class="ftab {{t.on}}"><button onClick="{{t.pick}}" title="{{t.title}}"><span class="cut">{{t.name}}</span><sc-if value="{{t.tag}}" hint-placeholder-val="{{false}}"><span class="dim" style="flex: none">{{t.tag}}</span></sc-if></button><button class="x" aria-label="Close {{t.name}}" onClick="{{t.close}}"><svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"></path></svg></button></div></sc-for>
+</nav></sc-if>
+
+<sc-if value="{{hasFile}}" hint-placeholder-val="{{true}}"><div class="bar" style="min-height: 45px; padding: 0 8px 0 16px">
+<div class="cut dim" style="flex: 1 1 0" title="{{crumb}}">{{crumb}}</div>
+<sc-if value="{{isMd}}" hint-placeholder-val="{{false}}"><div class="seg"><button class="{{readOn}}" onClick="{{mdRead}}">Reading</button><button class="{{srcOn}}" onClick="{{mdSrc}}">Source</button></div></sc-if>
+<sc-if value="{{isDiff}}" hint-placeholder-val="{{false}}"><div class="seg"><button class="{{uniOn}}" onClick="{{setUni}}">Unified</button><button class="{{splitOn}}" onClick="{{setSplit}}">Side by side</button></div></sc-if>
+<sc-if value="{{canDiff}}" hint-placeholder-val="{{false}}"><button class="btn" onClick="{{seeDiff}}">View changes</button></sc-if>
+<sc-if value="{{canFile}}" hint-placeholder-val="{{false}}"><button class="btn" onClick="{{seeFile}}">View file</button></sc-if>
+<button class="ic" aria-label="Find in this file" title="Find in this file (Ctrl F)" onClick="{{openFind}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg></button>
+</div></sc-if>
+
+<sc-if value="{{conflict}}" hint-placeholder-val="{{false}}"><p style="margin: 0; padding: 10px 16px; background: var(--delb); flex: none"><strong style="font-weight: 600">In conflict.</strong> The marked lines separate the two versions. Resolve it in your editor; here the file is read-only.</p></sc-if>
+<sc-if value="{{notice}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 8px 8px 16px; background: var(--chrome); border-bottom: 1px solid var(--line); flex: none"><p style="margin: 0; flex: 1 1 260px"><strong style="font-weight: 600">{{notice.t}}</strong> {{notice.x}}</p><sc-if value="{{notice.act}}" hint-placeholder-val="{{false}}"><button class="btn" style="background: var(--bg)" onClick="{{notice.act}}">{{notice.btn}}</button></sc-if></div></sc-if>
+
+<sc-if value="{{finding}}" hint-placeholder-val="{{false}}"><div class="bar" style="height: 45px; padding: 0 8px 0 16px; background: var(--chrome)">
+<input class="fld" id="find" style="max-width: 320px" aria-label="Find in this file" placeholder="Find in this file" value="{{q}}" onChange="{{setQ}}" onKeyDown="{{findKey}}"><button class="btn tog {{caseOn}}" style="padding: 0 9px" aria-pressed="{{caseSt}}" aria-label="Match case" title="Match case" onClick="{{flipCase}}">Aa</button>
+<span class="dim" style="flex: 1 1 0; white-space: nowrap" aria-live="polite">{{hits}}</span>
+<button class="btn" aria-label="Previous result" onClick="{{prevHit}}">Previous</button><button class="btn" aria-label="Next result" onClick="{{nextHit}}">Next</button>
+<button class="x" aria-label="Close find" onClick="{{closeFind}}"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8"></path></svg></button>
+</div></sc-if>
+
+<div ref="{{scRef}}" onScroll="{{onScroll}}" tabindex="0" aria-label="Content" style="flex: 1 1 0; min-height: 0; overflow: auto; font-size: {{fs}}px">
+<sc-if value="{{showCode}}" hint-placeholder-val="{{true}}"><div class="code {{codeCls}}" style="line-height: {{lh}}; tab-size: {{tab}}; font-variant-ligatures: {{lig}}"><sc-for list="{{lines}}" as="l" hint-placeholder-count="20"><div class="ln {{l.mk}}"><span class="no {{l.chg}}">{{l.n}}</span><span class="tx"><sc-for list="{{l.runs}}" as="k" hint-placeholder-count="2"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></div></sc-for></div></sc-if>
+
+<sc-if value="{{showUni}}" hint-placeholder-val="{{false}}"><div class="code {{codeCls}}" style="line-height: {{lh}}; tab-size: {{tab}}; font-variant-ligatures: {{lig}}"><sc-for list="{{lines}}" as="l" hint-placeholder-count="12"><sc-if value="{{l.gap}}" hint-placeholder-val="{{false}}"><div class="gap">{{l.gap}}</div></sc-if><sc-if value="{{l.runs}}" hint-placeholder-val="{{true}}"><div class="ln {{l.cls}}"><span class="no">{{l.a}}</span><span class="no">{{l.b}}</span><span class="sg">{{l.sg}}</span><span class="tx"><sc-for list="{{l.runs}}" as="k" hint-placeholder-count="2"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></div></sc-if></sc-for></div></sc-if>
+
+<sc-if value="{{showSplit}}" hint-placeholder-val="{{false}}"><div class="code {{codeCls}}" style="min-width: 0; line-height: {{lh}}; tab-size: {{tab}}; font-variant-ligatures: {{lig}}"><sc-for list="{{lines}}" as="l" hint-placeholder-count="12"><sc-if value="{{l.gap}}" hint-placeholder-val="{{false}}"><div class="gap">{{l.gap}}</div></sc-if><sc-if value="{{l.L}}" hint-placeholder-val="{{true}}"><div style="display: flex"><div class="ln half {{l.L.cls}}" style="border-right: 1px solid var(--line)"><span class="no">{{l.L.n}}</span><span class="sg">{{l.L.sg}}</span><span class="tx"><sc-for list="{{l.L.runs}}" as="k" hint-placeholder-count="2"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></div><div class="ln half {{l.R.cls}}"><span class="no">{{l.R.n}}</span><span class="sg">{{l.R.sg}}</span><span class="tx"><sc-for list="{{l.R.runs}}" as="k" hint-placeholder-count="2"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></div></div></sc-if></sc-for></div></sc-if>
+
+<sc-if value="{{showDoc}}" hint-placeholder-val="{{false}}"><article class="doc"><sc-for list="{{blocks}}" as="b" hint-placeholder-count="6">
+<sc-if value="{{b.h1}}" hint-placeholder-val="{{false}}"><h1><sc-for list="{{b.h1}}" as="k" hint-placeholder-count="1"><span class="{{k.c}}">{{k.t}}</span></sc-for></h1></sc-if>
+<sc-if value="{{b.h2}}" hint-placeholder-val="{{false}}"><h2><sc-for list="{{b.h2}}" as="k" hint-placeholder-count="1"><span class="{{k.c}}">{{k.t}}</span></sc-for></h2></sc-if>
+<sc-if value="{{b.p}}" hint-placeholder-val="{{false}}"><p><sc-for list="{{b.p}}" as="k" hint-placeholder-count="1"><sc-if value="{{k.go}}" hint-placeholder-val="{{false}}"><button class="lk {{k.c}}" onClick="{{k.go}}">{{k.t}}</button></sc-if><sc-if value="{{k.plain}}" hint-placeholder-val="{{true}}"><span class="{{k.c}}">{{k.t}}</span></sc-if></sc-for></p></sc-if>
+<sc-if value="{{b.li}}" hint-placeholder-val="{{false}}"><div class="li"><span class="dim" aria-hidden="true">•</span><span><sc-for list="{{b.li}}" as="k" hint-placeholder-count="1"><span class="{{k.c}}">{{k.t}}</span></sc-for></span></div></sc-if>
+<sc-if value="{{b.pre}}" hint-placeholder-val="{{false}}"><div class="pre"><sc-for list="{{b.pre}}" as="k" hint-placeholder-count="1"><span class="{{k.c}}">{{k.t}}</span></sc-for></div></sc-if>
+<sc-if value="{{b.tb}}" hint-placeholder-val="{{false}}"><div class="tb" style="grid-template-columns: {{b.cols}}"><sc-for list="{{b.tb}}" as="d" hint-placeholder-count="4"><div class="td {{d.c}}"><sc-for list="{{d.runs}}" as="k" hint-placeholder-count="1"><span class="{{k.c}}">{{k.t}}</span></sc-for></div></sc-for></div></sc-if>
+<sc-if value="{{b.blk}}" hint-placeholder-val="{{false}}"><p class="dim" style="border: 1px dashed var(--dim); border-radius: 8px; padding: 12px 16px; overflow-wrap: anywhere">Remote image blocked: {{b.blk}}</p></sc-if>
+<sc-if value="{{b.img}}" hint-placeholder-val="{{false}}"><svg role="img" aria-label="{{b.img}}" viewBox="0 0 220 32" style="width: 220px; margin: 0 0 1.2em"><rect width="220" height="32" rx="6" fill="#1f6b3a"></rect><text x="110" y="21" fill="#fff" font-size="14" text-anchor="middle">Example remote image</text></svg></sc-if>
+<sc-if value="{{b.fig}}" hint-placeholder-val="{{false}}"><svg role="img" aria-label="Flow: stations, collector, forecast and API" viewBox="0 0 640 110" style="width: 100%; margin: 4px 0 24px" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M0 72q20-22 40 0t40 0 40 0"></path><path d="M0 88q20-22 40 0t40 0 40 0"></path><path d="M130 60h50m-8-6l8 6-8 6M310 60h50m-8-6l8 6-8 6M490 60h30m-8-6l8 6-8 6"></path><rect x="186" y="34" width="118" height="52" rx="8"></rect><rect x="366" y="34" width="118" height="52" rx="8"></rect><rect x="526" y="34" width="112" height="52" rx="8"></rect><g fill="currentColor" stroke="none" font-size="16" text-anchor="middle"><text x="60" y="44">stations</text><text x="245" y="65">collector</text><text x="425" y="65">forecast</text><text x="582" y="65">API</text></g></svg></sc-if>
+</sc-for></article></sc-if>
+
+<sc-if value="{{empty}}" hint-placeholder-val="{{false}}"><div style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; font-size: 15px"><sc-if value="{{welcome}}" hint-placeholder-val="{{false}}"><span style="font-size: 34px; line-height: 1.1; font-weight: 600; margin-bottom: 14px">Readtree</span></sc-if><strong style="font-size: 20px; font-weight: 600">{{emptyTitle}}</strong><span class="dim" style="max-width: 24em">{{emptyText}}</span><div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center"><sc-if value="{{emptyAct}}" hint-placeholder-val="{{true}}"><button class="btn" style="background: var(--ink); color: var(--bg); border-color: var(--ink); height: 40px; padding: 0 18px" onClick="{{emptyAct}}">{{emptyBtn}}</button></sc-if><sc-if value="{{emptyAct2}}" hint-placeholder-val="{{false}}"><button class="btn" style="height: 40px; padding: 0 18px" onClick="{{emptyAct2}}">{{emptyBtn2}}</button></sc-if></div><sc-if value="{{welcome}}" hint-placeholder-val="{{false}}"><section style="width: min(440px, 100%); margin-top: 20px; text-align: left" aria-label="Recent projects"><h2 style="margin: 0; padding: 0 12px 6px; font-size: 15px; font-weight: 600">Recent</h2><sc-for list="{{recents}}" as="p" hint-placeholder-count="4"><button class="opt" onClick="{{p.pick}}"><span class="tile" style="width: 30px; height: 30px; background: {{p.color}}">{{p.ini}}</span><span style="flex: none; font-weight: 500">{{p.name}}</span><span class="dim cut">{{p.path}}</span></button></sc-for></section></sc-if></div></sc-if>
+</div>
+
+<footer class="cut dim" style="flex: none; height: 30px; line-height: 29px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--chrome); font-size: 13px">{{status}}</footer>
+</main></sc-if>
+</div>
+
+<sc-if value="{{quick}}" hint-placeholder-val="{{false}}"><div class="veil"><section class="dlg" aria-label="Go to file">
+<div style="display: flex; gap: 8px; align-items: center; padding: 4px 4px 8px"><input class="fld" id="quick" style="height: 44px; font-size: 16px" aria-label="File name" placeholder="File name, in any open project" value="{{qq}}" onChange="{{setQq}}" onKeyDown="{{quickKey}}"><button class="btn" style="height: 44px" onClick="{{closeDlg}}">Close</button></div>
+<sc-for list="{{found}}" as="f" hint-placeholder-count="5"><button class="opt {{f.on}}" onClick="{{f.pick}}"><span class="tile" style="width: 22px; height: 22px; border-radius: 5px; font-size: 13px; background: {{f.color}}">{{f.ini}}</span><span style="flex: none">{{f.name}}</span><span class="dim cut">{{f.dir}}</span></button></sc-for>
+<sc-if value="{{noFound}}" hint-placeholder-val="{{false}}"><p class="dim" style="margin: 0; padding: 12px">No file with that name in the open projects.</p></sc-if>
+</section></div></sc-if>
+
+<sc-if value="{{opening}}" hint-placeholder-val="{{false}}"><div class="veil"><section class="dlg" aria-label="Open project">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 4px 8px 12px"><h2 style="margin: 0; font-size: 18px; font-weight: 600">Open project</h2><button class="btn" id="opendlg" onClick="{{closeDlg}}">Close</button></div>
+<sc-for list="{{recents}}" as="p" hint-placeholder-count="1"><button class="opt" onClick="{{p.pick}}"><span class="tile" style="width: 30px; height: 30px; background: {{p.color}}">{{p.ini}}</span><span style="flex: none; font-weight: 500">{{p.name}}</span><span class="dim cut">{{p.path}}</span></button></sc-for>
+<p class="dim" style="margin: 0; padding: 12px">In this prototype, the folders are examples. In the app, this also opens the system folder picker.</p>
+</section></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"screen":{"editor":"enum","options":["code","reading","go-to-file","search","diff","side-by-side","conflict","no-git","no-project","open-project","missing-folder","large-file","remote-images","no-permission","encoding","not-compared","lfs","deleted-file","large-diff","long-line","search-limit","settings-general","settings-appearance","settings-reading","settings-shortcuts"],"default":"code"},"dark":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":800}}'>
+// Sample content. The ~ sign becomes a backtick on load.
+const T = (s) => s.trim().replace(/~/g, '`');
+const DATA = {
+tide: { name: 'tide-api', ini: 'T', color: '#1d5c8a', path: '~/dev/tide-api', branch: 'local-time', files: {
+'README.md': T(`
+# tide-api
+
+A tide forecast API for coastal stations. The data in this repository is **fictional** and only serves as an example.
+
+![flow](docs/flow.svg)
+
+## Running it
+
+~~~
+uv sync
+uv run fastapi dev src/tide/main.py
+~~~
+
+## Routes
+
+| Route | What it returns |
+| --- | --- |
+| ~GET /stations~ | List of stations |
+| ~GET /forecast/{id}~ | Next tides for the station |
+
+## Decisions
+
+- Times use the station's timezone, never UTC.
+- Heights are in meters, with two decimal places.
+- No database: the constants stay in memory.
+
+To understand the layers, read [the architecture](docs/architecture.md).
+`),
+'docs/architecture.md': T(`
+# Architecture
+
+The project has three layers, and each one only knows the layer below it.
+
+| Layer | File |
+| --- | --- |
+| HTTP | ~src/tide/main.py~ |
+| Calculation | ~src/tide/forecast.py~ |
+| Data | ~src/tide/stations.py~ |
+
+## Why there is no database
+
+There are few stations and they rarely change. A dictionary is enough and keeps the tests fast.
+
+Back to [the README](README.md).
+`),
+'src/tide/main.py': T(`
+from fastapi import FastAPI, HTTPException
+
+from tide.forecast import next_tides
+from tide.stations import STATIONS
+
+app = FastAPI(title="tide-api")
+
+
+@app.get("/stations")
+def list_stations():
+    return [{"id": s.id, "name": s.name} for s in STATIONS.values()]
+
+
+@app.get("/forecast/{station_id}")
+def forecast(station_id: str, limit: int = 4):
+    station = STATIONS.get(station_id)
+    if station is None:
+        raise HTTPException(404, "Station not found")
+    return next_tides(station, limit=limit)
+`),
+'src/tide/stations.py': T(`
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Station:
+    id: str
+    name: str
+    timezone: str
+    mean: float
+    amplitude: float
+
+
+STATIONS = {
+    "lighthouse": Station("lighthouse", "Old Lighthouse", "America/Fortaleza", 1.55, 1.2),
+    "inlet": Station("inlet", "North Inlet", "America/Belem", 1.8, 1.4),
+}
+`),
+'src/tide/forecast.py': T(`
+from datetime import datetime, timedelta
+from math import cos, pi
+from zoneinfo import ZoneInfo
+
+from tide.stations import Station
+
+PERIOD = timedelta(hours=12, minutes=25)
+REFERENCE = datetime(2026, 1, 1, tzinfo=ZoneInfo("UTC"))
+
+
+def height(station: Station, when: datetime) -> float:
+    """Tide height in meters, with two decimal places."""
+    phase = 2 * pi * ((when - REFERENCE) / PERIOD)
+    return round(station.mean + station.amplitude * cos(phase), 2)
+
+
+def next_tides(station: Station, limit: int = 4) -> list[dict]:
+    """Next high and low tides, in the station's timezone."""
+    zone = ZoneInfo(station.timezone)
+    now = datetime.now(tz=zone)
+    half = PERIOD / 2
+    step = (now - REFERENCE) // half + 1
+
+    tides = []
+    for i in range(limit):
+        when = REFERENCE + (step + i) * half
+        tides.append(
+            {
+                "type": "high" if (step + i) % 2 == 0 else "low",
+                "when": when.astimezone(zone).isoformat(),
+                "height": height(station, when),
+            }
+        )
+    return tides
+`),
+'tests/test_forecast.py': T(`
+from tide.forecast import REFERENCE, height, next_tides
+from tide.stations import STATIONS
+
+
+def test_highest_tide_at_reference():
+    lighthouse = STATIONS["lighthouse"]
+    assert height(lighthouse, REFERENCE) == 2.75
+
+
+def test_respects_limit():
+    assert len(next_tides(STATIONS["lighthouse"], limit=2)) == 2
+
+
+def test_time_uses_station_timezone():
+    tide = next_tides(STATIONS["lighthouse"], limit=1)[0]
+    assert tide["when"].endswith("-03:00")
+`),
+'assets/icon.ico': null,
+'pyproject.toml': T(`
+[project]
+name = "tide-api"
+version = "0.3.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi[standard]"]
+
+[dependency-groups]
+dev = ["pytest"]
+`) },
+git: {
+'src/tide/forecast.py': { un: [['    now = datetime.now(tz=zone)', '    now = datetime.now(tz=ZoneInfo("UTC"))'], ['when.astimezone(zone).isoformat()', 'when.isoformat()']], st: [['    """Next high and low tides, in the station\'s timezone."""\n    zone = ZoneInfo(station.timezone)\n', '    """Next high and low tides."""\n']] },
+'README.md': { st: [["- Times use the station's timezone, never UTC.", '- Times are in UTC.']] },
+'tests/test_forecast.py': { un: [['\n\n\ndef test_time_uses_station_timezone():\n    tide = next_tides(STATIONS["lighthouse"], limit=1)[0]\n    assert tide["when"].endswith("-03:00")', '']] },
+'docs/architecture.md': { st: 'A' },
+'src/tide/legacy.py': { un: 'D', old: 'def format_utc(when):\n    """Used before local time."""\n    return when.strftime("%Y-%m-%dT%H:%MZ")' }
+} },
+railway: { name: 'railway', ini: 'R', color: '#8a3a5e', path: '~/dev/railway', branch: 'main', files: {
+'README.md': T(`
+# railway
+
+Finds the shortest path between stations on a rail network. Written in TypeScript, with no production dependencies.
+
+## Usage
+
+~~~
+import { shortestRoute } from './route'
+
+shortestRoute(network, 'Center', 'Harbor')
+~~~
+
+## Limits
+
+- Every segment runs both ways.
+- It ignores timetables and transfers.
+
+![badge](https://example.dev/badge.svg)
+`),
+'src/route.ts': T(`
+export type Network = Record<string, Record<string, number>>
+
+export interface Route {
+  stops: string[]
+  minutes: number
+}
+
+/* Plain Dijkstra: the network is small, so it needs no heap. */
+export function shortestRoute(network: Network, from: string, to: string): Route | null {
+  const cost = new Map<string, number>([[from, 0]])
+  const previous = new Map<string, string>()
+  const open = new Set([from])
+
+  while (open.size > 0) {
+    const current = [...open].reduce((a, b) => (cost.get(a)! <= cost.get(b)! ? a : b))
+    if (current === to) break
+    open.delete(current)
+
+    for (const [neighbor, minutes] of Object.entries(network[current] ?? {})) {
+      const total = cost.get(current)! + minutes
+      if (total < (cost.get(neighbor) ?? Infinity)) {
+        cost.set(neighbor, total)
+        previous.set(neighbor, current)
+        open.add(neighbor)
+      }
+    }
+  }
+
+  if (!cost.has(to)) return null
+
+  const stops = [to]
+  while (stops[0] !== from) stops.unshift(previous.get(stops[0])!)
+  return { stops, minutes: cost.get(to)! }
+}
+`),
+'src/format.ts': T(`
+export function duration(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h > 0 ? h + 'h' + String(m).padStart(2, '0') : m + ' min'
+}
+`),
+'package.json': T(`
+{
+  "name": "railway",
+  "version": "1.2.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc"
+  }
+}
+`) },
+git: {
+'src/route.ts': { un: [['  if (!cost.has(to)) return null\n\n', '']] },
+'src/format.ts': { un: 'U' }
+} },
+notes: { name: 'notes', ini: 'N', color: '#59651c', path: '~/Documents/notes', files: {
+'ideas.md': T(`
+# Ideas
+
+Loose drafts, in no particular order.
+
+- Read the ~railway~ code before touching the search.
+- Compare two ways of storing the ~tide-api~ constants.
+- Write about reading code as a habit.
+`),
+'commands.sh': T(`
+#!/bin/sh
+# List the ten largest files in the current folder
+du -a . | sort -rn | head -n 10
+
+# Count lines of Python
+find . -name "*.py" | xargs wc -l
+`),
+'backup.log': Array.from({ length: 160 }, (_, i) => '2026-12-23 ' + String(8 + Math.floor(i / 60)).padStart(2, '0') + ':' + String(i % 60).padStart(2, '0') + ':00 INFO copy finished batch=' + (1000 + i)).join('\n') + '\n(end of the sample used in this prototype)' }, big: { 'backup.log': '64 MB' } },
+spark: { name: 'spark-cli', ini: 'S', color: '#8f3f12', path: '~/dev/spark-cli', branch: 'main', files: {
+'README.md': T(`
+# spark-cli
+
+A focus timer for the terminal.
+
+~~~
+spark 25
+~~~
+`),
+'src/main.rs': T(`
+use std::{env, thread, time::Duration};
+
+fn main() {
+    let minutes: u64 = env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+<<<<<<< HEAD
+        .unwrap_or(25);
+=======
+        .unwrap_or(50);
+>>>>>>> long-session
+
+    // Count down one minute at a time
+    for left in (1..=minutes).rev() {
+        println!("{left} min");
+        thread::sleep(Duration::from_secs(60));
+    }
+    println!("Done.");
+}
+`),
+'Cargo.toml': T(`
+[package]
+name = "spark-cli"
+version = "0.1.0"
+edition = "2021"
+`) }, git: { 'src/main.rs': { cf: true } } },
+atlas: { name: 'atlas', ini: 'A', color: '#2f6660', path: '~/dev/atlas', branch: 'main', files: {
+'README.md': T(`
+# atlas
+
+Sample project with the files that need a message of their own.
+`),
+'bin/start': 'scripts/start.sh',
+'config/local.env': null,
+'config/secrets.yaml': T(`
+database:
+  user: example
+`),
+'data/places-1998.txt': null,
+'dist/app.min.js': Array.from({ length: 420 }, (_, i) => 'function f' + i + '(a,b){return a+b*' + i + '}').join(';'),
+'models/terrain.bin': T(`
+version https://git-lfs.github.com/spec/v1
+oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393
+size 48211034
+`),
+'schema/places.sql': Array.from({ length: 120 }, (_, i) => "INSERT INTO places VALUES (" + (i + 1) + ", 'Place " + (i + 1) + "', 'v2');").join('\n') + '\n-- end of the sample used in this prototype' },
+odd: { 'config/local.env': 'perm', 'data/places-1998.txt': 'enc' }, lfs: { 'models/terrain.bin': '48 MB' }, many: 'insert',
+git: {
+'bin/start': { un: 'T', old: '#!/bin/sh\nexec scripts/start.sh "$@"' },
+'config/secrets.yaml': { un: 'X' },
+'schema/places.sql': { un: Array.from({ length: 30 }, (_, i) => ["'Place " + (i + 1) + "', 'v2'", "'Place " + (i + 1) + "', 'v1'"]), huge: [6200, 1840] },
+'src/map.ts': { un: 'D', old: 'export function zoom(level: number): number {\n  return Math.min(18, Math.max(0, level))\n}' }
+} },
+waves: { name: 'waves', ini: 'W', color: '#5b4a8a', path: '/Volumes/external/waves', missing: true, files: {} }
+};
+const LANG = { py: 'Python', ts: 'TypeScript', md: 'Markdown', json: 'JSON', toml: 'TOML', sh: 'Shell', rs: 'Rust', ico: 'Binary', log: 'Text', js: 'JavaScript', sql: 'SQL', yaml: 'YAML' };
+const STN = { T: 'Type changed', X: 'Could not compare', M: 'Modified', A: 'Added', D: 'Deleted', U: 'Untracked', C: 'In conflict' };
+const KW = new Set('from import def return if else elif for in is None True False raise assert class not and or lambda while break const let new export type interface function of null use fn mut pub struct match impl true false'.split(' '));
+const ext = (p) => p.split('.').pop();
+const base = (p) => p.split('/').pop();
+const dirOf = (p) => p.split('/').slice(0, -1).join('/');
+const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b);
+
+function lex(s, e) {
+  if (!s) return [];
+  if (e === 'log' || s.length > 10000) return [{ t: s, c: '' }];
+  if (e === 'md') {
+    if (/^#/.test(s)) return [{ t: s, c: 'fn' }];
+    return s.split(/(`[^`]*`|\*\*[^*]+\*\*)/).filter(Boolean).map((t) => ({ t, c: t[0] === '`' ? 'str' : /^\*\*/.test(t) ? 'kw' : '' }));
+  }
+  const com = /^(ts|js|rs)$/.test(e) ? '\\/\\/.*|\\/\\*.*?\\*\\/' : e === 'json' ? '(?!)' : e === 'sql' ? '--.*' : '#.*';
+  const re = new RegExp('(' + com + ')|("""[^"]*"""|"(?:[^"\\\\]|\\\\.)*"|\'[^\']*\')|(\\b\\d[\\d.]*\\b)|([A-Za-zÀ-ú_]\\w*)', 'g');
+  const out = [];
+  let i = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > i) out.push({ t: s.slice(i, m.index), c: '' });
+    let c = m[1] ? 'com' : m[2] ? 'str' : m[3] ? 'num' : '';
+    if (m[4] && e !== 'sh' && e !== 'toml') c = KW.has(m[4]) ? 'kw' : /^[(!]/.test(s.slice(re.lastIndex)) && s[re.lastIndex + 1] !== '=' ? 'fn' : /^[A-Z]/.test(m[4]) ? 'ty' : '';
+    out.push({ t: m[0], c });
+    i = re.lastIndex;
+  }
+  if (i < s.length) out.push({ t: s.slice(i), c: '' });
+  return out;
+}
+
+function lcs(a, b) {
+  const n = a.length, m = b.length, d = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) d[i][j] = a[i] === b[j] ? d[i + 1][j + 1] + 1 : Math.max(d[i + 1][j], d[i][j + 1]);
+  const o = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) o.push({ k: ' ', s: a[i], a: ++i, b: ++j });
+    else if (i < n && (j >= m || d[i + 1][j] >= d[i][j + 1])) o.push({ k: '-', s: a[i], a: ++i });
+    else o.push({ k: '+', s: b[j], b: ++j });
+  }
+  return o;
+}
+const swap = (s, ed) => ed.reduce((x, e) => x.replace(e[0], () => e[1]), s);
+const split = (s) => (s === '' ? [] : s.split('\n'));
+
+// Side: 'w' = unstaged, 's' = staged
+function ops(pid, path, side) {
+  const g = DATA[pid].git[path], work = DATA[pid].files[path] || '';
+  const index = Array.isArray(g.un) ? swap(work, g.un) : g.un === 'U' ? '' : g.un === 'D' || g.un === 'T' ? g.old : work;
+  if (side === 'w') return lcs(split(index), split(work));
+  return lcs(split(g.st === 'A' ? '' : swap(index, g.st)), split(index));
+}
+function changes(pid, side) {
+  const g = DATA[pid].git || {}, f = { w: 'un', s: 'st', c: 'cf' }[side];
+  return Object.keys(g).filter((p) => g[p][f]).map((p) => ({ path: p, st: side === 'c' ? 'C' : Array.isArray(g[p][f]) ? 'M' : g[p][f] }));
+}
+const nChg = (pid) => Object.keys(DATA[pid].git || {}).length;
+function stat(pid, path) {
+  const g = (DATA[pid].git || {})[path];
+  if (!g) return '';
+  if (g.cf) return 'C';
+  return typeof g.st === 'string' ? g.st : typeof g.un === 'string' ? g.un : 'M';
+}
+
+const SYS_MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace", SYS_DOC = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+const cleanName = (t) => t.replace(/[^\wÀ-ú .-]/g, '').trim();
+// A font exists if the text width differs from the generic fonts
+const fontCache = {};
+function hasFont(n) {
+  if (n in fontCache || typeof document === 'undefined') return fontCache[n];
+  const c = document.createElement('canvas').getContext('2d'), w = (f) => { c.font = '40px ' + f; return c.measureText('mmMWli10O@#çã').width; };
+  return (fontCache[n] = ['monospace', 'serif', 'sans-serif'].some((g) => w("'" + n + "', " + g) !== w(g)));
+}
+const DEFAULTS = { lang: 'system', start: 'resume', theme: 'system', mono: '', doc: '', lh: '1.65', lig: true, wrap: false, nums: true, tab: 4, md: 'reading', ctx: 3 };
+const SECS = [['general', 'General', 'These apply to every project and take effect right away.'], ['appearance', 'Appearance', 'Theme, fonts and spacing. Changes show right away.'], ['reading', 'Reading and diff', 'How code, documents and changes look when they open.'], ['shortcuts', 'Shortcuts', 'On macOS, use Cmd instead of Ctrl, except when switching tabs.']];
+const KEYS = [['Go to file', 'Ctrl+P'], ['Find in file', 'Ctrl+F'], ['Search in project', 'Ctrl+Shift+F'], ['Go to project', 'Ctrl+1 to Ctrl+9'], ['Next tab', 'Ctrl+Tab'], ['Previous tab', 'Ctrl+Shift+Tab'], ['Next change in the diff', 'F7'], ['Previous change in the diff', 'Shift+F7'], ['Close tab', 'Ctrl+W'], ['Show or hide side panel', 'Ctrl+B'], ['Open project', 'Ctrl+O'], ['Settings', 'Ctrl+,']];
+const SAMPLE = 'def height(station, when):\n    """Tide height in meters."""\n    if when != REFERENCE and station.mean >= 1.5:\n        return round(station.mean + station.amplitude * cos(phase(when)), 2)  # two decimal places'.split('\n');
+const blank = () => ({ tabs: [], act: null, dirs: { src: true, 'src/tide': true }, view: 'files', term: '' });
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const t = (props && props.screen) || 'code';
+    const code = 'tide|f|src/tide/forecast.py', dif = 'tide|w|src/tide/forecast.py', doc = 'tide|f|README.md';
+    const isDif = t === 'diff' || t === 'side-by-side', sch = t === 'search', base3 = ['tide', 'railway', 'notes'];
+    const odd = { 'no-permission': 'f|config/local.env', encoding: 'f|data/places-1998.txt', 'not-compared': 'w|config/secrets.yaml', lfs: 'f|models/terrain.bin', 'deleted-file': 'f|src/map.ts', 'large-diff': 'w|schema/places.sql', 'long-line': 'f|dist/app.min.js', 'search-limit': 'f|schema/places.sql' }[t];
+    const start = odd ? { open: [...base3, 'atlas'], cur: 'atlas' } : {
+      'remote-images': { cur: 'railway' },
+      conflict: { open: [...base3, 'spark'], cur: 'spark' }, 'no-git': { cur: 'notes' }, 'large-file': { cur: 'notes' },
+      'no-project': { open: [], cur: null }, 'open-project': { dlg: 'open' }, 'go-to-file': { dlg: 'quick', qq: 'st' },
+      'missing-folder': { open: [...base3, 'waves'], cur: 'waves' }, 'side-by-side': { split: true }, search: { find: true, q: 'timezone', hit: 1 }
+    }[t];
+    const pref = t.startsWith('settings-') ? t.slice(9) : null;
+    this.state = {
+      open: base3, cur: 'tide', cs: false,
+      px: {
+        tide: { ...blank(), tabs: isDif ? [doc, code, dif] : [doc, code], act: isDif ? dif : t === 'reading' ? doc : code, view: isDif ? 'chg' : sch ? 'sch' : 'files', term: sch ? 'timezone' : '' },
+        railway: { ...blank(), tabs: ['railway|f|README.md', 'railway|f|src/route.ts'], act: t === 'remote-images' ? 'railway|f|README.md' : 'railway|f|src/route.ts' },
+        notes: { ...blank(), tabs: t === 'large-file' ? ['notes|f|ideas.md', 'notes|f|backup.log'] : ['notes|f|ideas.md'], act: t === 'large-file' ? 'notes|f|backup.log' : 'notes|f|ideas.md', view: t === 'no-git' ? 'chg' : 'files' },
+        spark: { ...blank(), tabs: ['spark|f|src/main.rs'], act: 'spark|f|src/main.rs', view: 'chg' },
+        atlas: { ...blank(), dirs: { bin: true, config: true, data: true, dist: true, models: true, schema: true }, tabs: odd ? ['atlas|' + odd] : [], act: odd ? 'atlas|' + odd : null, view: t === 'search-limit' ? 'sch' : /^(not-compared|large-diff|deleted-file)$/.test(t) ? 'chg' : 'files', term: t === 'search-limit' ? 'INSERT' : '' },
+        waves: blank()
+      },
+      src: {}, ok: {}, img: {}, tried: false, split: false, find: false, q: '', hit: 0, dlg: null, qq: '', sel: 0, prefs: !!pref, psec: pref || 'general', p: { ...DEFAULTS, theme: pref ? 'system' : null, wrap: t === 'long-line' }, fs: 14,
+      side: typeof window === 'undefined' || window.innerWidth > 640, ...start
+    };
+    this.pos = {};
+    this.root = null;
+    this.sc = null;
+    this.rootRef = (e) => { this.root = e; };
+    this.scRef = (e) => { this.sc = e; };
+  }
+  actKey(s) { s = s || this.state; return s.cur && s.px[s.cur] ? s.px[s.cur].act : null; }
+  componentDidMount() {
+    this.prev = this.state;
+    if (typeof matchMedia === 'undefined') return;
+    this.mq = matchMedia('(prefers-color-scheme: dark)');
+    this.onMq = () => this.forceUpdate();
+    this.mq.addEventListener('change', this.onMq);
+  }
+  componentWillUnmount() { if (this.mq) this.mq.removeEventListener('change', this.onMq); }
+  componentDidUpdate() {
+    const ps = this.prev || this.state, k = this.actKey();
+    this.prev = this.state;
+    if (this.sc && (k !== this.actKey(ps) || (ps.prefs && !this.state.prefs))) this.sc.scrollTop = this.pos[k] || 0;
+    const s = this.state;
+    if (s.dlg && s.dlg !== ps.dlg) this.focus(s.dlg === 'quick' ? 'quick' : 'opendlg');
+    if (s.find && !ps.find && !this.jump) this.focus('find');
+    if (this.toSearch) { this.toSearch = false; this.focus('psearch'); }
+    if (!this.jump && ((ps.dlg && !s.dlg) || (ps.find && !s.find))) this.sc && this.sc.focus({ preventScroll: true });
+    if (s.find && s.q && (this.jump || s.q !== ps.q || s.hit !== ps.hit) && this.sc) {
+      const n = this.sc.querySelector('.now');
+      if (n) { const a = n.getBoundingClientRect(), b = this.sc.getBoundingClientRect(); if (a.top < b.top + 20 || a.bottom > b.bottom - 20) this.sc.scrollTop += a.top - b.top - b.height / 3; }
+    }
+    this.jump = false;
+    // If the clicked button is gone, return focus to the app so shortcuts keep working
+    if (this.had && this.root && document.activeElement === document.body) this.root.focus({ preventScroll: true });
+  }
+  focus(id) { const e = this.root && this.root.querySelector('#' + id); if (e) e.focus({ preventScroll: true }); }
+  patch(pid, f) { this.setState((s) => ({ px: { ...s.px, [pid]: { ...s.px[pid], ...f(s.px[pid]) } } })); }
+  go(key) {
+    const pid = key.split('|')[0], narrow = typeof window !== 'undefined' && window.innerWidth <= 640;
+    this.setState((s) => {
+      const p = s.px[pid] || blank();
+      return { cur: pid, dlg: null, prefs: false, hit: 0, side: narrow ? false : s.side, px: { ...s.px, [pid]: { ...p, act: key, tabs: p.tabs.includes(key) ? p.tabs : [...p.tabs, key] } } };
+    });
+  }
+  shut(key) {
+    const pid = key.split('|')[0];
+    this.setState((s) => ({ img: { ...s.img, [key]: false } }));
+    this.patch(pid, (p) => {
+      const i = p.tabs.indexOf(key), tabs = p.tabs.filter((t) => t !== key);
+      return { tabs, act: p.act === key ? tabs[Math.min(i, tabs.length - 1)] || null : p.act };
+    });
+  }
+  closeP(pid) {
+    this.setState((s) => {
+      const i = s.open.indexOf(pid), open = s.open.filter((x) => x !== pid);
+      return { open, cur: s.cur === pid ? open[Math.min(i, open.length - 1)] || null : s.cur };
+    });
+  }
+  openP(pid) { this.setState((s) => ({ open: [...s.open, pid], cur: pid, dlg: null, prefs: false, roots: { ...s.roots, [pid]: true }, px: { ...s.px, [pid]: s.px[pid] || blank() } })); }
+
+  // Split the runs at the search matches
+  mark(runs, count) {
+    const fold = (t) => (this.state.cs ? t : t.toLowerCase()), q = this.state.find ? fold(this.state.q) : '';
+    if (!q || !count) return runs;
+    const full = fold(runs.map((r) => r.t).join('')), at = [];
+    for (let i = full.indexOf(q); i >= 0; i = full.indexOf(q, i + q.length)) at.push([i, i + q.length, count.n++]);
+    if (!at.length) return runs;
+    const out = [];
+    let pos = 0;
+    for (const r of runs) {
+      let i = 0;
+      while (i < r.t.length) {
+        const g = pos + i, h = at.find((x) => x[1] > g);
+        const end = !h ? r.t.length : Math.min(r.t.length, (h[0] <= g ? h[1] : h[0]) - pos);
+        out.push({ ...r, t: r.t.slice(i, end), c: r.c + (h && h[0] <= g ? ' hit' + (h[2] === count.at ? ' now' : '') : '') });
+        i = end;
+      }
+      pos += r.t.length;
+    }
+    return out;
+  }
+
+  inline(s, pid, dir) {
+    return s.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/).filter(Boolean).map((t) => {
+      if (t[0] === '`') return { t: t.slice(1, -1), c: 'cd', plain: true };
+      if (t.startsWith('**')) return { t: t.slice(2, -2), c: 'b', plain: true };
+      const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(t);
+      if (m) { const f = DATA[pid].files, to = f[dir + '/' + m[2]] !== undefined ? dir + '/' + m[2] : m[2]; return { t: m[1], c: '', go: () => this.go(pid + '|f|' + to) }; }
+      return { t, c: '', plain: true };
+    });
+  }
+  doc(src, pid, path, cnt, img) {
+    const L = src.split('\n'), out = [], dir = dirOf(path), run = (s) => this.mark(this.inline(s, pid, dir), cnt);
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i];
+      if (!l) continue;
+      if (l.startsWith('```')) { const b = []; while (!L[++i].startsWith('```')) b.push(L[i]); out.push({ pre: this.mark([{ t: b.join('\n'), c: '' }], cnt) }); }
+      else if (l.startsWith('## ')) out.push({ h2: run(l.slice(3)) });
+      else if (l.startsWith('# ')) out.push({ h1: run(l.slice(2)) });
+      else if (l.startsWith('- ')) out.push({ li: run(l.slice(2)) });
+      else if (l.startsWith('![')) out.push(/\(http/.test(l) ? { [img ? 'img' : 'blk']: l.slice(l.indexOf('(') + 1, -1) } : { fig: true });
+      else if (l.startsWith('|')) {
+        const tb = [];
+        let cols = 0;
+        for (let r = 0; i < L.length && L[i].startsWith('|'); i++, r++) {
+          if (r === 1) continue;
+          const c = L[i].split('|').slice(1, -1);
+          cols = c.length;
+          c.forEach((x) => tb.push({ c: r ? '' : 'th', runs: run(x.trim()) }));
+        }
+        i--;
+        out.push({ tb, cols: 'repeat(' + cols + ', minmax(0, 1fr))' });
+      } else out.push({ p: run(l) });
+    }
+    return out;
+  }
+
+  treeRows(pid, depth, act) {
+    const files = Object.keys(DATA[pid].files), dirs = (this.state.px[pid] || blank()).dirs, rows = [];
+    const walk = (pre, d) => {
+      const seen = new Set(), ds = [], fs = [];
+      files.filter((f) => f.startsWith(pre)).forEach((f) => { const r = f.slice(pre.length).split('/'); if (r.length > 1) { if (!seen.has(r[0])) { seen.add(r[0]); ds.push(r[0]); } } else fs.push(f); });
+      ds.sort().forEach((n) => {
+        const p = pre + n, o = !!dirs[p];
+        rows.push({ item: true, name: n, path: p, pad: 12 + d * 14, chev: o ? 'open' : '', c: '', pick: () => this.patch(pid, (x) => ({ dirs: { ...x.dirs, [p]: !x.dirs[p] } })) });
+        if (o) walk(p + '/', d + 1);
+      });
+      fs.sort().forEach((f) => { const st = stat(pid, f), k = pid + '|f|' + f; rows.push({ item: true, name: base(f), path: f, pad: 12 + d * 14, chev: 'leaf', c: act === k ? 'on' : '', st: st === 'X' ? '?' : st, stc: 'st-' + st, stName: STN[st], pick: () => this.go(k) }); });
+    };
+    walk('', depth);
+    return rows;
+  }
+  // Content search across every text file in the project
+  hitsIn(pid, term) {
+    const fold = (t) => (this.state.cs ? t : t.toLowerCase()), q = fold(term), out = [];
+    if (!q) return out;
+    Object.keys(DATA[pid].files).sort().forEach((path) => {
+      const text = DATA[pid].files[path];
+      if (text === null || (DATA[pid].big || {})[path]) return;
+      let n = 0;
+      const lines = [];
+      text.split('\n').forEach((l, i) => {
+        const at = [];
+        for (let k = fold(l).indexOf(q); k >= 0; k = fold(l).indexOf(q, k + q.length)) at.push(k);
+        if (at.length) { lines.push({ n: i + 1, l, at, first: n }); n += at.length; }
+      });
+      if (n) out.push({ path, lines, n });
+    });
+    return out;
+  }
+  jumpTo(pid, path, term, hit) {
+    const k = pid + '|f|' + path;
+    this.jump = true;
+    this.go(k);
+    this.setState((s) => ({ find: true, q: term, hit, src: { ...s.src, [k]: true } }));
+  }
+  schRows(pid, term, key) {
+    const s = this.state, rows = [];
+    this.hitsIn(pid, term).forEach((f) => {
+      rows.push({ head: true, name: base(f.path), info: [dirOf(f.path), String(f.n)].filter(Boolean).join('  ·  ') });
+      f.lines.forEach((x) => {
+        const cut = Math.max(0, x.at[0] - 14), lead = x.l.length - x.l.trimStart().length, from = cut > lead ? cut : lead, runs = [];
+        let i = Math.min(from, x.at[0]);
+        if (i > lead) runs.push({ t: '…', c: 'dim' });
+        x.at.forEach((a) => { runs.push({ t: x.l.slice(i, a), c: '' }, { t: x.l.slice(a, a + term.length), c: 'hit' }); i = a + term.length; });
+        runs.push({ t: x.l.slice(i), c: '' });
+        const on = key === pid + '|f|' + f.path && s.find && s.q === term && s.hit >= x.first && s.hit < x.first + x.at.length;
+        rows.push({ runs, n: x.n, path: f.path + ', line ' + x.n, c: on ? 'on' : '', pick: () => this.jumpTo(pid, f.path, term, x.first) });
+      });
+    });
+    return rows;
+  }
+  chgRows(pid, act) {
+    if (!DATA[pid].git) return [{ note: true, name: 'This folder is not a Git repository. You can still read its files as usual.' }];
+    const rows = [];
+    [['c', 'In conflict'], ['w', 'Unstaged'], ['s', 'Staged']].forEach(([side, t]) => {
+      const c = changes(pid, side);
+      if (!c.length) return;
+      rows.push({ head: true, name: t, info: String(c.length) });
+      c.forEach((x) => { const k = pid + '|' + (side === 'c' ? 'f' : side) + '|' + x.path; rows.push({ item: true, name: base(x.path), info: dirOf(x.path), path: x.path, pad: 2, chev: 'leaf', c: act === k ? 'on' : '', st: x.st === 'X' ? STN.X : x.st, stc: 'st-' + x.st, stName: STN[x.st], pick: () => this.go(k) }); });
+    });
+    if (!rows.length) rows.push({ note: true, name: 'No local changes.' });
+    return rows;
+  }
+
+  renderVals() {
+    const s = this.state, set = (o) => () => this.setState(o);
+    const cur = s.cur, P = cur ? DATA[cur] : null, px = cur ? s.px[cur] : null, key = px ? px.act : null;
+    const p = s.p, setP = (o) => () => this.setState((x) => ({ p: { ...x.p, ...o } }));
+    const theme = p.theme || (this.props.dark ? 'dark' : 'light'), dark = theme === 'system' ? !!this.mq && this.mq.matches : theme === 'dark';
+    const view = px ? px.view : 'files';
+    const setView = (v) => () => cur && this.patch(cur, () => ({ view: v }));
+    const [, kind, path] = key ? key.split('|') : [];
+    const e = path ? ext(path) : '', md = e === 'md', isDiff = kind === 'w' || kind === 's';
+    const g = path && P.git ? P.git[path] : null;
+    // A deleted file keeps its tab, with the content read before
+    const lost = kind === 'f' && DATA[cur].files[path] === undefined && !!g;
+    const text = path ? lost ? g.old : DATA[cur].files[path] : null, bin = kind === 'f' && text === null, odd = bin && P.odd ? P.odd[path] : '';
+    const huge = isDiff && g.huge && !s.ok[key] ? g.huge : null, uncmp = isDiff && g.un === 'X', long = kind === 'f' && !!text && text.split('\n').some((l) => l.length > 10000);
+    const size = kind === 'f' && P.big ? P.big[path] : '', gate = !!size && !s.ok[key], gone = !!P && !!P.missing;
+    const reading = kind === 'f' && md && !(s.src[key] ?? p.md === 'source');
+    const cnt = { n: 0, at: s.hit };
+    let lines = [], blocks = [], adds = 0, dels = 0;
+    if (reading) blocks = this.doc(text, cur, path, cnt, s.img[key]);
+    else if (kind === 'f' && !bin && !gate) {
+      const chg = new Set();
+      if (g && Array.isArray(g.un)) ops(cur, path, 'w').forEach((o) => { if (o.k === '+') chg.add(o.b); });
+      lines = text.split('\n').map((l, i) => ({ n: i + 1, mk: g && g.cf && /^(<{7}|={7}$|>{7})/.test(l) ? 'mk' : '', chg: chg.has(i + 1) ? 'chg' : '', runs: this.mark(lex(l, e), cnt) }));
+    } else if (isDiff && !huge && !uncmp) {
+      const o = ops(cur, path, kind), keep = o.map((_, i) => o.slice(Math.max(0, i - p.ctx), i + p.ctx + 1).some((x) => x.k !== ' '));
+      adds = o.filter((x) => x.k === '+').length;
+      dels = o.filter((x) => x.k === '-').length;
+      const cls = { '+': 'add', '-': 'del', ' ': '' }, sg = { '+': '+', '-': '−', ' ': '' };
+      const half = (x, side) => x ? { cls: cls[x.k], sg: sg[x.k], n: side === 'L' ? x.a : x.b, runs: this.mark(lex(x.s, e), side === 'L' && x.k === ' ' ? null : cnt) } : { cls: 'void', sg: '', n: '', runs: [] };
+      for (let i = 0; i < o.length;) {
+        if (!keep[i]) { let j = i; while (j < o.length && !keep[j]) j++; lines.push({ gap: plural(j - i, 'unchanged line', 'unchanged lines') }); i = j; continue; }
+        if (!s.split) { const x = o[i++]; lines.push({ a: x.a || '', b: x.b || '', cls: cls[x.k], sg: sg[x.k], runs: this.mark(lex(x.s, e), cnt) }); continue; }
+        if (o[i].k === ' ') { lines.push({ L: half(o[i], 'L'), R: half(o[i], 'R') }); i++; continue; }
+        const l = [], r = [];
+        while (i < o.length && o[i].k !== ' ') { (o[i].k === '-' ? l : r).push(o[i]); i++; }
+        for (let j = 0; j < Math.max(l.length, r.length); j++) lines.push({ L: half(l[j], 'L'), R: half(r[j], 'R') });
+      }
+    }
+    const nImg = reading ? blocks.filter((b) => b.blk).length : 0, close = () => this.shut(key);
+    const notice = nImg ? { t: plural(nImg, 'remote image', 'remote images') + ' blocked.', x: 'Whoever hosts an image sees your IP address when it loads.', btn: 'Load images', act: () => this.setState({ img: { ...s.img, [key]: true } }) }
+      : lost ? { t: 'Deleted from the disk.', x: 'This is the content from before that.', btn: 'Close tab', act: close }
+      : kind === 'f' && P.lfs && P.lfs[path] ? { t: 'Git LFS content not downloaded.', x: 'This is only the pointer. The real file has ' + P.lfs[path] + '.' }
+      : long && p.wrap ? { t: 'Wrapping is off in this file.', x: 'It has a very long line, which also shows without colors.' } : null;
+    const step = (d) => () => cnt.n && this.setState({ hit: (s.hit + d + cnt.n) % cnt.n });
+    const projects = s.open.map((id) => { const p = DATA[id], n = nChg(id); return { ...p, n: p.missing ? '!' : n || '', gone: p.missing ? 'gone' : '', on: id === cur && !s.prefs ? 'on' : '', label: p.name + (p.missing ? ', folder not found' : n ? ', ' + plural(n, 'changed file', 'changed files') : ''), pick: () => this.setState({ cur: id, hit: 0, prefs: false }), close: () => this.closeP(id) }; });
+    const term = px ? px.term || '' : '', setTerm = (t) => this.patch(cur, () => ({ term: t }));
+    const found2 = view === 'sch' && cur ? this.hitsIn(cur, term) : [];
+    const nh = found2.reduce((n, f) => n + f.n, 0);
+    const rows = !cur ? [] : view === 'files' ? this.treeRows(cur, 0, key) : view === 'sch' ? this.schRows(cur, term, key) : this.chgRows(cur, key);
+    const keys = px ? px.tabs : [];
+    const tabs = keys.map((k) => { const [pid, t, p] = k.split('|'); return { name: base(p), title: DATA[pid].name + '/' + p, tag: t === 'w' ? 'changes' : t === 's' ? 'staged' : '', on: k === key ? 'on' : '', pick: () => this.go(k), close: () => this.shut(k) }; });
+    const qq = s.qq.toLowerCase();
+    const found = s.dlg !== 'quick' ? [] : [...s.open].sort((a, b) => (b === cur) - (a === cur)).flatMap((id) => Object.keys(DATA[id].files).filter((f) => f.toLowerCase().includes(qq)).map((f) => ({ name: base(f), dir: [DATA[id].name, dirOf(f)].filter(Boolean).join('/'), ini: DATA[id].ini, color: DATA[id].color, pick: () => this.go(id + '|f|' + f) }))).slice(0, 8).map((f, i) => ({ ...f, on: i === s.sel ? 'on' : '' }));
+    const total = cur ? nChg(cur) : 0;
+    const where = P ? gone ? 'folder not found' : (P.branch ? 'branch ' + P.branch : 'folder without Git') : '';
+    const askQuick = set({ dlg: 'quick', qq: '', sel: 0 }), askOpen = set({ dlg: 'open' });
+    const row = (t, h, k, opts) => ({ t, h, opts: opts.map(([v, l, font]) => ({ t: l, font: font || 'inherit', on: p[k] === v || (k === 'theme' && theme === v) ? 'on' : '', st: String(p[k] === v || (k === 'theme' && theme === v)), pick: setP({ [k]: v }) })) });
+    const tog = (t, h, k) => ({ t, h, on: p[k] ? 'on' : '', st: String(p[k]), flip: setP({ [k]: !p[k] }) });
+    const fontRow = (t, k, use) => { const n = cleanName(p[k]); return { t, id: 'font-' + k, v: p[k], h: !n ? use + ' Leave empty to use the system font.' : hasFont(n) ? 'Using ' + n + '.' : n + ' was not found on this computer. Using the system font.', input: (ev) => { const v = ev.target.value; this.setState((x) => ({ p: { ...x.p, [k]: v } })); } }; };
+    const prows = !s.prefs ? [] : {
+      general: () => [
+        row('Language', 'In this prototype, the text stays in English.', 'lang', [['system', 'System'], ['en', 'English'], ['pt', 'Português (Brasil)']]),
+        row('When the app opens', 'Covers projects, tabs and reading position.', 'start', [['resume', 'Resume where I left off'], ['empty', 'Start empty']]),
+        { t: 'Version', h: 'Readtree does not check for updates.', kbd: '0.1.0' }
+      ],
+      appearance: () => [
+        row('Theme', p.theme === 'system' ? 'The system is using the ' + (dark ? 'dark' : 'light') + ' theme right now.' : '', 'theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
+        fontRow('Code font', 'mono', 'Type the name of an installed font.'),
+        fontRow('Document font', 'doc', 'Used in the Markdown reading view.'),
+        { t: 'Text size', h: 'From 13 to 20 px.', v: s.fs + ' px', dec: () => this.setState({ fs: Math.max(13, s.fs - 1) }), inc: () => this.setState({ fs: Math.min(20, s.fs + 1) }) },
+        row('Line height', '', 'lh', [['1.45', 'Compact'], ['1.65', 'Normal'], ['1.9', 'Relaxed']]),
+        tog('Ligatures', 'Joins signs such as != and >= in fonts that support it.', 'lig')
+      ],
+      reading: () => [
+        tog('Wrap long lines', 'Avoids sideways scrolling.', 'wrap'),
+        tog('Line numbers', '', 'nums'),
+        row('Tab width', 'In spaces.', 'tab', [[2, '2'], [4, '4'], [8, '8']]),
+        row('Open Markdown in', '', 'md', [['reading', 'Reading'], ['source', 'Source']]),
+        { t: 'Diff', h: '', opts: [[false, 'Unified'], [true, 'Side by side']].map(([v, t]) => ({ t, font: 'inherit', on: s.split === v ? 'on' : '', st: String(s.split === v), pick: set({ split: v }) })) },
+        row('Lines around each change', '', 'ctx', [[3, '3'], [10, '10'], [9999, 'Whole file']])
+      ],
+      shortcuts: () => KEYS.map(([t, kbd]) => ({ t, kbd }))
+    }[s.psec]();
+    const sec = SECS.find((x) => x[0] === s.psec), fam = (n, sys) => (cleanName(n) ? "'" + cleanName(n) + "', " : '') + sys;
+    let status = 'Read-only';
+    if (gone) status = P.name + '   ·   folder not found   ·   Read-only';
+    if (path) status = [P.name, where, isDiff && !uncmp ? g.huge ? '6,200 lines added, 1,840 removed' : plural(adds, 'line added', 'lines added') + ', ' + dels + ' removed' : uncmp ? STN.X : odd ? { perm: 'No permission', enc: 'Unsupported encoding' }[odd] : bin ? 'Binary' : size ? size + ', no colors' : (LANG[e] || 'Text') + ', ' + plural(text.split('\n').length, 'line', 'lines'), 'Read-only'].join('   ·   ');
+    return {
+      prefs: s.prefs, reader: !s.prefs, prefOn: s.prefs ? 'on' : '', flipPrefs: () => this.setState({ prefs: !s.prefs }), prows,
+      psecs: SECS.map(([id, t]) => ({ t, on: id === s.psec ? 'on' : '', pick: set({ psec: id }) })), ptitle: sec[1], pintro: sec[2], pprev: s.psec === 'appearance' || s.psec === 'reading',
+      canReset: s.psec !== 'shortcuts', resetPrefs: () => this.setState({ p: { ...DEFAULTS }, fs: 14, split: false }), plines: SAMPLE.map((l, i) => ({ n: i + 1, runs: lex(l, 'py') })),
+      mono: fam(p.mono, SYS_MONO), docFont: fam(p.doc, SYS_DOC), lh: p.lh, tab: p.tab, lig: p.lig ? 'normal' : 'none', codeCls: (p.wrap && !long ? 'wrap ' : '') + (p.nums ? '' : 'nonum'),
+      themeCls: dark ? 'dark' : '', rootRef: this.rootRef, onFocus: () => { this.had = true; }, scRef: this.scRef,
+      onScroll: (ev) => { if (key && ev.currentTarget === this.sc) this.pos[key] = this.sc.scrollTop; },
+      keys: (ev) => {
+        const c = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
+        if (c && k === 'p') { ev.preventDefault(); askQuick(); }
+        else if (c && ev.shiftKey && k === 'f' && cur) { ev.preventDefault(); this.toSearch = true; setView('sch')(); this.setState({ side: true, prefs: false }); }
+        else if (c && k === 'f' && !s.prefs && key && !bin) { ev.preventDefault(); this.setState({ find: true }); this.focus('find'); }
+        else if (k === 'escape') this.setState(s.dlg ? { dlg: null } : s.prefs ? { prefs: false } : { find: false });
+        else if (c && k === ',') { ev.preventDefault(); this.setState({ prefs: !s.prefs }); }
+      },
+      curName: s.prefs ? 'Settings' : P ? P.name : 'No open project', curWhere: s.prefs ? '' : where,
+      projects, rows, tabs, hasTabs: tabs.length > 0, showSide: s.side && !!cur && !gone && !s.prefs,
+      toggleSide: () => this.setState({ side: !s.side }), closeCur: () => cur && this.closeP(cur),
+      filesOn: view === 'files' ? 'on' : '', chgOn: view === 'chg' ? 'on' : '', viewFiles: setView('files'), viewChg: setView('chg'), schOn: view === 'sch' ? 'on' : '', viewSch: () => { this.toSearch = true; setView('sch')(); }, searching: view === 'sch' && !!cur,
+      term, setTerm: (ev) => setTerm(ev.target.value), schLabel: 'Search in project', caseOn: s.cs ? 'on' : '', caseSt: s.cs ? 'true' : 'false', flipCase: () => this.setState({ cs: !s.cs, hit: 0 }),
+      termKey: (ev) => { if (ev.key === 'Enter') { const r = rows.find((x) => x.runs); if (r) { ev.preventDefault(); r.pick(); } } },
+      schInfo: (!term ? 'Searches file contents. Files ignored by Git are left out.' : P.many === term.toLowerCase() ? 'Showing the first 2,000 results. Type a longer term to see fewer.' : nh ? plural(nh, 'result', 'results') + ' in ' + plural(found2.length, 'file', 'files') + (P.big || P.odd ? '.' : '') : 'No results for “' + term + '”.') + (term && P.big ? ' ' + plural(Object.keys(P.big).length, 'file', 'files') + ' over 5 MB skipped.' : '') + (term && P.odd ? ' 1 file skipped because of its encoding.' : ''), chgCount: total || '',
+      askQuick, askOpen, closeDlg: set({ dlg: null }),
+      smaller: () => this.setState({ fs: Math.max(13, s.fs - 1) }), bigger: () => this.setState({ fs: Math.min(20, s.fs + 1) }), flipTheme: setP({ theme: dark ? 'light' : 'dark' }),
+      hasFile: !!path, crumb: path ? [P.name, ...path.split('/')].join(' / ') : '',
+      isMd: kind === 'f' && md, readOn: reading ? 'on' : '', srcOn: reading ? '' : 'on',
+      mdRead: () => this.setState({ src: { ...s.src, [key]: false }, hit: 0 }), mdSrc: () => this.setState({ src: { ...s.src, [key]: true }, hit: 0 }),
+      notice, isDiff: isDiff && !huge && !uncmp, uniOn: s.split ? '' : 'on', splitOn: s.split ? 'on' : '', setUni: set({ split: false }), setSplit: set({ split: true }),
+      conflict: kind === 'f' && !!g && !!g.cf, canDiff: kind === 'f' && !!g && !g.cf, seeDiff: () => this.go(cur + '|' + (g.un ? 'w' : 's') + '|' + path),
+      canFile: isDiff && text !== undefined, seeFile: () => this.go(cur + '|f|' + path),
+      openFind: set({ find: true }), closeFind: set({ find: false }), finding: s.find && !!path && !bin && !gate && !huge && !uncmp, q: s.q,
+      setQ: (ev) => this.setState({ q: ev.target.value, hit: 0 }), findKey: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); step(ev.shiftKey ? -1 : 1)(); } },
+      hits: !s.q ? '' : cnt.n ? (s.hit + 1) + ' of ' + cnt.n : 'No results', prevHit: step(-1), nextHit: step(1),
+      fs: s.fs, lines, blocks, showCode: kind === 'f' && !bin && !gate && !reading, showDoc: reading, showUni: isDiff && !huge && !uncmp && !s.split, showSplit: isDiff && !huge && !uncmp && s.split,
+      empty: !path || bin || gate || !!huge || uncmp,
+      emptyTitle: !cur ? 'Open a project to start reading' : gone ? 'Folder not found' : uncmp ? STN.X : huge ? 'Very large diff' : odd === 'perm' ? 'No permission to read this file' : odd ? 'Unsupported encoding' : bin ? 'Binary file' : gate ? 'Large file: ' + size : 'No open file',
+      emptyText: !cur ? 'It can be a regular folder or a Git repository. Nothing in it will be changed.' : gone ? (s.tried ? 'The folder is still not at ' : 'The ' + P.name + ' project was at ') + P.path + '. If it is on an external drive, connect it and try again.' : uncmp ? 'Git uses an external program to compare this file, and Readtree never runs programs from a project.' : huge ? 'It has 6,200 lines added and 1,840 removed, and may take a while to open.' : odd === 'perm' ? 'The system did not allow it. Change the permission outside Readtree and try again.' : odd ? 'Readtree reads UTF-8, and UTF-16 with a byte order mark.' : bin ? 'This type of file has no text view.' : gate ? 'It may take a while to open. The text shows without colors to save memory.' : 'Pick a file from the list or find it by name.',
+      emptyAct: !cur ? askOpen : gone ? () => this.setState({ tried: true }) : uncmp ? () => this.go(cur + '|f|' + path) : odd === 'perm' ? () => this.forceUpdate() : bin ? null : gate || huge ? () => this.setState({ ok: { ...s.ok, [key]: true } }) : askQuick,
+      emptyBtn: !cur ? 'Open project' : uncmp ? 'View file' : huge ? 'Show diff' : gone || odd ? 'Try again' : gate ? 'Open anyway' : 'Go to file',
+      emptyAct2: gone ? () => this.closeP(cur) : gate || huge ? close : null, emptyBtn2: gone ? 'Remove from sidebar' : huge ? 'Close tab' : 'Close file', welcome: !cur,
+      status, quick: s.dlg === 'quick', opening: s.dlg === 'open', qq: s.qq, setQq: (ev) => this.setState({ qq: ev.target.value, sel: 0 }), found, noFound: !found.length,
+      quickKey: (ev) => {
+        if (ev.key === 'Enter' && found[s.sel]) { ev.preventDefault(); found[s.sel].pick(); }
+        else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); this.setState({ sel: Math.max(0, Math.min(found.length - 1, s.sel + (ev.key === 'ArrowDown' ? 1 : -1))) }); }
+      },
+      recents: Object.keys(DATA).filter((id) => !s.open.includes(id) && !DATA[id].missing).map((id) => ({ ...DATA[id], pick: () => this.openP(id) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

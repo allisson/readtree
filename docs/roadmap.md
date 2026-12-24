@@ -1,0 +1,180 @@
+# Readtree: roadmap
+
+The codes in parentheses (P1, C4, G3) are the requirements in `spec.md`.
+
+## How to read this
+
+The plan is for one person working on an open source project. That is why there are no dates: each phase has a relative size and an exit condition. A phase only ends when its condition is met.
+
+| Phase | Deliverable | Size | Version |
+| --- | --- | --- | --- |
+| 0 | Technical risks answered | Medium | No version |
+| 1 | Read and search code in one project | Large | 0.1 |
+| 2 | Several projects in the same window | Medium | 0.2 |
+| 3 | Rendered documentation | Small | 0.3 |
+| 4 | Git changes | Large | 0.4 |
+| 5 | Public beta on all three systems | Medium | 0.9 |
+| 6 | Stable version | Small | 1.0 |
+
+If time gets short, the beta can ship without session restore (P5), without the change marks in the code (C7) and without the extra settings, as long as language, font and theme stay. The read-only guarantee cannot be cut.
+
+## Phase 0: prove what could go wrong
+
+Throwaway prototypes, with no final interface.
+
+- [x] Choose how to navigate between projects: sidebar.
+- [x] Choose the name: Readtree.
+- [x] Check the name in the USPTO, INPI and EUIPO trademark databases, domains, Homebrew, winget and GitHub. Readtree stays.
+- [x] Choose where the project lives: the repository stays at `allisson/readtree`, and the site goes to `readtree.allisson.dev`.
+- [x] Add the source of the prototype to the repository and link it from the spec.
+- [x] Update the prototype where it differed from the spec.
+- [x] Make the prototype viewable by contributors, with [pictures of every screen](prototype/README.md).
+- [x] Choose the reference machine for the measurements and record it: Apple M1, 16 GB.
+- [x] Decide whether project content search is part of v1: it is.
+- [x] Compare `gix` and `git2` on a large real repository, on a real one with LFS (pointers only) and on test repositories, including SHA-256, reftable and `working-tree-encoding`: `gix`.
+- [x] Run both libraries on a hostile repository: no program runs once the filters are removed.
+- [x] Search a repository with about 50,000 files using the ripgrep libraries: `ignore` and `grep-searcher`.
+- [x] Watch a repository with about 50,000 files using `notify` on macOS and Linux, including the watch limit.
+- [x] Compare Tauri and GPUI with a 5 MB file, a 3 MB line and a diff of 5,000 lines, and measure the empty app: GPUI.
+- [x] Open the GPUI prototype on Linux, in X11 and Wayland, in a container without a GPU.
+- [x] Run the GPUI prototype on Windows, with `notify` and the connections. Done on a runner without a GPU.
+- [x] Open the prototype on a real Windows 11 notebook without an NVIDIA card, at 120 Hz: smooth.
+- [x] Confirm on Windows that a Markdown file no longer waits for another computer: from 22.3 s to 1.9 s.
+- [x] Run the small Git repositories on Windows: `gix` matches Git in all but the sparse index, once the Git version is taken into account.
+- [x] Render the READMEs of a few known projects with the Markdown view of GPUI Kit, with remote images blocked: it stays.
+- [x] Scroll the large diff by hand on macOS: smooth.
+- [x] Compare a file with downloaded LFS content: it matches Git, without running the LFS program.
+- [x] Build and open the prototype on macOS 15 and Ubuntu 24.04, on x64 and arm64, and on Windows Server 2022.
+- [x] Choose the minimum versions: macOS 15, Windows 11 and glibc 2.39. Windows 10 is not supported.
+
+**Left out, because the maintainer has no such hardware:** a real Linux desktop with an NVIDIA card. It stays as a known risk, and the first public version asks for people to test it.
+
+**Exit when:** the items above are done, the libraries are recorded in the spec and the measurements are in the repository.
+
+**If it fails:** if GPUI does not work on Windows or on Linux with NVIDIA, go back to Tauri with CodeMirror, whose measurements are also in `phase-0.md`.
+
+## Phase 1: read and search code (0.1)
+
+Project search comes last because it depends on reading files and on opening them at the right line.
+
+- [x] Create the repository with the MIT license and a README.
+- [ ] Set up continuous integration on all three systems.
+- [ ] Create the workspace with two crates, the core and the GPUI interface, with fixed versions of `gpui` and `gpui-kit`.
+- [ ] Make continuous integration fail if the interface crate uses `std::fs`, `std::process` or `std::net`.
+- [ ] Create the test that proves nothing changed in the project, including `.git`.
+- [ ] Create the test that proves the app makes no network calls on its own, including the ones Windows makes for it when a path names another computer (spec, section 5).
+- [ ] Validate every path in the core and apply the symbolic link rules, with tests that include a cycle (spec, sections 4.2 and 5).
+- [ ] Let only the core add projects, and accept only project identifiers and relative paths from the interface (spec, section 5).
+- [ ] Make each screen work from the keyboard, with visible focus and support for reduced motion, from the start and in every phase.
+- [ ] Open a folder and browse the tree (P1 with one project, C1), with or without Git (P3, reading only).
+- [ ] Show code with colors and line numbers (C2, C3).
+- [ ] Find in the file and go to a file by name (C4, C5).
+- [ ] Apply the Git ignore rules to the tree, go to file and search, reading the index so tracked files are never left out (C1, C5, C8).
+- [ ] Turn wrapping off for files with very long lines, with a notice.
+- [ ] Handle binary files, large files, encodings and read errors (C6).
+- [ ] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
+- [ ] Search the whole project, with results by file and cancellation when the term changes (C8).
+- [ ] Open the result at the line, with the match highlighted (C8).
+- [ ] System, light and dark themes, text size and basic shortcuts (S4).
+- [ ] Save the settings in the user's configuration folder (S2).
+- [ ] Keep the interface text out of the code, to translate later (S3).
+
+**Exit when:** you can use the app for a week to read a real project, project search and go to file stay within the targets, and the read-only test passes on all three systems.
+
+## Phase 2: several projects (0.2)
+
+- [ ] Create the project sidebar.
+- [ ] Open, switch and close projects in the same window (P1, P2, P4).
+- [ ] Keep tabs, scroll position, expanded folders and search term per project (P2).
+- [ ] Go to a file in every open project (C5).
+- [ ] Restore the session and list recent projects (P5, P6).
+- [ ] Open folders from the terminal, reusing the open window (P7).
+- [ ] Limit disk watching to the active project.
+- [ ] Create the settings screen with the General and Appearance sections, including the installed version, line height, ligatures, the code font and the font not found notice (S1, S5, S6).
+- [ ] Add the Reading section, with line wrapping, line numbers and tab width, and the list of shortcuts.
+
+**Exit when:** with three projects and ten tabs, switching and memory stay within the targets.
+
+## Phase 3: documentation (0.3)
+
+The Markdown view comes from GPUI Kit (spec, section 9).
+
+- [ ] Render Markdown and switch to source (D1, D2).
+- [ ] Follow relative links and anchors, and show local images (D3, D4).
+- [ ] Add the document font (S5) and the way to open Markdown to the settings.
+- [ ] Never run embedded HTML, and open only `http`, `https` and `mailto` links outside the app.
+- [ ] Block remote images until the person clicks "Load images", and download them in the core with the limits of the spec.
+- [ ] Prove that opening a document makes no request, and that the click requests only the images of that document.
+- [ ] Remove file references from every SVG before showing it.
+- [ ] Test with malicious Markdown files: scripts, paths outside the project, SVG files that point outside and strange links.
+
+**Exit when:** the READMEs of ten well-known projects are readable, and no malicious test runs code or reads outside the folder.
+
+## Phase 4: Git changes (0.4)
+
+The riskiest phase. Get the list right first, then make the diff look good.
+
+- [ ] Recognize the repository and show the branch, including detached HEAD, subfolders and worktrees (G1, G2).
+- [ ] Create the Changes panel, with the explanation for folders without Git (P3).
+- [ ] Create test repositories for each case in the spec: conflict, rename, submodule, subfolder, worktree, permission and type change, CRLF (also set in the system configuration), LFS, external filters, `working-tree-encoding`, partial clone, sparse checkout, untracked repository inside the project, SHA-256, reftable, another owner, binary file, unsupported encoding and no commits.
+- [ ] List changes in conflict, unstaged and staged (G3, G4).
+- [ ] Show the number of changed files on each project icon.
+- [ ] Open a file in conflict as text, with the notice and the conflict lines marked.
+- [ ] Show the unified diff, then the side-by-side one (G5).
+- [ ] Move between changes in the diff with F7 and Shift+F7.
+- [ ] Ask for confirmation before opening a diff over 5,000 changed lines or of a file over 50 MB, and show the message for files that cannot be shown as text.
+- [ ] Mark changed lines in the code (C7).
+- [ ] Add the diff format and the lines around each change to the settings.
+- [ ] Update the list and the diff when the disk changes (G6).
+- [ ] Extend the read-only test to every test repository, and add the test that proves no configured program runs.
+
+**Exit when:** the list matches the reference command in the spec (G3) in every test repository, except for the differences the spec accepts, and `.git` is identical after use.
+
+## Phase 5: public beta (0.9)
+
+Before starting, decide on signing, the Homebrew channel and the Linux package format (spec, section 9).
+
+- [ ] Design the icon.
+- [ ] Build installers for macOS, Windows and Linux, with the terminal command available after installing.
+- [ ] Apply the signing decision to the installers.
+- [ ] Distribute through Homebrew, in the chosen channel, and winget, which handle updates, and in the chosen format for Linux.
+- [ ] Do a full review of keyboard use and contrast.
+- [ ] Complete English and Brazilian Portuguese and enable the language choice (S3).
+- [ ] Publish the site at `readtree.allisson.dev`, on Cloudflare Pages with the Git integration, as in `pdfmerge-js`.
+- [ ] Write the contribution guide, with the list of what is out of scope.
+- [ ] Publish and collect issues through the repository.
+
+**Exit when:** people outside the project have used the app on all three systems, and there is no open issue about data loss, security or crashes.
+
+## Phase 6: stable version (1.0)
+
+- [ ] Fix what the beta revealed.
+- [ ] Measure everything against the targets again and publish the results.
+- [ ] Document known limits.
+
+**Exit when:** every v1 requirement is done or was removed from the spec on purpose.
+
+## After 1.0
+
+Candidates, in suggested order. None of them is promised.
+
+1. Commit history, with the diff of each commit.
+2. Comparison between two branches.
+3. Detection of renamed files.
+4. Search with regular expressions and across every open project.
+5. Blame by line.
+
+## Risks to watch
+
+| Risk | Signal | Response |
+| --- | --- | --- |
+| Differences between systems | A bug that only shows up on one system | Test on all three from phase 1, not only in the beta |
+| GPUI or GPUI Kit breaks or stops | An update that needs large changes, or no releases | Stay on the fixed version, then use a fork |
+| Git more complex than expected | A list that differs from `git status` | Reduce the supported cases and say so in the interface, never show wrong data |
+| Slow search in a large repository | First results above the target | Adjust limits and skipped files before considering an index |
+| Growing scope | Requests for editing, a terminal or plugins | Decline based on section 10 of the spec |
+| A single maintainer | Issues piling up | Small phases and usable versions at every step |
+
+## Next step
+
+Phase 0 is done. Start phase 1 with the workspace and continuous integration on the three systems.

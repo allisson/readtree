@@ -1,0 +1,356 @@
+# Readtree: specification
+
+## 1. Summary
+
+Readtree is a read-only code browser: a desktop app for reading code, documentation and Git changes across several projects at once. It never edits, runs or writes anything in the projects you open.
+
+**Principle:** read code, understand changes, nothing else.
+
+**Audience:** developers who need to inspect projects without opening a full editor. The project is open source and maintained by one person.
+
+In this document, **[Handoff]** marks what came from the original document, **[Decided]** what was chosen later, and **[Proposed]** what can still change without breaking an agreement.
+
+## 2. Decisions
+
+| Topic | Decision | Source |
+| --- | --- | --- |
+| Name | Readtree, with `readtree` as the terminal command. No conflict in software was found, see `docs/phase-0.md` | Decided |
+| Platforms | macOS, Windows and Linux | Handoff |
+| Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
+| Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
+| Git scope in v1 | Local changes only: staged, unstaged and untracked | Decided |
+| Repository and site | `github.com/allisson/readtree`, and `readtree.allisson.dev` on Cloudflare Pages. No domain or GitHub organization of its own | Decided |
+| Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
+| Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
+| Model | Open source, MIT license, one maintainer | Decided |
+| Terminal | A command to open folders, included in v1 | Decided |
+| Network | The installed app makes no network access on its own and does not check for updates. The only exception is loading the remote images of a Markdown document, after a click | Decided |
+| Switching projects | A sidebar with one icon per project | Decided |
+| Content search | In the open file and across the whole project, included in v1 | Decided |
+
+Commit history, branch comparison and blame are out of v1.
+
+## 3. Concepts
+
+- **Project:** a folder opened by the user, with or without Git.
+- **Project context:** open tabs, active tab, expanded folders, scroll position, selected panel (Files, Changes or Search) and search term. Each project has its own.
+- **File tab:** shows the current content on disk.
+- **Changes tab:** shows the diff of one file. The staged and unstaged diffs of the same file are separate tabs.
+
+## 4. Functional requirements
+
+### 4.1 Projects
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| P1 | Open one or more folders in the same window | Three projects stay open and reachable without reopening any of them |
+| P2 | Switch projects with one click or a shortcut | The project comes back with the same tab, scroll position and expanded folders |
+| P3 | Accept folders without Git | Reading works, and the Changes panel explains why it is empty |
+| P4 | Close a project | The others do not change, and the folder on disk is not touched |
+| P5 | Restore the session when the app opens | Projects and tabs come back. A missing folder shows as unavailable without blocking startup |
+| P6 | List recent projects | A project can be reopened without going through the folder picker |
+| P7 | Open folders from the terminal | `readtree .` opens the current folder, and the terminal is free right after |
+
+P5 and P6 are **[Proposed]**, and P7 was decided later. The others come from the handoff.
+
+Rules for the command (P7):
+
+- It accepts one or more folders. With no argument, it only opens the app.
+- If the app is already open, the folder is added to the same window. If the project is already open, the app just goes to it.
+- If it receives a file, it opens the project and the file. The project is the Git repository that contains the file or, without Git, the file's folder. **[Proposed]**
+- A path that does not exist prints an error in the terminal and returns a non-zero exit code.
+- On Windows, a graphical app does not reliably return output and an exit code to the terminal. The command may need a small console executable that checks the paths and then starts the app. **[Proposed]**
+
+### 4.2 Files and code
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| C1 | Browse the file tree | Folders load when expanded, without reading the whole project first |
+| C2 | Show code with syntax highlighting | The languages in the initial list are recognized. Others show as plain text |
+| C3 | Show line numbers | Numbers are not included when selecting or copying |
+| C4 | Find in the open file | Shows the total, highlights the matches and moves to the next and previous one |
+| C5 | Go to a file by name | Searches every open project, with the current project's files first |
+| C6 | Handle special files | Binary files, files without permission and unsupported encodings each have their own message |
+| C7 | Mark changed lines in the code | The mark shows next to the number, and the View changes button opens the diff |
+| C8 | Search content across the whole project | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
+| C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. A deleted file keeps its tab, with the last content read and a notice |
+
+- **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown.
+- **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.
+- **Ignored files [Proposed]:** anything Git ignores shows dimmed in the tree and is left out of C5 and C8. The rules come from `.gitignore`, `.git/info/exclude` and the global Git ignore file. `.ignore` and `.rgignore` files have no effect. A tracked file never counts as ignored, even if it matches a rule, so the core also reads the Git index.
+- **Go to file (C5) [Proposed]:** the file list of an inactive project is the one from its last update. If a chosen file no longer exists, the app says so and updates that project's list.
+- **Symbolic links [Proposed]:** a link to a file inside the project opens that file. A link to a folder shows in the tree but does not expand, and C5 and C8 do not follow links, so there are no cycles or repeated results. Section 5 covers links that leave the project.
+- **Hidden files [Proposed]:** files and folders such as `.github` show in the tree and are included in C5 and C8. The `.git` entry is the only one not shown.
+- **Changed-line marks (C7) [Proposed]:** they compare the file on disk with the index, and View changes opens the unstaged diff. A file whose changes are all staged has no marks, and neither does an untracked file.
+
+Rules for the project search (C8):
+
+- It searches the current project only. Each project keeps its own term.
+- It searches for literal text, with an option to match case. Regular expressions come after v1.
+- Results show as they are found. Typing another term cancels the previous search.
+- It reads the current content on disk, without building an index or leaving a process running. **[Proposed]**
+- It skips binary files, files in an unsupported encoding and files over 5 MB, and says how many were skipped because of size or encoding. **[Proposed]**
+- It stops at 2,000 results and says there are more. **[Proposed]**
+- In Markdown, the result opens in the source view so the line matches.
+- There is no text replacement.
+
+### 4.3 Documentation
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| D1 | Render Markdown | Headings, tables, lists, links, images and code blocks show formatted |
+| D2 | Switch between reading and source | The choice applies to that tab |
+| D3 | Follow relative links and anchors | The target file opens in a tab of the same project. `#section` and `other.md#section` scroll to the heading |
+| D4 | Show local images | Only images inside the project folder are loaded |
+
+- External links open outside the app, after a click, and only with the `http`, `https` and `mailto` schemes. Any other scheme does not open, and the address stays visible.
+- Remote images start blocked, with the address visible. A "Load images" button loads the ones in that document. Until the click, the app makes no request.
+- **Rules for loading them [Proposed]:** the choice lasts while the tab is open and is not saved. Only `https` addresses load, including after a redirect. The request carries no cookies and does not say which document asked. Size and time have a limit, and nothing is written to disk. Whoever hosts the image sees the IP address of the person, and the button says so.
+- HTML inside Markdown is sanitized. Scripts never run.
+- An SVG shows only what is inside it. The core removes its references to other files and addresses before the app draws it.
+- `<details>` shows open, and GitHub alerts show as quotes. **[Proposed]**
+
+### 4.4 Git changes
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| G1 | Recognize repositories | Works at the root, in a subfolder and in a worktree |
+| G2 | Show the current branch | A detached HEAD shows the short hash. A repository with no commits has its own message |
+| G3 | List changes grouped into "In conflict", "Unstaged" and "Staged" | The list matches the reference command below in the test repositories |
+| G4 | Identify the type of change | M, A, D, T (type changed, such as a file replaced by a symbolic link), U (untracked) and C (in conflict), with the full name on hover and on focus |
+| G5 | Show a unified or side-by-side diff | Additions and removals have both a color and a sign, and unchanged sections are collapsed |
+| G6 | Update when the disk changes | The list and the diff reflect the change without reopening the project |
+
+The reference command for G3 is `git --no-optional-locks status --porcelain=v2 --no-renames --untracked-files=all --ignore-submodules=dirty -- .`, run in the opened folder. Only the tests run it, never the app. The only accepted differences are the filter cases and the repository owned by another user, both listed below.
+
+Untracked files show in the "Unstaged" group, with the type U.
+
+Cases v1 must handle:
+
+- **Subfolder of a repository:** Changes lists only what is inside the opened folder and says that the repository is larger. **[Proposed]**
+- **Permission change:** shows as M, and the diff shows the old and the new mode.
+- **Merge conflict:** the file shows in the "In conflict" group. It opens as text, with a notice and the conflict lines marked.
+- **Renamed file:** it may show as deleted plus added. Rename detection is not required in v1.
+- **Submodule:** shows as a single item, and only when its commit differs from the recorded one. Changes to files inside it are not reported.
+- **Line endings:** CRLF-only differences follow the repository configuration.
+- **File encoding set in Git:** when `.gitattributes` defines `working-tree-encoding`, the core converts the file before comparing it. If it cannot, the file shows "Could not compare". **[Proposed]**
+- **Git LFS:** if the content was not downloaded, shows the pointer and says so. If it was downloaded, the core compares its size and SHA-256 hash with the pointer, without running the LFS program.
+- **Other external filters:** the app does not run them. When the file cannot be compared without the filter, it shows "Could not compare" instead of a type of change.
+- **Partial clone:** if a Git object is missing locally, the app says so and never downloads it.
+- **Sparse checkout:** a file left out of the working folder by Git does not show as deleted.
+- **Untracked repository inside the project:** shows as a single item, as in the reference command, without listing its files.
+- **SHA-256 and reftable repositories:** Git plans to make both formats the default for new repositories. If the chosen library cannot read one, Changes says the format is not supported and reading files still works. **[Proposed]**
+- **Repository owned by another user:** Git refuses to open it unless `safe.directory` allows it. The app shows its changes, because it never runs programs from the repository, and does not read `safe.directory`. **[Proposed]**
+- **File that cannot be shown as text:** for a binary file or an unsupported encoding, the diff tab says so and shows the old and the new size, without the content. **[Proposed]**
+- **Very large file:** if either version is over 50 MB, the diff gives the same warning as section 6 before opening. **[Proposed]**
+
+### 4.5 Settings
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| S1 | Open settings from the sidebar or with Ctrl+, | Closing goes back to the same file and position |
+| S2 | Apply each change right away, in every project | There is no save button, and the choice remains after reopening the app |
+| S3 | Choose the language | The interface changes without a restart. "System" uses English when there is no translation |
+| S4 | Choose the theme: system, light or dark | With "System", the app follows a change made in the system without a restart |
+| S5 | Type the code font and the document font | Accepts the name of any installed font. An empty field uses the system font. If the font does not exist, the screen says so and the app uses the system font |
+| S6 | Restore defaults | Every option goes back to the value in the table below |
+
+Options other than language, font and theme are **[Proposed]**.
+
+| Section | Option | Values | Default |
+| --- | --- | --- | --- |
+| General | Language | System, English, Portuguese (Brazil) | System |
+| General | When the app opens | Resume where I left off, start empty | Resume where I left off |
+| Appearance | Theme | System, light, dark | System |
+| Appearance | Code font | Typed name | Empty (system monospace) |
+| Appearance | Document font | Typed name | Empty (system font) |
+| Appearance | Text size | 13 to 20 px | 14 px |
+| Appearance | Line height | Compact, normal, relaxed | Normal |
+| Appearance | Ligatures | On, off | On |
+| Reading | Wrap long lines | On, off | Off |
+| Reading | Line numbers | On, off | On |
+| Reading | Tab width | 2, 4, 8 | 4 |
+| Reading | Open Markdown in | Reading, source | Reading |
+| Diff | Format | Unified, side by side | Unified |
+| Diff | Lines around each change | 3, 10, whole file | 3 |
+
+- The app does not include or download fonts. The interface always uses the system font.
+- The typed name stays saved even if the font is uninstalled, and applies again when the font is back.
+- Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
+- The theme button in the top bar switches to light or dark and stops following the system. To follow it again, use the settings screen.
+- In v1, shortcuts are listed for reference and cannot be changed.
+- Settings live in a text file in the user's configuration folder. An invalid value falls back to the default without blocking startup.
+
+## 5. Read-only guarantee
+
+This is the core promise of the product and must be verified by a test.
+
+1. The interface never touches the disk. It only calls read functions in the core. Both run in the same process, so nothing blocks this at run time: the interface is a separate crate, and an automated check fails if it uses `std::fs`, `std::process` or `std::net`.
+2. The core exposes no function that writes, moves or deletes files, except saving its own settings and session. That function accepts no path from the interface.
+3. The app does not run the `git` binary, nor any hooks, filters, `textconv` or other programs configured in the repository.
+4. Reading the status does not write the index. The regular `git status` command may update `.git/index`; the app must not.
+5. Settings and session live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
+6. Symbolic links that point outside the project folder show in the tree but are not followed. Section 4.2 covers links that stay inside.
+7. The core reads outside the project folder only for Git: the repository data of a subfolder or worktree, and the user's and the system's Git configuration, ignore and attributes files. The system configuration can define `core.autocrlf`, and its location depends on how Git was installed: the core looks for it without running `git`. The interface cannot request those paths.
+8. Only the core adds a project, from the system folder picker, the terminal command, or the session and recent projects it saved itself. The interface refers to a project by an identifier and to a file by its path inside that project, never by an absolute path. **[Proposed]**
+9. A path that comes from the project, such as an image address or the target of a symbolic link, is checked as text before any disk call. A path that names another computer (`//host/file`, `\\host\file`) is always refused, and an address in Markdown must be relative. On Windows, only looking up such a path already connects to that computer, and may offer the user's credentials to it. **[Proposed]**
+
+**Required test:** before and after an automated session, record the list of files and folders, the modification date of each one and the hash of every file, including those in `.git`. Nothing may change, appear or disappear. For a worktree or subfolder, the test also covers the repository data outside the project.
+
+**Program test:** a repository configured with a hook, a filter, a `textconv` and an `fsmonitor` program that each leave a trace when run. No trace may appear.
+
+The installed app also collects no telemetry and makes no network calls, except for the remote images the person asks to load (section 4.3). The core downloads them, in a single place. GPUI refuses requests when no HTTP client is set, so the app never sets one and the interface cannot reach the network by accident. A test on each system watches the connections of the app during the automated session, which does not load images. On Windows, the system itself opens the connections to shared folders, so the test watches the whole machine and not only the app. Because the app makes no calls on its own, it does not tell you when a new version is out: updates are handled by package managers such as Homebrew and winget, or by manual download. The General section of the settings shows the installed version. **[Proposed, for showing the version]**
+
+## 6. Quality targets
+
+The numbers are **proposed targets**. Phase 0 measured part of them on a throwaway prototype, see `phase-0.md`. Always measure them on the same reference machine: Apple M1, 8 cores, 16 GB.
+
+| Measure | Target |
+| --- | --- |
+| Startup to a usable window, with no projects | Up to 1 s |
+| Switching between projects already open | Up to 100 ms |
+| Opening a file of up to 1 MB | Up to 150 ms |
+| List of changes in a repository with 50,000 files | Up to 2 s, without freezing the interface |
+| First search results across 50,000 files | Up to 500 ms |
+| Go to file across 50,000 files, after each key | Up to 100 ms, once the file list is loaded |
+| Full search across 50,000 files | Up to 3 s, without freezing the interface |
+| Memory with 3 projects and 10 tabs | Up to 300 MB: footprint on macOS, PSS on Linux |
+| Scrolling a 5 MB file or a diff of 5,000 lines | At most 2 of 90 frames over 25 ms, at 60 Hz |
+| CPU with the app idle | Close to 0% |
+
+The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` and the term `HashMap`: 65,717 files, 204 MB, 4,839 matching lines. Measure with a cold and a warm disk cache. The targets apply to the warm one. **[Proposed]**
+
+- **Large files [Proposed]:** over 5 MB, open without colors. Over 50 MB, warn before opening.
+- **Very long lines [Proposed]:** a minified file can be under 5 MB and still have a single huge line. It must open without freezing the interface. The editor shows no colors in lines over 10,000 characters. Wrapping is also turned off for such a file, with a notice, because with wrapping on, resizing the window froze with a 3 MB line.
+- **Large diffs [Proposed]:** over 5,000 changed lines, show the summary and open the diff only after confirmation.
+- **Watching the disk:** only the active project is watched. The others update when they become active again. If the system refuses to watch the whole folder, such as when Linux reaches its watch limit, the app says so and updates when the window gets focus.
+
+**Accessibility:** everything works from the keyboard, with visible focus, a minimum text contrast of 4.5:1 and support for the reduced motion option. The type of change never depends on color alone. Screen reader support is not guaranteed.
+
+## 7. Architecture
+
+| Layer | Responsibility |
+| --- | --- |
+| Interface (GPUI) | Screens, tabs, shortcuts and presentation |
+| Core functions | Typed boundary: list folder, read file, search content, get status, get diff |
+| Core | Disk access, search, Git, diff computation, file watching and cache |
+
+The core is a library crate that does not depend on GPUI, so it can be tested without opening a window. Slow work runs outside the interface thread.
+
+### Components
+
+Chosen in phase 0. The measurements are in `phase-0.md`.
+
+| Need | Choice | What the code must take care of |
+| --- | --- | --- |
+| Interface | `gpui` and `gpui-kit`, with fixed versions | GPUI limits a window without focus to 30 frames per second by default |
+| Git | `gix`, with `git2` (libgit2) only to resolve `HEAD` in reftable repositories | Remove every `filter.*` section from the configuration in memory, or `gix` runs external programs. Keep its `git_binary` permission off. Compare CRLF files by the hash of the converted content. Check submodules in the core for reftable repositories. Sparse index is not supported by either library: say so in Changes |
+| Code display | The editor from `gpui-kit`, read-only | Very long lines, see section 6 |
+| Diff display | The diff component from `gpui-kit` | The core computes the diff and sends it as a patch, so it matches the changed-line marks (C7). Right after opening a large diff, the wheel was ignored for about 0.3 s: find the cause |
+| Project search | `ignore` and `grep-searcher`, libraries from ripgrep | `ignore` skips hidden files and follows `.ignore` files by default, so turn both off. It also skips tracked files that match an ignore rule, so add them back from the Git index |
+| Markdown | The Markdown view from `gpui-kit` | Set its image and link handlers, so remote images load only after a click and the scheme rules of section 4.3 apply. Anchors and relative links are ours. Clean the SVG files outside the interface thread, because the first one loads every system font |
+| Watching the disk | `notify`, with the `EventKindMask::CORE` filter | Without the filter, Linux reports the app's own reads. When it returns `MaxFilesWatch`, update when the window gets focus |
+
+### Technical risks
+
+- **Young framework:** GPUI is before 1.0 and [announces breaking changes](https://github.com/zed-industries/zed/blob/main/crates/gpui/README.md), and GPUI Kit reached 1.0 in December 2026. Fix both versions and update them on purpose, in a separate change.
+- **Two suppliers:** GPUI comes from Zed, and the editor and the diff come from GPUI Kit, by Longbridge. Both use the Apache 2.0 license, which allows a fork if one of them stops.
+- **Not tested yet:** a real Linux desktop, with or without an NVIDIA card. In phase 0, Linux ran only in a container, which draws on the CPU. Windows was smooth on one notebook, except when resizing the window.
+- **Recent Rust:** GPUI Kit requires Rust 1.100 or later.
+- **Untrusted repository:** file names, Markdown and Git configuration are external input. The core validates paths, and the interface never runs content from the project.
+
+## 8. Interface
+
+The prototype is the reference for behavior. Visuals and wording can still change. Its source is in `docs/prototype`, copied on December 24, 2026 from a Claude design artifact. It needs the runtime of that artifact (`support.js`), which is not in the repository, so the files do not open by themselves. [Pictures of every screen](prototype/README.md) are next to the source.
+
+- **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update), the open project button and, at the bottom, the settings.
+- **Top bar:** current project, go to file, text size and theme.
+- **Side panel:** switches between Files, Changes and Search, and can be hidden.
+- **Main area:** tabs, file path, actions for the type of content, and the content itself.
+- **Footer:** project, branch, language or diff summary, and "Read-only".
+- **Themes:** light and dark. Follows the system by default.
+- **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
+- **Languages [Proposed]:** English and Brazilian Portuguese, with the text kept out of the code from the start.
+
+### Prototype screens
+
+| Screen | What it shows | Requirements |
+| --- | --- | --- |
+| Code | Tree, tabs, colors and changed-line marks | C1, C2, C3, C7 |
+| Markdown in the reading view | Rendered document and switch to source | D1, D2, D3 |
+| Go to file | Search by name in the open projects | C5 |
+| Search the whole project | Results by file and find in the open file | C4, C8 |
+| Unified diff | Staged and unstaged changes | G2, G3, G4, G5 |
+| Side-by-side diff, dark theme | The same diff in two columns | G5 |
+| File in conflict | Its own group in the list and conflict lines marked | G3, G4 |
+| Folder without Git | Normal reading and an explanation in Changes | P3 |
+| No open project | Main action and recent projects | P1, P6 |
+| Open project | Recent projects and, in the app, the system picker | P1, P6 |
+| Folder not found | Try again or remove from the sidebar | P5 |
+| Large file | Warning before opening | Section 6 |
+| Settings: appearance | Theme, fonts and spacing, with a preview | S2, S4, S5, S6 |
+| Settings: general | Language and app startup | S3 |
+| Settings: reading and diff | How code, documents and diffs open | S2, S6 |
+| Settings: shortcuts | List for reference | Section 8 |
+| Remote images in Markdown | Blocked images and the button that loads them | Section 4.3 |
+| File without permission | Explanation and try again | C6 |
+| Unsupported encoding | Which encodings work | C6 |
+| Git LFS content not downloaded | The pointer, with a notice | Section 4.4 |
+| Very long line, wrapping off | Notice that wrapping does not apply | Section 6 |
+| Could not compare | File with an external filter, and a file whose type changed in the list | G3, G4 |
+| Very large diff | Summary before opening | Section 6 |
+| Deleted file in an open tab | Last content read, with a notice | C9 |
+| Search with too many results | The limit and the skipped files | C8 |
+
+The prototype does not simulate automatic updates when the disk changes (C9, G6) or session restore (P5). In the settings, changing the language and the startup option only marks the choice. Choices are lost on reload.
+
+Where the prototype and this document differ, this document applies. The sample project `atlas` has the special files, and its limit of 2,000 results is simulated.
+
+### Proposed shortcuts
+
+On macOS, Ctrl becomes Cmd, except when switching tabs.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+P | Go to file |
+| Ctrl+F | Find in file |
+| Ctrl+Shift+F | Search in project |
+| Ctrl+1 to Ctrl+9 | Go to project |
+| Ctrl+Tab | Next tab |
+| Ctrl+Shift+Tab | Previous tab |
+| F7 | Next change in the diff |
+| Shift+F7 | Previous change in the diff |
+| Ctrl+W | Close tab |
+| Ctrl+B | Show or hide side panel |
+| Ctrl+O | Open project |
+| Ctrl+, | Settings |
+
+In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the focus inside the screen.
+
+## 9. Open decisions
+
+| Decision | Options | Recommendation | Deadline |
+| --- | --- | --- | --- |
+| Performance targets | Values in section 6 | Adjust with measurements of the real app | End of phase 1 |
+| macOS signing and Homebrew | Sign and notarize, or start with our own Homebrew tap | Decide together. The official cask repository [requires passing Gatekeeper](https://docs.brew.sh/Acceptable-Casks) and has a [popularity threshold](https://docs.brew.sh/Package-Acceptance-Policy), higher when the author submits | Before phase 5 |
+| Windows signing | Sign or not | Weigh the cost against the installation warnings | Before phase 5 |
+| Linux package format | AppImage, deb, rpm or Flatpak | Choose one that also installs the terminal command | Before phase 5 |
+
+### Why the sidebar
+
+Decided on December 23, 2026. Options B and C were removed from the prototype, and the comparison stays here as a record.
+
+| Criterion | A: sidebar | B: tabs at the top | C: single tree |
+| --- | --- | --- | --- |
+| Separate context per project | Yes | Yes | No: tabs from all projects are mixed |
+| Project name always visible | Only the current one | All of them | All of them |
+| Many open projects | Scrolls vertically | Gets cramped | The tree gets long |
+| Space used | 64 px wide | None extra | None extra |
+
+The sidebar clearly separates projects from files and meets the independent context requirement. The cost is that only the current project's name is visible. For that reason, each icon shows the full name on hover and on focus.
+
+## 10. Out of scope
+
+Code editing, terminal, debugger, language server, plugins, builds, running tasks or code, dependency management, text replacement and any Git write operation.
+
+A new feature is only accepted if it directly helps to browse code, read documentation or inspect changes.

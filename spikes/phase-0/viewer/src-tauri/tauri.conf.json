@@ -1,0 +1,11 @@
+{
+  "productName": "phase0-viewer",
+  "version": "0.0.0",
+  "identifier": "dev.phase0.viewer",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "security": { "csp": "default-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost" },
+    "windows": [{ "title": "Phase 0", "width": 1200, "height": 800, "alwaysOnTop": true, "focus": false }]
+  }
+}
