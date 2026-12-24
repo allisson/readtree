@@ -82,8 +82,9 @@ fn reports_what_other_programs_change() {
     let again = |name: &'static str| {
         let core = &core;
         move |c: &Changes| {
-            core.read_changed(id, c, &path("src/main.rs")).is_none()
-                && core.read_changed(id, c, &path(name)) == Some(Ok("# Changed\n".into()))
+            core.read_changed(id, c, &path("src/main.rs"), false)
+                .is_none()
+                && core.read_changed(id, c, &path(name), false) == Some(Ok("# Changed\n".into()))
         }
     };
     until(&watch, "a changed file", |c| {
@@ -135,7 +136,7 @@ fn a_folder_without_permission_does_not_stop_the_others() {
 
 fn read_everything(core: &Core, id: ProjectId, folder: &RelPath) {
     for entry in core.list(id, folder).into_iter().flatten() {
-        let _ = core.read(id, &entry.path);
+        let _ = core.read(id, &entry.path, false);
         read_everything(core, id, &entry.path);
     }
 }
