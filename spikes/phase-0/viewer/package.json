@@ -1,0 +1,13 @@
+{
+  "name": "phase0-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "mkdir -p dist && cp index.html dist/ && esbuild main.js --bundle --minify --format=esm --outfile=dist/main.js" },
+  "devDependencies": {
+    "@codemirror/lang-javascript": "^6.2.4",
+    "@codemirror/merge": "6.13.0",
+    "@codemirror/search": "^6.5.11",
+    "codemirror": "6.0.2",
+    "esbuild": "^0.25.0"
+  }
+}

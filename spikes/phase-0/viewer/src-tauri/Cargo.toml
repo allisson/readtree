@@ -1,0 +1,16 @@
+[package]
+name = "phase0-viewer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+imara-diff = "0.2"
+serde_json = "1"
+tauri = "2.13"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
