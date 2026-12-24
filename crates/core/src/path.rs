@@ -35,6 +35,11 @@ impl RelPath {
         Self(self.0.join(name))
     }
 
+    /// The last name, as it is on the disk. Empty for the project folder.
+    pub(crate) fn file_name(&self) -> &OsStr {
+        self.0.file_name().unwrap_or_default()
+    }
+
     /// The last name, to show on the screen. Empty for the project folder.
     pub fn name(&self) -> String {
         self.0
@@ -138,6 +143,51 @@ fn without_verbatim(path: &Path) -> &Path {
     }
 }
 
+/// Names another computer, in the syntax of Windows or of any other system.
+pub(crate) fn is_remote(path: &Path) -> bool {
+    let text = without_verbatim(path).to_string_lossy();
+    let slash = |c: Option<char>| matches!(c, Some('/' | '\\'));
+    let mut chars = text.chars();
+    text.starts_with(r"\??\") || slash(chars.next()) && slash(chars.next())
+}
+
+/// The real path of a file that Git uses, which may be outside the project. Like [`resolve`], it never
+/// makes the system connect to another computer because of a link.
+pub(crate) fn local(path: &Path) -> Result<PathBuf, Error> {
+    let split = |path: &Path| {
+        let (names, start): (Vec<_>, Vec<_>) = path
+            .components()
+            .partition(|c| !matches!(c, Component::Prefix(_) | Component::RootDir));
+        let names = names.iter().rev().map(|c| c.as_os_str().to_os_string());
+        (PathBuf::from_iter(start), names.collect::<Vec<_>>())
+    };
+    let (mut real, mut todo) = split(path);
+    let mut links = 0;
+    while let Some(part) = todo.pop() {
+        if part == ".." {
+            real.pop();
+            continue;
+        }
+        real.push(&part);
+        if !fs::symlink_metadata(&real)?.is_symlink() {
+            continue;
+        }
+        links += 1;
+        if links > 40 {
+            return Err(Error::LinkCycle);
+        }
+        let target = fs::read_link(&real)?;
+        if is_remote(&target) {
+            return Err(Error::Outside);
+        }
+        real.pop();
+        let (start, names) = split(&target);
+        real.push(start);
+        todo.extend(names);
+    }
+    Ok(real)
+}
+
 /// True when `rel` itself is a symbolic link.
 pub(crate) fn is_link(root: &Path, rel: &RelPath) -> io::Result<bool> {
     Ok(!rel.0.as_os_str().is_empty() && fs::symlink_metadata(root.join(&rel.0))?.is_symlink())
@@ -169,5 +219,33 @@ mod tests {
         }
         assert_eq!(RelPath::parse("./a//b.rs").unwrap().to_string(), "a/b.rs");
         assert_eq!(RelPath::parse("").unwrap(), RelPath::root());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_to_another_computer_is_never_followed() {
+        let dir = std::env::temp_dir().join(format!("readtree-local-{}", std::process::id()));
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(dir.join("a/file"), "").unwrap();
+        for (target, name) in [("a", "ok"), ("//192.0.2.1/share", "out"), ("loop", "loop")] {
+            std::os::unix::fs::symlink(target, dir.join(name)).unwrap();
+        }
+        let found = local(&dir.join("ok/../ok/file"));
+        let results = [local(&dir.join("out/x")), local(&dir.join("loop"))];
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(found.unwrap().ends_with("a/file"));
+        assert_eq!(results, [Err(Error::Outside), Err(Error::LinkCycle)]);
+        for (path, remote) in [
+            (r"\\host\x", true),
+            ("//host/x", true),
+            (r"\\?\UNC\host\x", true),
+            (r"\??\UNC\host\x", true),
+            (r"\\?\C:\x", false),
+            ("C:/x", false),
+            ("/x", false),
+            ("../x", false),
+        ] {
+            assert_eq!(is_remote(Path::new(path)), remote, "{path}");
+        }
     }
 }

@@ -77,7 +77,7 @@ Rules for the command (P7):
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown.
 - **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.
-- **Ignored files [Proposed]:** anything Git ignores shows dimmed in the tree and is left out of C5 and C8. The rules come from `.gitignore`, `.git/info/exclude` and the global Git ignore file. `.ignore` and `.rgignore` files have no effect. A tracked file never counts as ignored, even if it matches a rule, so the core also reads the Git index.
+- **Ignored files [Proposed]:** anything Git ignores shows dimmed in the tree and is left out of C5 and C8. The rules come from `.gitignore`, `.git/info/exclude` and the global Git ignore file. `.ignore` and `.rgignore` files have no effect. A tracked file never counts as ignored, even if it matches a rule, so the core also reads the Git index. A repository inside another follows its own rules. If the rules or the index cannot be read, the folder shows with nothing dimmed.
 - **Go to file (C5) [Proposed]:** the file list of an inactive project is the one from its last update. If a chosen file no longer exists, the app says so and updates that project's list.
 - **Symbolic links [Proposed]:** a link to a file inside the project opens that file. A link to a folder shows in the tree but does not expand, and C5 and C8 do not follow links, so there are no cycles or repeated results. Section 5 covers links that leave the project.
 - **Hidden files [Proposed]:** files and folders such as `.github` show in the tree and are included in C5 and C8. The `.git` entry is the only one not shown.

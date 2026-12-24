@@ -37,7 +37,7 @@ pub fn link(target: &str, at: &Path, folder: bool) {
     made.unwrap_or_else(|e| panic!("link {}: {e}", at.display()));
 }
 
-fn git(dir: &Path, args: &[&str]) {
+pub fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
     let mut git = Command::new("git");
     git.current_dir(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@t"]);
@@ -47,6 +47,7 @@ fn git(dir: &Path, args: &[&str]) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    out.stdout
 }
 
 /// `project` is what the tests open. `outside` is next to it, and must never be read.
@@ -114,9 +115,49 @@ pub fn build(base: &Path) -> PathBuf {
         "out-computer-folder",
         true,
     );
+    // Repositories that send whoever reads their Git data to the other computer.
+    let share = format!(r"\\{OTHER_COMPUTER}\share");
+    for (name, file, text) in [
+        ("git-file", ".git", format!("gitdir: {share}")),
+        ("git-common", ".git/commondir", share.clone()),
+        (
+            "git-config",
+            ".git/config",
+            format!("[core]\nexcludesFile = {}/x", share.replace('\\', "/")),
+        ),
+        (
+            "git-include",
+            ".git/config",
+            format!("[include]\npath = {}/x", share.replace('\\', "/")),
+        ),
+    ] {
+        let file = project.join("src/traps").join(name).join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        if file.parent().unwrap().ends_with(".git") {
+            fs::write(file.with_file_name("HEAD"), "ref: refs/heads/main\n").unwrap();
+        }
+        fs::write(file, text).unwrap();
+    }
+    for (name, target, folder) in [
+        ("rules-link", ".gitignore", false),
+        ("git-link", ".git", true),
+    ] {
+        let dir = project.join("src/traps").join(name);
+        fs::create_dir_all(&dir).unwrap();
+        link(&share, &dir.join(target), folder);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        // Opening one of these would wait forever.
+        let git_dir = project.join("src/traps/git-pipe/.git");
+        fs::create_dir_all(&git_dir).unwrap();
+        fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let rules = project.join("src/traps/rules-pipe");
+        fs::create_dir_all(&rules).unwrap();
+        for pipe in [git_dir.join("config"), rules.join(".gitignore")] {
+            assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
+        }
         assert!(
             Command::new("mkfifo")
                 .arg(project.join("pipe"))

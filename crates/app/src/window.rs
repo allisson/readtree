@@ -101,7 +101,12 @@ impl Main {
         let (name, path) = (self.core.name(id), RelPath::root());
         let kind = Kind::Folder;
         self.nodes = vec![Node {
-            entry: Entry { name, path, kind },
+            entry: Entry {
+                name,
+                path,
+                kind,
+                ignored: false,
+            },
             expanded: true,
             children: None,
         }];
@@ -240,7 +245,8 @@ impl Main {
         let Some(node_ix) = node_index(&entry.item().id) else {
             return row.child(label.italic().opacity(0.7));
         };
-        let (icon, note) = match self.nodes[node_ix].entry.kind {
+        let entry_shown = &self.nodes[node_ix].entry;
+        let (icon, note) = match entry_shown.kind {
             Kind::Folder if entry.is_expanded() => (IconName::FolderOpen, None),
             Kind::Folder => (IconName::Folder, None),
             Kind::File | Kind::Special => (IconName::File, None),
@@ -253,6 +259,7 @@ impl Main {
         row.child(
             h_flex()
                 .gap_1p5()
+                .when(entry_shown.ignored, |row| row.opacity(0.5))
                 .child(Icon::new(icon).size_4())
                 .child(label)
                 .children(note),
