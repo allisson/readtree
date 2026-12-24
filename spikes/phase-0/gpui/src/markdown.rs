@@ -2,7 +2,7 @@
 use super::*;
 use gpui_kit::component::text::{CaretAffinity, TextView, TextViewState};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 type Log = Arc<Mutex<BTreeMap<String, &'static str>>>;
@@ -23,6 +23,8 @@ fn safe_svg(bytes: &[u8]) -> Option<Vec<u8>> {
 /// Only files inside the project are read. The rest becomes a picture with the address, which never touches the network.
 fn image(folder: &Path, url: &str) -> (&'static str, Arc<Image>) {
     let local = || {
+        // Before touching the disk: on Windows, looking up `//host/file` or `\\host\file` already connects to that host.
+        if !Path::new(url).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir | Component::ParentDir)) { return None; }
         let path = folder.join(url).canonicalize().ok().filter(|p| p.starts_with(folder))?;
         let format = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() { "png" => ImageFormat::Png, "jpg" | "jpeg" => ImageFormat::Jpeg, "gif" => ImageFormat::Gif, "webp" => ImageFormat::Webp, "svg" => ImageFormat::Svg, _ => return None };
         let bytes = std::fs::read(path).ok()?;

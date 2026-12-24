@@ -78,7 +78,7 @@ impl Bench {
     async fn frame(&mut self) {
         let (tx, rx) = oneshot::channel();
         self.update(|w, _| w.on_next_frame(move |_, _| { let _ = tx.send(()); }));
-        rx.await.unwrap();
+        if rx.await.is_err() { std::future::pending::<()>().await } // the window closed, and the app is about to quit
     }
     async fn painted(&mut self) { self.frame().await; self.frame().await; }
     async fn show(&mut self, build: impl FnOnce(&mut Window, &mut App) -> Shown) -> f64 {

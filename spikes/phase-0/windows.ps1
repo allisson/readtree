@@ -78,6 +78,7 @@ if ($part -eq 'package') {
   Set-Content "$out/test.cmd" -Encoding ascii -Value '@cd /d "%~dp0"', '@powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\windows.ps1 notebook *>&1 | Tee-Object results.txt"', '@pause'
   Push-Location $out; cmd /c 'test.cmd < nul'; Pop-Location # proves that the package runs, before anyone downloads it
   if (-not (Select-String -Quiet 'markdown \(exit 0\)' "$out/results.txt")) { throw 'the package did not finish its tests' }
+  if (Select-String -Quiet '"name":"markdown","kb":\d+,"open":\d{4,}\.' "$out/results.txt") { throw 'the Markdown file took over 1 s to open: it may be waiting for the network' }
   Remove-Item "$out/out", "$out/results.txt" -Recurse
 }
 
