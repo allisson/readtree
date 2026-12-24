@@ -51,6 +51,8 @@ pub struct Main {
     nodes: Vec<Node>,
     tree: Entity<TreeState>,
     file: Option<RelPath>,
+    /// `file` may be a large one: the person agreed to it, or it grew after it opened.
+    large: bool,
     shown: Shown,
     /// Dropping it cancels the file that was still opening.
     opening: Task<()>,
@@ -88,6 +90,7 @@ impl Main {
                 nodes: vec![],
                 tree,
                 file: None,
+                large: false,
                 shown: Shown::Nothing,
                 opening: Task::ready(()),
                 watch: None,
@@ -159,12 +162,12 @@ impl Main {
                 watch.changed().await;
                 background.timer(SETTLE).await;
                 let changes = watch.take();
-                let Ok((folders, file)) = this.update(cx, |this, cx| {
+                let Ok((folders, file, large)) = this.update(cx, |this, cx| {
                     // The watch may have found its limit now.
                     cx.notify();
                     let mut folders = vec![];
                     this.changed_folders(0, &changes, &mut folders);
-                    (folders, this.file.clone())
+                    (folders, this.file.clone(), this.large)
                 }) else {
                     return;
                 };
@@ -173,7 +176,7 @@ impl Main {
                     let list = |(ix, path)| (ix, core.list(project, &path));
                     let listed: Vec<_> = folders.into_iter().map(list).collect();
                     let read = file.and_then(|file| {
-                        let read = core.read_changed(project, &changes, &file)?;
+                        let read = core.read_changed(project, &changes, &file, large)?;
                         Some((file, read))
                     });
                     (listed, read)
@@ -388,11 +391,14 @@ impl Main {
         cx: &mut Context<Self>,
     ) {
         let Some(project) = self.project else { return };
-        self.file = Some(path.clone());
-        let (core, file) = (self.core.clone(), path.clone());
+        if self.file.as_ref() != Some(&path) {
+            self.file = Some(path.clone());
+            self.large = false;
+        }
+        let (core, file, large) = (self.core.clone(), path.clone(), self.large);
         let read = cx
             .background_executor()
-            .spawn(async move { core.read(project, &file) });
+            .spawn(async move { core.read(project, &file, large) });
         self.opening = cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -409,6 +415,13 @@ impl Main {
         cx.notify();
     }
 
+    fn open_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(file) = self.file.clone() {
+            self.large = true;
+            self.open_file(file, true, window, cx);
+        }
+    }
+
     /// If the file is already on the screen, it keeps its place and, after an error, its last content.
     fn show(
         &mut self,
@@ -418,6 +431,7 @@ impl Main {
         cx: &mut Context<Self>,
     ) {
         cx.notify();
+        self.large |= read.is_ok();
         if let Shown::File(shown, state, problem) = &mut self.shown
             && *shown == path
         {
@@ -499,7 +513,7 @@ impl Main {
             )
     }
 
-    fn content(&self, cx: &App) -> gpui::Div {
+    fn content(&self, cx: &Context<Self>) -> gpui::Div {
         match &self.shown {
             Shown::Nothing if self.project.is_none() => {
                 Self::message(text::NO_PROJECT, text::NO_PROJECT_HINT, cx).child(
@@ -512,6 +526,13 @@ impl Main {
                 )
             }
             Shown::Nothing => Self::message(text::NO_FILE, text::NO_FILE_HINT, cx),
+            Shown::Problem(name, e @ Error::Large(_)) => {
+                Self::message(format!("{} {name}", text::LARGE_FILE), text::error(e), cx).child(
+                    Button::new("open-anyway")
+                        .label(text::OPEN_ANYWAY)
+                        .on_click(cx.listener(|this, _, window, cx| this.open_anyway(window, cx))),
+                )
+            }
             Shown::Problem(name, e) => {
                 Self::message(format!("{} {name}", text::CANNOT_OPEN), text::error(e), cx)
             }

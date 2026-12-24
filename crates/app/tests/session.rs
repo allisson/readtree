@@ -284,6 +284,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until(editor, |e| {
         e["value"] == "fn back() {}\n" && top(e) == top(&shown)
     });
+    // A large file opens only after the button, which the keyboard reaches from the tree.
+    let large = project.join("src/b.txt");
+    fs::write(&large, "a line\n".repeat(8 * 1024 * 1024)).unwrap();
+    app.until("find role:treeitem label:b.txt", |e| !e.is_null());
+    app.tell("click role:treeitem label:b.txt");
+    let button = "find role:button label:'Open anyway'";
+    app.until(button, |e| !e.is_null());
+    app.tell("key tab enter");
+    app.until(button, Value::is_null);
+    fs::write(&large, "small\n").unwrap();
+    app.until(editor, |e| e["value"] == "small\n" && e["focused"] == true);
     let before = snapshot(&dir.0);
     app.tell("quit");
     let status = app.child.wait().unwrap();

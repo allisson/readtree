@@ -18,8 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::{fmt, io};
 
-/// Files over this size are not opened yet: section 6 of the spec asks for a warning first.
-pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+/// A file over this size opens only after the person agrees (docs/spec.md, section 6).
+pub const LARGE_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// A file over this size never opens. On the screen, a file takes about six times its size in memory.
+pub const MAX_FILE_BYTES: u64 = 500 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ProjectId(usize);
@@ -36,6 +39,9 @@ pub enum Error {
     NotAFile,
     Binary,
     UnsupportedEncoding,
+    /// Over [`LARGE_FILE_BYTES`], and nobody agreed to open it.
+    Large(u64),
+    /// Over [`MAX_FILE_BYTES`].
     TooLarge(u64),
     Other(String),
 }
@@ -118,10 +124,11 @@ impl Core {
         find::files(&self.roots(id).0)
     }
 
-    /// Reads a file as text, following a symbolic link only while it stays in the project.
-    pub fn read(&self, id: ProjectId, file: &RelPath) -> Result<String, Error> {
+    /// Reads a file as text, following a symbolic link only while it stays in the project. `large` says
+    /// that the person agreed to open a large one.
+    pub fn read(&self, id: ProjectId, file: &RelPath, large: bool) -> Result<String, Error> {
         let (root, named) = self.roots(id);
-        read::read(&root, &named, file)
+        read::read(&root, &named, file, large)
     }
 
     /// Watches the project folder. It takes time in a large project.
@@ -135,12 +142,13 @@ impl Core {
         id: ProjectId,
         changes: &Changes,
         file: &RelPath,
+        large: bool,
     ) -> Option<Result<String, Error>> {
         let (root, named) = self.roots(id);
         let same = !changes.at(file.as_path())
             && path::resolve(&root, &named, file)
                 .is_ok_and(|real| real.strip_prefix(&root).is_ok_and(|real| !changes.at(real)));
-        (!same).then(|| read::read(&root, &named, file))
+        (!same).then(|| read::read(&root, &named, file, large))
     }
 
     fn roots(&self, id: ProjectId) -> (PathBuf, PathBuf) {

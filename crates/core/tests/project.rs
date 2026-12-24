@@ -1,7 +1,9 @@
 mod common;
 
 use common::{TempDir, build, snapshot};
-use readtree_core::{Core, Entry, Error, Kind, ProjectId, RelPath};
+use readtree_core::{
+    Core, Entry, Error, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, ProjectId, RelPath,
+};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -20,7 +22,8 @@ fn open(name: &str) -> Opened {
 
 impl Opened {
     fn read(&self, path: &str) -> Result<String, Error> {
-        self.core.read(self.id, &RelPath::parse(path).unwrap())
+        self.core
+            .read(self.id, &RelPath::parse(path).unwrap(), false)
     }
     fn list(&self, path: &str) -> Result<Vec<Entry>, Error> {
         self.core.list(self.id, &RelPath::parse(path).unwrap())
@@ -35,7 +38,7 @@ fn reading_everything_changes_nothing() {
     while let Some(folder) = folders.pop() {
         for entry in o.core.list(o.id, &folder).unwrap() {
             // Asks for the wrong thing too: a folder as a file, and a file as a folder.
-            read += o.core.read(o.id, &entry.path).is_ok() as usize;
+            read += o.core.read(o.id, &entry.path, true).is_ok() as usize;
             let listed = o.core.list(o.id, &entry.path);
             assert_eq!(listed.is_ok(), entry.kind == Kind::Folder, "{entry:?}");
             if listed.is_ok() {
@@ -106,12 +109,32 @@ fn reads_only_what_is_in_the_project() {
         assert_eq!(o.read("pipe"), Err(Error::NotAFile));
         assert_eq!(o.read("denied.txt"), Err(Error::NoPermission));
     }
-    let big = o.dir.0.join("project/big.txt");
-    fs::File::create(big)
-        .unwrap()
-        .set_len(readtree_core::MAX_FILE_BYTES + 1)
-        .unwrap();
-    assert!(matches!(o.read("big.txt"), Err(Error::TooLarge(_))));
+}
+
+#[test]
+fn asks_before_a_large_file_and_refuses_a_huge_one() {
+    let o = open("large");
+    let path = o.dir.0.join("project/big.txt");
+    let big = RelPath::parse("big.txt").unwrap();
+    let read = |large| o.core.read(o.id, &big, large);
+
+    fs::write(&path, vec![b'a'; LARGE_FILE_BYTES as usize]).unwrap();
+    assert!(read(false).is_ok());
+    fs::write(&path, vec![b'a'; LARGE_FILE_BYTES as usize + 1]).unwrap();
+    assert_eq!(read(false), Err(Error::Large(LARGE_FILE_BYTES + 1)));
+    let text = read(true).unwrap();
+    assert_eq!(text.len() as u64, LARGE_FILE_BYTES + 1);
+
+    // The rest of the file is zeros, but only its start is read.
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(MAX_FILE_BYTES + 1).unwrap();
+    for large in [false, true] {
+        assert_eq!(read(large), Err(Error::TooLarge(MAX_FILE_BYTES + 1)));
+    }
+    // A binary file says so instead of asking.
+    fs::write(&path, "a\0").unwrap();
+    file.set_len(LARGE_FILE_BYTES + 1).unwrap();
+    assert_eq!(read(false), Err(Error::Binary));
 }
 
 #[test]

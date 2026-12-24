@@ -4,7 +4,7 @@
 //! the project can name another computer in many places, and each path is checked here before it is used.
 
 use crate::path::{is_remote, local};
-use crate::{Entry, Error, Kind, MAX_FILE_BYTES};
+use crate::{Entry, Error, Kind, LARGE_FILE_BYTES};
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::config::{File, Source, file::Metadata, file::includes, file::init};
 use gix::glob::pattern::Case;
@@ -252,7 +252,7 @@ fn read(file: &Path) -> Result<Option<Vec<u8>>, Error> {
     }
     let mut bytes = vec![];
     fs::File::open(real)?
-        .take(MAX_FILE_BYTES)
+        .take(LARGE_FILE_BYTES)
         .read_to_end(&mut bytes)?;
     Ok(Some(bytes))
 }

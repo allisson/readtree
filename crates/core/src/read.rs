@@ -1,7 +1,7 @@
 //! Lists folders and reads files.
 
 use crate::path::{RelPath, is_link, resolve};
-use crate::{Error, MAX_FILE_BYTES, git};
+use crate::{Error, LARGE_FILE_BYTES, MAX_FILE_BYTES, git};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -83,22 +83,45 @@ fn kind(root: &Path, named: &Path, path: &RelPath, own: fs::FileType) -> Kind {
     }
 }
 
-pub(crate) fn read(root: &Path, named: &Path, file: &RelPath) -> Result<String, Error> {
+pub(crate) fn read(
+    root: &Path,
+    named: &Path,
+    file: &RelPath,
+    large: bool,
+) -> Result<String, Error> {
     let real = resolve(root, named, file)?;
     // Checked before opening, because opening a pipe waits for someone to write to it.
     let meta = fs::symlink_metadata(&real)?;
     if !meta.is_file() {
         return Err(Error::NotAFile);
     }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err(Error::TooLarge(meta.len()));
+    let refused = |size| match size {
+        _ if size > MAX_FILE_BYTES => Some(Error::TooLarge(size)),
+        _ if size > LARGE_FILE_BYTES && !large => Some(Error::Large(size)),
+        _ => None,
+    };
+    let open = File::open(real)?;
+    if let Some(refused) = refused(meta.len()) {
+        // Nobody should agree to open a large file only to read that it is binary.
+        let mut start = vec![];
+        open.take(8 * 1024).read_to_end(&mut start)?;
+        return Err(match decode(start) {
+            Err(Error::Binary) => Error::Binary,
+            _ => refused,
+        });
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // The file can grow after the check above.
-    File::open(real)?
-        .take(MAX_FILE_BYTES)
-        .read_to_end(&mut bytes)?;
-    decode(bytes)
+    let limit = if large {
+        MAX_FILE_BYTES
+    } else {
+        LARGE_FILE_BYTES
+    };
+    open.take(limit + 1).read_to_end(&mut bytes)?;
+    match refused(bytes.len() as u64) {
+        Some(refused) => Err(refused),
+        None => decode(bytes),
+    }
 }
 
 /// UTF-8, or UTF-16 with a byte order mark (docs/spec.md, section 4.2).
@@ -109,7 +132,8 @@ fn decode(bytes: Vec<u8>) -> Result<String, Error> {
         let text = char::decode_utf16(units)
             .collect::<Result<String, _>>()
             .ok();
-        text.filter(|_| rest.is_empty())
+        // UTF-32 starts with the same mark, and then every other character would be a zero.
+        text.filter(|text| rest.is_empty() && !text.contains('\0'))
             .ok_or(Error::UnsupportedEncoding)
     };
     match bytes.as_slice() {
@@ -137,7 +161,12 @@ mod tests {
         assert_eq!(ok(b"\xFE\xFF\0a\0\xE1"), "aá");
         assert_eq!(ok(b""), "");
         assert_eq!(decode(b"a\0b".to_vec()), Err(Error::Binary));
-        for bad in [&b"ol\xE1"[..], b"\xFF\xFEa", b"\xFF\xFE\0\xD8"] {
+        for bad in [
+            &b"ol\xE1"[..],
+            b"\xFF\xFEa",
+            b"\xFF\xFE\0\xD8",
+            b"\xFF\xFE\0\0a\0\0\0",
+        ] {
             assert_eq!(decode(bad.to_vec()), Err(Error::UnsupportedEncoding));
         }
     }
