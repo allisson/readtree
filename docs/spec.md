@@ -86,10 +86,10 @@ Rules for the command (P7):
 Rules for the project search (C8):
 
 - It searches the current project only. Each project keeps its own term.
-- It searches for literal text, with an option to match case. Regular expressions come after v1.
-- Results show as they are found. Typing another term cancels the previous search.
+- It searches for literal text, with an option to match case, which starts off. A result is a line, with its first match marked. Regular expressions come after v1.
+- Results show as they are found, in the order of the tree. Typing another term cancels the previous search. Enter searches again. Changes on the disk do not.
 - It reads the current content on disk, without building an index or leaving a process running. **[Proposed]**
-- It skips binary files, files in an unsupported encoding and files over 5 MB, and says how many were skipped because of size or encoding. **[Proposed]**
+- It skips binary files, files in an unsupported encoding and files over 5 MB, and says how many were skipped because of size or encoding, and how many files and folders could not be read. **[Proposed]**
 - It stops at 2,000 results and says there are more. **[Proposed]**
 - In Markdown, the result opens in the source view so the line matches.
 - There is no text replacement.
@@ -247,7 +247,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 | Git | `gix`, with `git2` (libgit2) only to resolve `HEAD` in reftable repositories | Remove every `filter.*` section from the configuration in memory, or `gix` runs external programs. Keep its `git_binary` permission off. Compare CRLF files by the hash of the converted content. Check submodules in the core for reftable repositories. Sparse index is not supported by either library: say so in Changes |
 | Code display | The editor from `gpui-kit`, read-only | Very long lines, see section 6 |
 | Diff display | The diff component from `gpui-kit` | The core computes the diff and sends it as a patch, so it matches the changed-line marks (C7). Right after opening a large diff, the wheel was ignored for about 0.3 s: find the cause |
-| Project search | `ignore` and `grep-searcher`, libraries from ripgrep | `ignore` skips hidden files and follows `.ignore` files by default, so turn both off. It also skips tracked files that match an ignore rule, so add them back from the Git index |
+| Project search | `regex`, on the folders and the text that the core already reads | The file list and the Git ignore rules are the ones of C5, and the lines are the ones on the screen. `ignore` and `grep-searcher` would bring their own rules and their own reading of UTF-16 |
 | Markdown | The Markdown view from `gpui-kit` | Set its image and link handlers, so remote images load only after a click and the scheme rules of section 4.3 apply. Anchors and relative links are ours. Clean the SVG files outside the interface thread, because the first one loads every system font |
 | Watching the disk | `notify`, with the `EventKindMask::CORE` filter | Without the filter, Linux reports the app's own reads. When it returns `MaxFilesWatch`, update when the window gets focus |
 

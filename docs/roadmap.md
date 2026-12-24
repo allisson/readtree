@@ -71,12 +71,12 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Find in the file and go to a file by name (C4, C5).
 - [x] Apply the Git ignore rules to the tree, reading the index so a tracked file never counts as ignored (C1).
 - [x] Apply the same rules to go to file (C5).
-- [ ] Apply the same rules to the project search (C8).
+- [x] Apply the same rules to the project search (C8).
 - [x] Open a file with a very long line without freezing. Code never wraps until the settings can turn wrapping on.
 - [x] Handle binary files, large files, encodings and read errors (C6).
 - [x] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
-- [ ] Search the whole project, with results by file and cancellation when the term changes (C8).
-- [ ] Open the result at the line, with the match highlighted (C8).
+- [x] Search the whole project, with results by file and cancellation when the term changes (C8).
+- [x] Open the result at the line, with the match highlighted (C8).
 - [ ] System, light and dark themes, text size and basic shortcuts (S4).
 - [ ] Save the settings in the user's configuration folder (S2).
 - [ ] Keep the interface text out of the code, to translate later (S3).
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. Next, search the whole project.
+Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. It searches the whole project and opens a result at its line. Next, check what is missing in colors and line numbers (C2, C3).

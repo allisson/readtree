@@ -1,6 +1,6 @@
 //! Every text of the interface, in one place, to translate later (docs/spec.md, S3).
 
-use readtree_core::{Error, MAX_FILE_BYTES};
+use readtree_core::{Error, MAX_FILE_BYTES, Progress};
 
 pub const APP: &str = "Readtree";
 pub const NO_PROJECT: &str = "No open project";
@@ -18,6 +18,10 @@ pub const READ_ONLY: &str = "Read-only";
 pub const GO_TO_FILE: &str = "Go to file";
 pub const NO_FILE_FOUND: &str = "No file found";
 pub const FILES: &str = "Files";
+pub const SEARCH: &str = "Search";
+pub const SEARCH_TERM: &str = "Search the project";
+pub const MATCH_CASE: &str = "Match case";
+pub const MATCH_CASE_LABEL: &str = "Aa";
 pub const LINK: &str = "link";
 pub const LINK_OUTSIDE: &str = "link outside the project";
 pub const LINK_BROKEN: &str = "broken link";
@@ -49,6 +53,47 @@ pub fn error(e: &Error) -> String {
         }
         Error::Other(message) => message.clone(),
     }
+}
+
+/// How the project search is going, and what it left out.
+pub fn progress(p: &Progress) -> String {
+    if let Some(e) = &p.error {
+        return error(e);
+    }
+    let count = |n: usize, one: &str, many: &str| match n {
+        1 => format!("1 {one}"),
+        _ => format!("{n} {many}"),
+    };
+    let mut parts = vec![match (p.hits, p.done) {
+        (_, true) if p.more => format!(
+            "Showing the first {},{:03} results. Type a longer term to see fewer.",
+            p.hits / 1000,
+            p.hits % 1000
+        ),
+        (0, true) => "No results.".into(),
+        (0, false) => "Searching…".into(),
+        (hits, done) => format!(
+            "{} in {}{}",
+            count(hits, "result", "results"),
+            count(p.files, "file", "files"),
+            if done { "." } else { ", searching…" }
+        ),
+    }];
+    if p.done {
+        for (n, why) in [
+            (p.large, "skipped because of size."),
+            (p.encoding, "skipped because of encoding."),
+        ] {
+            if n > 0 {
+                parts.push(format!("{} {why}", count(n, "file", "files")));
+            }
+        }
+        if p.unread > 0 {
+            let what = count(p.unread, "file or folder", "files or folders");
+            parts.push(format!("{what} could not be read."));
+        }
+    }
+    parts.join(" ")
 }
 
 /// Rounds up, so that a file just over a limit does not show the limit itself.

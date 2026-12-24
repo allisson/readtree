@@ -1,6 +1,6 @@
 //! The window: the file tree, the open file and the footer.
 
-use crate::{go_to::GoTo, language, picker, text};
+use crate::{go_to::GoTo, language, picker, search::SearchPanel, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, SharedString, Subscription, Task, Window,
@@ -12,16 +12,25 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 actions!(
     readtree,
-    [OpenProject, GoToFile, FindInFile, NextPanel, PreviousPanel]
+    [
+        OpenProject,
+        GoToFile,
+        FindInFile,
+        SearchProject,
+        NextPanel,
+        PreviousPanel
+    ]
 );
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
@@ -44,6 +53,16 @@ enum Shown {
     Problem(SharedString, Error),
 }
 
+/// Where a result of the project search is in its file.
+pub struct Place {
+    /// Starts at zero.
+    pub line: usize,
+    /// In bytes.
+    pub columns: Range<usize>,
+    pub term: String,
+    pub match_case: bool,
+}
+
 pub struct Main {
     core: Arc<Core>,
     project: Option<ProjectId>,
@@ -61,6 +80,9 @@ pub struct Main {
     /// Dropping it stops the watch.
     watching: Task<()>,
     go_to: Option<Entity<GoTo>>,
+    search: Option<Entity<SearchPanel>>,
+    /// The side panel shows the search, and not the files.
+    searching: bool,
     focus: FocusHandle,
     _subscriptions: [Subscription; 2],
 }
@@ -96,6 +118,8 @@ impl Main {
                 watch: None,
                 watching: Task::ready(()),
                 go_to: None,
+                search: None,
+                searching: false,
                 focus: cx.focus_handle(),
                 _subscriptions: [events, active],
             };
@@ -126,6 +150,8 @@ impl Main {
         };
         self.project = Some(id);
         self.go_to = None;
+        self.search = None;
+        self.searching = false;
         self.shown = Shown::Nothing;
         let (name, path) = (self.core.name(id), RelPath::root());
         let kind = Kind::Folder;
@@ -241,6 +267,28 @@ impl Main {
         if let Shown::File(_, state, _) = &self.shown {
             state.update(cx, |state, cx| state.open_search(false, cx));
         }
+    }
+
+    fn on_search_project(
+        &mut self,
+        _: &SearchProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project.is_some() {
+            self.searching = true;
+            let panel = self.search_panel(window, cx);
+            panel.update(cx, |panel, cx| panel.focus(window, cx));
+            cx.notify();
+        }
+    }
+
+    fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPanel> {
+        let project = self.project.expect("the panel shows only with a project");
+        let (main, core) = (cx.weak_entity(), self.core.clone());
+        self.search
+            .get_or_insert_with(|| cx.new(|cx| SearchPanel::new(main, core, project, window, cx)))
+            .clone()
     }
 
     fn on_tree_event(
@@ -378,7 +426,7 @@ impl Main {
     fn open_node(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let entry = &self.nodes[ix].entry;
         if entry.kind != Kind::Folder {
-            self.open_file(entry.path.clone(), false, window, cx);
+            self.open_file(entry.path.clone(), None, false, window, cx);
         }
     }
 
@@ -386,6 +434,7 @@ impl Main {
     pub fn open_file(
         &mut self,
         path: RelPath,
+        place: Option<Place>,
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -403,6 +452,9 @@ impl Main {
             let read = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.show(path, read, window, cx);
+                if let (Some(place), Shown::File(_, state, _)) = (place, &this.shown) {
+                    go_to_place(state.clone(), place, window);
+                }
                 if focus {
                     let content = match &this.shown {
                         Shown::File(_, state, _) => state.focus_handle(cx),
@@ -418,7 +470,7 @@ impl Main {
     fn open_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(file) = self.file.clone() {
             self.large = true;
-            self.open_file(file, true, window, cx);
+            self.open_file(file, None, true, window, cx);
         }
     }
 
@@ -572,6 +624,54 @@ fn replace_text(
     state.set_scroll_offset(scroll, cx);
 }
 
+/// Scrolls to a result and highlights it. The file may have changed after the search.
+fn go_to_place(state: Entity<EditorState>, place: Place, window: &mut Window) {
+    // The editor only scrolls after it is drawn once.
+    after_drawing(window, move |window, cx| {
+        let keep = window.focused(cx);
+        let start = state.update(cx, |state, cx| {
+            let size = state.text().len();
+            let line = state.text().line_start_offset(place.line).min(size);
+            let [start, end] = [place.columns.start, place.columns.end].map(|c| line + c);
+            // This scrolls, and also takes the keyboard.
+            let cursor = state.text().offset_to_position(start.min(size));
+            state.set_cursor_position(cursor, window, cx);
+            state.set_selected_range(start.min(size)..end.min(size), cx);
+            start
+        });
+        if let Some(keep) = keep {
+            keep.focus(window, cx);
+        }
+        // Highlights every match. The current one starts as the first on the screen, so by now this one
+        // is only a few away, even in a file with many.
+        after_drawing(window, move |_, cx| {
+            state.update(cx, |state, cx| {
+                state.set_search_query("", !place.match_case, cx);
+                state.set_search_query(place.term, !place.match_case, cx);
+                let matcher = &state.search_session().matcher;
+                let (now, all) = (matcher.current_match_index(), matcher.matched_ranges());
+                // Its search ignores the case only in ASCII, so it may miss this one.
+                if let Ok(this) = all.binary_search_by_key(&start, |m| m.start) {
+                    for _ in now..this {
+                        state.next_search_match(cx);
+                    }
+                    for _ in this..now {
+                        state.previous_search_match(cx);
+                    }
+                }
+            });
+        });
+    });
+}
+
+fn after_drawing(window: &mut Window, f: impl FnOnce(&mut Window, &mut App) + 'static) {
+    // A function for the next frame runs before it is drawn.
+    window.on_next_frame(|window, _| {
+        window.on_next_frame(f);
+        window.refresh();
+    });
+}
+
 /// The editor counts and highlights the matches while someone types, but only scrolls to one with Enter,
 /// and Enter goes to the second.
 fn show_first_match(state: &Entity<EditorState>, cx: &mut App) {
@@ -629,9 +729,35 @@ impl Render for Main {
                     .border_color(file_ring)
                     .child(self.content(cx)),
             );
-        let files = tree(&self.tree, move |ix, entry, selected, _, cx| {
-            main.read(cx).row(ix, entry, selected, main.clone())
-        });
+        let side = match self.project {
+            Some(_) if self.searching => div()
+                .size_full()
+                .child(self.search_panel(window, cx))
+                .into_any_element(),
+            _ => div()
+                .id("files")
+                .aria_label(text::FILES)
+                .size_full()
+                .py_1()
+                .border_1()
+                .border_color(tree_ring)
+                .capture_action(cx.listener(Self::on_confirm))
+                .child(
+                    tree(&self.tree, move |ix, entry, selected, _, cx| {
+                        main.read(cx).row(ix, entry, selected, main.clone())
+                    })
+                    .size_full(),
+                )
+                .into_any_element(),
+        };
+        let tabs = TabBar::new("side")
+            .segmented()
+            .selected_index(usize::from(self.searching))
+            .children([text::FILES, text::SEARCH].map(|name| Tab::new().label(name)))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.searching = *ix == 1;
+                cx.notify();
+            }));
         let body = match self.project {
             None => div().size_full().child(content),
             Some(_) => div().size_full().child(
@@ -641,15 +767,10 @@ impl Render for Main {
                             .size(px(280.))
                             .size_range(px(160.)..px(600.))
                             .child(
-                                div()
-                                    .id("files")
-                                    .aria_label(text::FILES)
+                                v_flex()
                                     .size_full()
-                                    .py_1()
-                                    .border_1()
-                                    .border_color(tree_ring)
-                                    .capture_action(cx.listener(Self::on_confirm))
-                                    .child(files.size_full()),
+                                    .child(div().p_2().pb_0().child(tabs))
+                                    .child(div().flex_1().min_h_0().child(side)),
                             ),
                     )
                     .child(resizable_panel().child(content)),
@@ -665,6 +786,7 @@ impl Render for Main {
             .on_action(cx.listener(Self::on_open_project))
             .on_action(cx.listener(Self::on_go_to_file))
             .on_action(cx.listener(Self::on_find_in_file))
+            .on_action(cx.listener(Self::on_search_project))
             .child(div().flex_1().min_h_0().child(body))
             .child(
                 h_flex()

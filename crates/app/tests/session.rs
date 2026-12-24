@@ -219,8 +219,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         editor["elements"][0]["value"],
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
-    // After the editor comes the fold button of the current line, and then the tree again.
-    for keys in ["key shift-tab", "key tab tab tab"] {
+    // After the editor comes the fold button of the current line, then the tabs of the side panel and the tree.
+    for keys in ["key shift-tab", "key tab tab tab tab"] {
         app.tell(keys);
         assert_eq!(
             app.tell("find role:tree")["elements"][0]["focused"],
@@ -269,9 +269,34 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         }
     }
 
+    // Search the project. The keyboard goes from the term to the results and stays there.
+    app.tell(&format!("key {key}-shift-f"));
+    app.tell("type 'PRINTLN'");
+    app.until("find role:listitem", |e| {
+        e["label"] == "src/main.rs:2 println!(\"changed\");"
+    });
+    app.tell("key tab tab down enter");
+    let editor = "find role:multilinetextinput";
+    app.until(editor, |e| {
+        e["value"]
+            .as_str()
+            .is_some_and(|v| v.starts_with("fn main"))
+    });
+    // Finding in the file starts with what is selected, which is the result, as it is in the file.
+    app.tell("wait 500");
+    app.tell(&format!("key {key}-f"));
+    app.until("find role:textinput", |e| e["value"] == "println");
+    app.until("find role:label", |e| e["value"] == "1/1");
+    app.tell("key escape");
+    // The button that matches the case comes after the term, and searches again.
+    app.tell(&format!("key {key}-shift-f"));
+    app.tell("key tab space");
+    app.until("find role:listitem", Value::is_null);
+    app.tell("click role:tab label:Files");
+    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
+
     // Reading changed nothing. From here on, this test changes the project and the app follows.
     assert_eq!(before, snapshot(&dir.0));
-    let editor = "find role:multilinetextinput";
     let main = project.join("src/main.rs");
     app.tell("click role:treeitem label:main.rs");
     let shown = app.until(editor, |e| {

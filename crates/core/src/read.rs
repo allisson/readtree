@@ -54,14 +54,13 @@ pub(crate) fn list(root: &Path, named: &Path, folder: &RelPath) -> Result<Vec<En
     }
     // Without the rules, the folder still shows, with nothing dimmed.
     let _ = git::mark_ignored(&real, &mut entries);
-    entries.sort_by_cached_key(|e| {
-        (
-            e.kind != Kind::Folder,
-            e.name.to_lowercase(),
-            e.name.clone(),
-        )
-    });
+    entries.sort_by_cached_key(|e| order(e.kind == Kind::Folder, &e.name));
     Ok(entries)
+}
+
+/// The order of the tree: folders first, then by name.
+pub(crate) fn order(is_folder: bool, name: &str) -> (bool, String, String) {
+    (!is_folder, name.to_lowercase(), name.to_owned())
 }
 
 fn kind(root: &Path, named: &Path, path: &RelPath, own: fs::FileType) -> Kind {
@@ -89,15 +88,24 @@ pub(crate) fn read(
     file: &RelPath,
     large: bool,
 ) -> Result<String, Error> {
-    let real = resolve(root, named, file)?;
+    let limit = if large {
+        MAX_FILE_BYTES
+    } else {
+        LARGE_FILE_BYTES
+    };
+    load(&resolve(root, named, file)?, limit)
+}
+
+/// Reads a file that `resolve` found. Over `limit`, only its start is read, to tell a binary file.
+pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
     // Checked before opening, because opening a pipe waits for someone to write to it.
-    let meta = fs::symlink_metadata(&real)?;
+    let meta = fs::symlink_metadata(real)?;
     if !meta.is_file() {
         return Err(Error::NotAFile);
     }
     let refused = |size| match size {
         _ if size > MAX_FILE_BYTES => Some(Error::TooLarge(size)),
-        _ if size > LARGE_FILE_BYTES && !large => Some(Error::Large(size)),
+        _ if size > limit => Some(Error::Large(size)),
         _ => None,
     };
     let open = File::open(real)?;
@@ -112,11 +120,6 @@ pub(crate) fn read(
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // The file can grow after the check above.
-    let limit = if large {
-        MAX_FILE_BYTES
-    } else {
-        LARGE_FILE_BYTES
-    };
     open.take(limit + 1).read_to_end(&mut bytes)?;
     match refused(bytes.len() as u64) {
         Some(refused) => Err(refused),
