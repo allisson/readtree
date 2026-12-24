@@ -40,6 +40,10 @@ impl RelPath {
         root.join(&self.0)
     }
 
+    pub(crate) fn as_path(&self) -> &Path {
+        &self.0
+    }
+
     /// The last name, as it is on the disk. Empty for the project folder.
     pub(crate) fn file_name(&self) -> &OsStr {
         self.0.file_name().unwrap_or_default()

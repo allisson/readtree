@@ -7,14 +7,17 @@ use gpui::{
     actions, div, px, relative,
 };
 use gpui_kit::base::actions::Confirm;
+use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Editor, EditorState};
+use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
-use readtree_core::{Core, Entry, Error, Kind, ProjectId, RelPath};
+use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 actions!(
     readtree,
@@ -23,6 +26,9 @@ actions!(
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
 const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
+
+/// A program often changes many files at once. This waits for the others before it reads again.
+const SETTLE: Duration = Duration::from_millis(100);
 
 /// A file or folder already listed. Its place in `Main::nodes` is its id in the tree.
 struct Node {
@@ -33,7 +39,8 @@ struct Node {
 
 enum Shown {
     Nothing,
-    File(Entity<EditorState>),
+    /// With an error, the file could not be read again and this is its last content.
+    File(RelPath, Entity<EditorState>, Option<Error>),
     Problem(SharedString, Error),
 }
 
@@ -47,9 +54,13 @@ pub struct Main {
     shown: Shown,
     /// Dropping it cancels the file that was still opening.
     opening: Task<()>,
+    /// Empty until the watch starts, which takes time in a large project.
+    watch: Option<Arc<Watch>>,
+    /// Dropping it stops the watch.
+    watching: Task<()>,
     go_to: Option<Entity<GoTo>>,
     focus: FocusHandle,
-    _tree_events: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl Main {
@@ -64,6 +75,13 @@ impl Main {
             // GPUI Kit leaves the tree out of the Tab order.
             let _ = tree.focus_handle(cx).tab_stop(true);
             let events = cx.subscribe_in(&tree, window, Self::on_tree_event);
+            let active = cx.observe_window_activation(window, |this: &mut Self, window, _| {
+                if let Some(watch) = this.watch.as_ref().filter(|w| w.is_partial())
+                    && window.is_window_active()
+                {
+                    watch.refresh();
+                }
+            });
             let mut main = Self {
                 core,
                 project: None,
@@ -72,9 +90,11 @@ impl Main {
                 file: None,
                 shown: Shown::Nothing,
                 opening: Task::ready(()),
+                watch: None,
+                watching: Task::ready(()),
                 go_to: None,
                 focus: cx.focus_handle(),
-                _tree_events: events,
+                _subscriptions: [events, active],
             };
             main.focus.focus(window, cx);
             // shortcut: one project at a time, so the last folder wins. Phase 2 keeps them all.
@@ -117,7 +137,82 @@ impl Main {
             children: None,
         }];
         self.load(0, window, cx);
+        self.start_watch(id, window, cx);
         self.tree.update(cx, |tree, cx| tree.focus(window, cx));
+    }
+
+    fn start_watch(&mut self, project: ProjectId, window: &mut Window, cx: &mut Context<Self>) {
+        self.watch = None;
+        let core = self.core.clone();
+        self.watching = cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let start = background.spawn({
+                let core = core.clone();
+                async move { Arc::new(core.watch(project)) }
+            });
+            let watch = start.await;
+            let _ = this.update(cx, |this, cx| {
+                this.watch = Some(watch.clone());
+                cx.notify();
+            });
+            loop {
+                watch.changed().await;
+                background.timer(SETTLE).await;
+                let changes = watch.take();
+                let Ok((folders, file)) = this.update(cx, |this, cx| {
+                    // The watch may have found its limit now.
+                    cx.notify();
+                    let mut folders = vec![];
+                    this.changed_folders(0, &changes, &mut folders);
+                    (folders, this.file.clone())
+                }) else {
+                    return;
+                };
+                let core = core.clone();
+                let read = background.spawn(async move {
+                    let list = |(ix, path)| (ix, core.list(project, &path));
+                    let listed: Vec<_> = folders.into_iter().map(list).collect();
+                    let read = file.and_then(|file| {
+                        let read = core.read_changed(project, &changes, &file)?;
+                        Some((file, read))
+                    });
+                    (listed, read)
+                });
+                let (listed, read) = read.await;
+                let updated = this.update_in(cx, |this, window, cx| {
+                    let mut different = false;
+                    for (ix, listed) in listed {
+                        different |= this.set_children(ix, listed);
+                    }
+                    if different {
+                        this.refresh_tree(cx);
+                    }
+                    if let Some((file, read)) = read.filter(|(f, _)| this.file.as_ref() == Some(f))
+                    {
+                        this.show(file, read, window, cx);
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The folders already listed that `changes` reach, from `ix` down.
+    fn changed_folders(&self, ix: usize, changes: &Changes, found: &mut Vec<(usize, RelPath)>) {
+        let Node {
+            entry,
+            expanded,
+            children,
+        } = &self.nodes[ix];
+        // One without children may be loading a list that is already old.
+        if (children.is_some() || *expanded) && changes.in_folder(&entry.path) {
+            found.push((ix, entry.path.clone()));
+        }
+        for &child in children.iter().flatten().flatten() {
+            self.changed_folders(child, changes, found);
+        }
     }
 
     fn on_open_project(&mut self, _: &OpenProject, window: &mut Window, cx: &mut Context<Self>) {
@@ -140,7 +235,7 @@ impl Main {
     }
 
     fn on_find_in_file(&mut self, _: &FindInFile, _: &mut Window, cx: &mut Context<Self>) {
-        if let Shown::File(state) = &self.shown {
+        if let Shown::File(_, state, _) = &self.shown {
             state.update(cx, |state, cx| state.open_search(false, cx));
         }
     }
@@ -176,28 +271,77 @@ impl Main {
                 if this.project != Some(project) || this.nodes.get(ix).is_none_or(loaded) {
                     return;
                 }
-                let children = listed.map(|entries| {
-                    let first = this.nodes.len();
-                    this.nodes.extend(entries.into_iter().map(|entry| Node {
-                        entry,
-                        expanded: false,
-                        children: None,
-                    }));
-                    (first..this.nodes.len()).collect()
-                });
-                this.nodes[ix].children = Some(children);
-                this.refresh_tree(cx);
+                if this.set_children(ix, listed) {
+                    this.refresh_tree(cx);
+                }
             });
         })
         .detach();
     }
 
+    /// Keeps the nodes that are still there, with what is open inside them. False if nothing is different.
+    ///
+    /// shortcut: a node that goes away stays in `nodes`, unused, until another project opens. Reuse its
+    /// place if a folder that changes all day ever takes too much memory.
+    fn set_children(&mut self, ix: usize, listed: Result<Vec<Entry>, Error>) -> bool {
+        let old = self.nodes[ix].children.take();
+        let mut different = old.is_none();
+        let children = match (listed, old) {
+            (Ok(entries), old) => {
+                let old = old
+                    .and_then(Result::ok)
+                    .inspect(|old| different |= old.len() != entries.len());
+                different |= old.is_none();
+                let old = old.unwrap_or_default();
+                let mut by_path: HashMap<_, _> = old
+                    .iter()
+                    .map(|&ix| (self.nodes[ix].entry.path.clone(), ix))
+                    .collect();
+                let mut children = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    let is_folder = |kind| kind == Kind::Folder;
+                    let kept = by_path.remove(&entry.path).filter(|&ix| {
+                        is_folder(self.nodes[ix].entry.kind) == is_folder(entry.kind)
+                    });
+                    children.push(match kept {
+                        Some(ix) => {
+                            different |= self.nodes[ix].entry != entry;
+                            self.nodes[ix].entry = entry;
+                            ix
+                        }
+                        None => {
+                            self.nodes.push(Node {
+                                entry,
+                                expanded: false,
+                                children: None,
+                            });
+                            self.nodes.len() - 1
+                        }
+                    });
+                }
+                different |= children != old;
+                Ok(children)
+            }
+            (Err(e), old) => {
+                different |= !matches!(old, Some(Err(old)) if old == e);
+                Err(e)
+            }
+        };
+        self.nodes[ix].children = Some(children);
+        different
+    }
+
     fn refresh_tree(&mut self, cx: &mut Context<Self>) {
         let items = self.items(0);
         self.tree.update(cx, |tree, cx| {
-            let selected = tree.selected_item().cloned();
+            let (selected, at) = (tree.selected_item().cloned(), tree.selected_index());
             tree.set_items(items, cx);
             tree.set_selected_item(selected.as_ref(), cx);
+            // The selected one went away, so the keyboard goes on from the same place.
+            if let Some(at) = at.filter(|_| tree.selected_index().is_none()) {
+                let near = (0..=at).rev().find(|&ix| tree.entry(ix).is_some());
+                tree.set_selected_index(near, cx);
+            }
         });
         cx.notify();
     }
@@ -245,41 +389,65 @@ impl Main {
     ) {
         let Some(project) = self.project else { return };
         self.file = Some(path.clone());
-        let (core, name) = (self.core.clone(), path.name());
+        let (core, file) = (self.core.clone(), path.clone());
         let read = cx
             .background_executor()
-            .spawn(async move { core.read(project, &path) });
+            .spawn(async move { core.read(project, &file) });
         self.opening = cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.shown = match read {
-                    Ok(text) => {
-                        let state = cx.new(|cx| {
-                            let colors = text.len() <= MAX_COLORED_BYTES;
-                            let language = if colors { language::of(&name) } else { "text" };
-                            EditorState::new(window, cx)
-                                .language(language)
-                                .line_number(true)
-                                .soft_wrap(false)
-                                .searchable(true)
-                                .default_value(text)
-                        });
-                        show_first_match(&state, cx);
-                        Shown::File(state)
-                    }
-                    Err(e) => Shown::Problem(name.into(), e),
-                };
+                this.show(path, read, window, cx);
                 if focus {
                     let content = match &this.shown {
-                        Shown::File(state) => state.focus_handle(cx),
+                        Shown::File(_, state, _) => state.focus_handle(cx),
                         _ => this.focus.clone(),
                     };
                     content.focus(window, cx);
                 }
-                cx.notify();
             });
         });
         cx.notify();
+    }
+
+    /// If the file is already on the screen, it keeps its place and, after an error, its last content.
+    fn show(
+        &mut self,
+        path: RelPath,
+        read: Result<String, Error>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
+        if let Shown::File(shown, state, problem) = &mut self.shown
+            && *shown == path
+        {
+            *problem = match read {
+                Ok(text) => {
+                    state.update(cx, |state, cx| replace_text(state, text, window, cx));
+                    None
+                }
+                Err(e) => Some(e),
+            };
+            return;
+        }
+        let name = path.name();
+        self.shown = match read {
+            Ok(text) => {
+                let state = cx.new(|cx| {
+                    let colors = text.len() <= MAX_COLORED_BYTES;
+                    let language = if colors { language::of(&name) } else { "text" };
+                    EditorState::new(window, cx)
+                        .language(language)
+                        .line_number(true)
+                        .soft_wrap(false)
+                        .searchable(true)
+                        .default_value(text)
+                });
+                show_first_match(&state, cx);
+                Shown::File(path, state, None)
+            }
+            Err(e) => Shown::Problem(name.into(), e),
+        };
     }
 
     fn row(&self, ix: usize, entry: &TreeEntry, selected: bool, main: Entity<Self>) -> ListItem {
@@ -347,14 +515,40 @@ impl Main {
             Shown::Problem(name, e) => {
                 Self::message(format!("{} {name}", text::CANNOT_OPEN), text::error(e), cx)
             }
-            Shown::File(state) => div().size_full().child(
-                Editor::new(state)
-                    .readonly(true)
-                    .appearance(false)
-                    .h(relative(1.)),
-            ),
+            Shown::File(_, state, problem) => v_flex()
+                .size_full()
+                .children(problem.as_ref().map(|e| {
+                    let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
+                    Alert::warning("last-content", text).banner()
+                }))
+                .child(
+                    div().flex_1().min_h_0().child(
+                        Editor::new(state)
+                            .readonly(true)
+                            .appearance(false)
+                            .h(relative(1.)),
+                    ),
+                ),
         }
     }
+}
+
+/// Puts the new text without moving the page, and leaves the cursor in the same line and column.
+fn replace_text(
+    state: &mut EditorState,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) {
+    if state.value() == text {
+        return;
+    }
+    let (scroll, cursor) = (state.scroll_offset(), state.cursor_position());
+    state.set_value(text, window, cx);
+    // `set_cursor_position` would also take the keyboard from the tree.
+    let cursor = state.text().position_to_offset(&cursor);
+    state.set_selected_range(cursor..cursor, cx);
+    state.set_scroll_offset(scroll, cx);
 }
 
 /// The editor counts and highlights the matches while someone types, but only scrolls to one with Enter,
@@ -393,7 +587,7 @@ impl Render for Main {
         };
         let tree_ring = ring(self.tree.focus_handle(cx).is_focused(window));
         let file_ring = ring(match &self.shown {
-            Shown::File(state) => state.focus_handle(cx).is_focused(window),
+            Shown::File(_, state, _) => state.focus_handle(cx).is_focused(window),
             _ => false,
         });
         let path = self.file.as_ref().map(|f| f.to_string());
@@ -440,6 +634,7 @@ impl Render for Main {
                     .child(resizable_panel().child(content)),
             ),
         };
+        let partial = self.watch.as_ref().is_some_and(|w| w.is_partial());
         let name = self.nodes.first().map(|n| n.entry.name.clone());
         v_flex()
             .size_full()
@@ -460,6 +655,7 @@ impl Render for Main {
                     .border_color(border)
                     .text_color(cx.theme().muted_foreground)
                     .child(name.unwrap_or_default())
+                    .children(partial.then(|| div().px_3().truncate().child(text::NOT_WATCHED)))
                     .child(text::READ_ONLY),
             )
     }

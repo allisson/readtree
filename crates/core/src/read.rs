@@ -21,7 +21,7 @@ pub enum Kind {
     Special,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub path: RelPath,
