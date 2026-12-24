@@ -98,6 +98,10 @@ fn reading_and_what_is_outside_are_not_changes() {
     let id = core.open_picked(&build(&dir.0)).unwrap();
     let watch = core.watch(id);
     settle(&watch);
+    // Windows may save the date of a new folder only when someone opens it, and reports that once. If each
+    // read were a change, the app would read again forever.
+    read_everything(&core, id, &RelPath::root());
+    settle(&watch);
     let before = snapshot(&dir.0);
     read_everything(&core, id, &RelPath::root());
     assert_eq!(before, snapshot(&dir.0));
