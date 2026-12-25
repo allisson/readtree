@@ -21,13 +21,17 @@ use std::sync::Arc;
 /// No computer has it, so it shows which font the system uses in place of a missing one.
 const MISSING_FONT: &str = "readtree-font-that-does-not-exist";
 
-pub fn line_height(settings: &Settings) -> Pixels {
-    let lines = match settings.line_height {
+/// The height of a line, in sizes of its text.
+pub fn lines(settings: &Settings) -> f32 {
+    match settings.line_height {
         LineHeight::Compact => 1.3,
         LineHeight::Normal => 1.5,
         LineHeight::Relaxed => 1.75,
-    };
-    (px(settings.text_size.into()) * lines).round()
+    }
+}
+
+pub fn line_height(settings: &Settings) -> Pixels {
+    (px(settings.text_size.into()) * lines(settings)).round()
 }
 
 pub fn font_features(settings: &Settings) -> FontFeatures {

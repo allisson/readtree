@@ -58,7 +58,10 @@ pub fn build(base: &Path) -> PathBuf {
     fs::create_dir_all(base.join("outside")).unwrap();
     fs::write(base.join("outside/secret.txt"), "secret").unwrap();
     let write = |name: &str, bytes: &[u8]| fs::write(project.join(name), bytes).unwrap();
-    write("README.md", b"# Hello\n");
+    write(
+        "README.md",
+        b"# Hello\n\n![remote](https://example.com/a.png) ![host](//example.com/b.png)\n",
+    );
     write("src/main.rs", b"fn main() {\n    println!(\"hi\");\n}\n");
     write("src/deep/er/last.txt", b"last\n");
     write("binary.bin", b"a\0b");

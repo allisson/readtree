@@ -1,6 +1,7 @@
 // Without this, Windows opens a console next to the window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod document;
 mod go_to;
 mod language;
 mod picker;
@@ -14,6 +15,7 @@ use gpui::{
     App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 use gpui_kit::base::actions::Confirm;
+use gpui_kit::component::input::SelectAll;
 use readtree_core::Core;
 use std::sync::Arc;
 
@@ -66,6 +68,8 @@ fn main() {
             KeyBinding::new("ctrl-shift-tab", window::PreviousTab, None),
             // The tree handles this action, but GPUI Kit binds no key to it.
             KeyBinding::new("enter", Confirm { secondary: false }, Some("Tree")),
+            // GPUI Kit has the action but no key for it here.
+            KeyBinding::new(main_key!("a"), SelectAll, Some("TextView")),
             // The editor would keep both to indent, and the keyboard could not leave it.
             KeyBinding::new("tab", window::NextPanel, Some("Reading > Input")),
             KeyBinding::new("shift-tab", window::PreviousPanel, Some("Reading > Input")),

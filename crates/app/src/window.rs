@@ -697,6 +697,8 @@ fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) {
         theme.mono_font_size = px(settings.text_size.into());
         // GPUI Kit changes its own for another one if the system does not have it.
         theme.mono_font_family = code_font.unwrap_or(TypographyTokens::default().mono);
+        // The one of GPUI Kit is too close to the background in the dark theme.
+        theme.table_head_foreground = theme.foreground;
     });
 }
 
@@ -746,8 +748,8 @@ impl Render for Main {
             .on_action(cx.listener(Self::on_go_to_project))
             .on_action(cx.listener(Self::on_go_to_file))
             .on_action(cx.listener(Self::toggle_settings))
-            .on_action(cx.listener(|this, _: &FindInFile, _, cx| {
-                this.in_project(cx, |project, cx| project.find_in_file(cx))
+            .on_action(cx.listener(|this, _: &FindInFile, window, cx| {
+                this.in_project(cx, |project, cx| project.find_in_file(window, cx))
             }))
             .on_action(cx.listener(|this, _: &SearchProject, window, cx| {
                 this.in_project(cx, |project, cx| project.search_project(window, cx))
