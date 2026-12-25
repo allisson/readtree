@@ -1,7 +1,7 @@
 //! The settings of the app, in a text file in the user's configuration folder (docs/spec.md, S2).
 //!
-//! This is the only code of the core that writes, and it writes nothing else. The interface gives the
-//! values and never a path.
+//! This is the only code of the core that writes: the settings, and the text of the session, from
+//! `session.rs`. The interface gives the values and never the path of a file to write.
 
 use crate::{Core, Error};
 use std::ffi::OsString;
@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 /// The size of the code and the documents, in pixels.
 pub const TEXT_SIZES: RangeInclusive<u8> = 13..=20;
 
-/// The file has a few short lines. Anything after this is not read.
-const MAX_BYTES: u64 = 64 * 1024;
+/// The files have short lines, and not many. Anything after this is not read.
+const MAX_BYTES: u64 = 1024 * 1024;
+
+const FILE: &str = "settings.txt";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
@@ -83,7 +85,8 @@ impl Settings {
 impl Core {
     /// Reads the settings saved before. Without them, or if they cannot be read, uses the defaults.
     pub fn load_settings(&self) -> Settings {
-        let settings = settings_file().map(|f| load(&f)).unwrap_or_default();
+        let text = app_file(FILE).and_then(|f| read_text(&f));
+        let settings = text.map(|t| Settings::parse(&t)).unwrap_or_default();
         *self.settings.lock().unwrap() = settings;
         *self.saved.lock().unwrap() = settings;
         settings
@@ -93,25 +96,31 @@ impl Core {
         *self.settings.lock().unwrap()
     }
 
-    /// Changes them only in memory. [`Core::save_settings`] writes them.
+    /// Changes them only in memory. [`Core::save`] writes them.
     pub fn set_settings(&self, settings: Settings) {
         *self.settings.lock().unwrap() = settings;
     }
 
-    /// Writes the settings if they changed. Calls may overlap: the last one to write has the last change.
-    pub fn save_settings(&self) -> Result<(), Error> {
+    /// Writes the settings and the session, each one only if it changed. Calls may overlap: the last one
+    /// to write has the last change.
+    pub fn save(&self) -> Result<(), Error> {
+        let settings = self.save_settings();
+        self.save_session().and(settings)
+    }
+
+    fn save_settings(&self) -> Result<(), Error> {
         let mut saved = self.saved.lock().unwrap();
         let settings = self.settings();
         if *saved != settings {
-            save(&settings_file().ok_or(Error::NotFound)?, settings)?;
+            write_text(&app_file(FILE).ok_or(Error::NotFound)?, &settings.to_text())?;
             *saved = settings;
         }
         Ok(())
     }
 }
 
-/// `None` if the system does not say where the user's folder is.
-fn settings_file() -> Option<PathBuf> {
+/// A file of the app itself. `None` if the system does not say where the user's folder is.
+pub(crate) fn app_file(name: &str) -> Option<PathBuf> {
     // A relative path would depend on the folder where the app starts, which may be a project.
     let folder = |path: Option<OsString>| path.map(PathBuf::from).filter(|p| p.is_absolute());
     let home = || folder(std::env::home_dir().map(PathBuf::into_os_string));
@@ -122,28 +131,28 @@ fn settings_file() -> Option<PathBuf> {
     } else {
         folder(std::env::var_os("XDG_CONFIG_HOME")).or_else(|| home().map(|h| h.join(".config")))
     };
-    Some(config?.join("readtree/settings.txt"))
+    Some(config?.join("readtree").join(name))
 }
 
-fn load(file: &Path) -> Settings {
+/// `None` if it cannot be read.
+pub(crate) fn read_text(file: &Path) -> Option<String> {
     // Opening a pipe would wait forever.
     if !fs::metadata(file).is_ok_and(|m| m.is_file()) {
-        return Settings::default();
+        return None;
     }
     let mut bytes = vec![];
-    match File::open(file).and_then(|f| f.take(MAX_BYTES).read_to_end(&mut bytes)) {
-        Ok(_) => Settings::parse(&String::from_utf8_lossy(&bytes)),
-        Err(_) => Settings::default(),
-    }
+    let file = File::open(file).ok()?;
+    file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn save(file: &Path, settings: Settings) -> Result<(), Error> {
+pub(crate) fn write_text(file: &Path, text: &str) -> Result<(), Error> {
     // The person may keep the file somewhere else, with a link here.
     let file = file.canonicalize().unwrap_or_else(|_| file.into());
     fs::create_dir_all(file.parent().ok_or(Error::NotFound)?)?;
     // Another file takes its place only when it is complete, so a crash never leaves half of it.
     let new = file.with_extension(format!("{}.tmp", std::process::id()));
-    let done = fs::write(&new, settings.to_text()).and_then(|()| fs::rename(&new, &file));
+    let done = fs::write(&new, text).and_then(|()| fs::rename(&new, &file));
     if done.is_err() {
         let _ = fs::remove_file(&new);
     }
@@ -177,6 +186,8 @@ mod tests {
     fn saves_and_reads_again() {
         let dir = std::env::temp_dir().join(format!("readtree-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
+        let load = |file: &Path| Settings::parse(&read_text(file).unwrap_or_default());
+        let save = |file: &Path, settings: Settings| write_text(file, &settings.to_text());
         let file = dir.join("new/readtree/settings.txt");
         assert_eq!(load(&file), Settings::default());
         for (_, theme) in THEMES {

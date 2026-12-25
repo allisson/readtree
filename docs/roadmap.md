@@ -89,7 +89,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Open, switch and close projects in the same window (P1, P2, P4).
 - [x] Keep tabs, scroll position, expanded folders and search term per project (P2).
 - [x] Go to a file in every open project (C5).
-- [ ] Restore the session and list recent projects (P5, P6).
+- [x] Restore the session and list recent projects (P5, P6).
 - [ ] Open folders from the terminal, reusing the open window (P7).
 - [x] Limit disk watching to the active project.
 - [ ] Create the settings screen with the General and Appearance sections, including the installed version, line height, ligatures, the code font and the font not found notice (S1, S5, S6).

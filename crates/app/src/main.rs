@@ -28,8 +28,9 @@ macro_rules! main_key {
 
 fn main() {
     let core = Arc::new(Core::default());
-    let opened = core.open_from_command_line();
     core.load_settings();
+    let session = core.load_session();
+    let opened = core.open_from_command_line();
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
@@ -75,7 +76,7 @@ fn main() {
         cx.on_app_quit({
             let core = core.clone();
             move |_| {
-                let _ = core.save_settings();
+                let _ = core.save();
                 async {}
             }
         })
@@ -90,7 +91,7 @@ fn main() {
             ..Default::default()
         };
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-            window::Main::new(core, opened, window, cx)
+            window::Main::new(core, session, opened, window, cx)
         });
         cx.spawn(async move |cx| {
             if let Err(e) = opening.await {

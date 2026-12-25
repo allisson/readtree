@@ -1,6 +1,6 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
-use crate::window::{NextPanel, PreviousPanel};
+use crate::window::{CloseProject, NextPanel, PreviousPanel};
 use crate::{language, search::SearchPanel, text};
 use gpui::prelude::*;
 use gpui::{
@@ -17,7 +17,7 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use readtree_core::{Changes, Core, Entry, Error, Files, Kind, ProjectId, RelPath, Watch};
+use readtree_core::{Changes, Core, Entry, Error, Files, Kind, Opened, ProjectId, RelPath, Watch};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -39,6 +39,18 @@ struct Node {
     children: Option<Result<Vec<usize>, Error>>,
 }
 
+/// The folder of the project.
+enum Folder {
+    /// Nobody looked for it yet.
+    Unknown,
+    Found,
+    /// `again` when it was still not there after trying again.
+    Missing {
+        why: Error,
+        again: bool,
+    },
+}
+
 enum Shown {
     /// Still opening.
     Nothing,
@@ -49,6 +61,8 @@ enum Shown {
 
 struct FileTab {
     path: RelPath,
+    /// It comes from the last session, and is read only when it comes to the screen.
+    unread: bool,
     /// It may be a large file: the person agreed to it, or it grew after it opened.
     large: bool,
     shown: Shown,
@@ -60,6 +74,21 @@ struct FileTab {
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
     opening: Task<()>,
+}
+
+impl FileTab {
+    fn new(path: RelPath, cx: &App) -> Self {
+        Self {
+            path,
+            unread: true,
+            large: false,
+            shown: Shown::Nothing,
+            place: None,
+            text_size: cx.theme().mono_font_size,
+            scroll: None,
+            opening: Task::ready(()),
+        }
+    }
 }
 
 /// Where a result of the project search is in its file.
@@ -79,6 +108,7 @@ pub struct ProjectView {
     pub color: usize,
     /// The one of its button in the sidebar.
     pub button: FocusHandle,
+    folder: Folder,
     /// The project folder is the first one.
     nodes: Vec<Node>,
     tree: Entity<TreeState>,
@@ -114,12 +144,13 @@ pub struct ProjectView {
 impl ProjectView {
     pub fn new(
         core: Arc<Core>,
-        id: ProjectId,
+        opened: Opened,
         color: usize,
         panels: Entity<ResizableState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let Opened { id, tabs, front } = opened;
         let tree = cx.new(|cx| TreeState::new(cx));
         // GPUI Kit leaves the tree out of the Tab order.
         let _ = tree.focus_handle(cx).tab_stop(true);
@@ -139,10 +170,11 @@ impl ProjectView {
             id,
             color,
             button: cx.focus_handle().tab_stop(true),
+            folder: Folder::Unknown,
             nodes: vec![root],
             tree,
-            tabs: vec![],
-            front: 0,
+            tabs: tabs.into_iter().map(|t| FileTab::new(t, cx)).collect(),
+            front,
             tabs_scroll: ScrollHandle::new(),
             content: cx.focus_handle(),
             watch: None,
@@ -159,8 +191,63 @@ impl ProjectView {
             focus: cx.focus_handle(),
             _tree_events: events,
         };
-        view.load(0, window, cx);
+        view.tabs_scroll.scroll_to_item(front);
+        view.find_folder(false, window, cx);
         view
+    }
+
+    /// What to keep for the next time the app opens.
+    pub fn opened(&self) -> Opened {
+        Opened {
+            id: self.id,
+            tabs: self.tabs.iter().map(|t| t.path.clone()).collect(),
+            front: self.front,
+        }
+    }
+
+    pub fn is_missing(&self) -> bool {
+        matches!(self.folder, Folder::Missing { .. })
+    }
+
+    /// Outside the interface thread, because a disk that is not there may take long to answer.
+    /// `again` when the person asks to try again.
+    fn find_folder(&mut self, again: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (core, id) = (self.core.clone(), self.id);
+        let found = cx.background_executor().spawn(async move {
+            core.check(id)?;
+            Ok(core.list(id, &RelPath::root()))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let found = found.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let was_missing = this.is_missing();
+                let has_keyboard = this.focus.contains_focused(window, cx)
+                    || this.tree.focus_handle(cx).is_focused(window);
+                match found {
+                    Ok(listed) => {
+                        this.folder = Folder::Found;
+                        this.set_children(0, listed);
+                        this.refresh_tree(cx);
+                        if this.active {
+                            this.start_watch(window, cx);
+                            if was_missing && has_keyboard {
+                                this.take_keyboard(window, cx);
+                            }
+                            this.settle(window, cx);
+                        }
+                    }
+                    Err(why) => {
+                        this.folder = Folder::Missing { why, again };
+                        // What had it goes away.
+                        if has_keyboard && !was_missing {
+                            this.focus.focus(window, cx);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn id(&self) -> ProjectId {
@@ -180,20 +267,34 @@ impl ProjectView {
     pub fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active = true;
         self.files_old = true;
-        // It starts by reading again what may have changed meanwhile.
-        self.start_watch(window, cx);
+        match self.folder {
+            // The rest comes with the folder.
+            Folder::Unknown => self.take_keyboard(window, cx),
+            Folder::Found => {
+                // It starts by reading again what may have changed meanwhile.
+                self.start_watch(window, cx);
+                self.take_keyboard(window, cx);
+                self.settle(window, cx);
+            }
+            Folder::Missing { .. } => {
+                self.focus.focus(window, cx);
+                self.find_folder(false, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.last_focus.take() {
             Some(last) => last.focus(window, cx),
             None if self.side_hidden => self.focus_content(window, cx),
             None => self.tree.update(cx, |tree, cx| tree.focus(window, cx)),
         }
-        self.settle(window, cx);
-        cx.notify();
     }
 
     pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active = false;
-        if self.focus.contains_focused(window, cx) {
+        if !self.is_missing() && self.focus.contains_focused(window, cx) {
             self.last_focus = window.focused(cx);
         }
         self.watching = Task::ready(());
@@ -228,13 +329,10 @@ impl ProjectView {
                     cx.notify();
                     let mut folders = vec![];
                     this.changed_folders(0, &changes, &mut folders);
-                    let mut files: Vec<_> = this
-                        .tabs
-                        .iter()
-                        .map(|t| (t.path.clone(), t.large))
-                        .collect();
                     // The one on the screen comes first.
-                    files.rotate_left(this.front);
+                    let (before, after) = this.tabs.split_at(this.front);
+                    let tabs = after.iter().chain(before).filter(|t| !t.unread);
+                    let files: Vec<_> = tabs.map(|t| (t.path.clone(), t.large)).collect();
                     (folders, files)
                 }) else {
                     return;
@@ -545,10 +643,14 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// What waits for a file to be on the screen: the text size, its place and the keyboard.
+    /// What waits for a file to be on the screen: reading it, the text size, its place and the keyboard.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.active {
             return;
+        }
+        let found = matches!(self.folder, Folder::Found);
+        if found && self.tabs.get(self.front).is_some_and(|t| t.unread) {
+            self.read_tab(self.front, None, false, window, cx);
         }
         self.fit_text_size(window, cx);
         let Some(state) = self.text().cloned() else {
@@ -595,19 +697,26 @@ impl ProjectView {
     ) {
         let open = self.tabs.iter().position(|t| t.path == path);
         let ix = open.unwrap_or_else(|| {
-            self.tabs.push(FileTab {
-                path: path.clone(),
-                large: false,
-                shown: Shown::Nothing,
-                place: None,
-                text_size: cx.theme().mono_font_size,
-                scroll: None,
-                opening: Task::ready(()),
-            });
+            self.tabs.push(FileTab::new(path, cx));
             self.tabs.len() - 1
         });
+        // Or bringing it would read it too.
+        self.tabs[ix].unread = false;
         self.bring(ix, window, cx);
+        self.read_tab(ix, place, focus, window, cx);
+    }
+
+    fn read_tab(
+        &mut self,
+        ix: usize,
+        place: Option<Place>,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs[ix].unread = false;
         let (core, project, large) = (self.core.clone(), self.id, self.tabs[ix].large);
+        let path = self.tabs[ix].path.clone();
         let file = path.clone();
         let read = cx
             .background_executor()
@@ -747,6 +856,37 @@ impl ProjectView {
             }))
     }
 
+    /// What shows without the folder.
+    fn missing(&self, why: &Error, again: bool, cx: &Context<Self>) -> gpui::Div {
+        let name = self.name();
+        let (title, body) = match why {
+            Error::NotFound => {
+                let folder = self.core.folder(self.id);
+                (
+                    text::FOLDER_NOT_FOUND.into(),
+                    text::folder_was_at(&name, &folder, again),
+                )
+            }
+            e => (text::cannot_open(Some(&name)), text::error(e)),
+        };
+        let buttons = h_flex()
+            .gap_2()
+            .child(
+                Button::new("try-again")
+                    .primary()
+                    .label(text::TRY_AGAIN)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.find_folder(true, window, cx)),
+                    ),
+            )
+            .child(
+                Button::new("remove")
+                    .label(text::REMOVE_PROJECT)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseProject), cx)),
+            );
+        message(title, body, cx).child(buttons)
+    }
+
     fn content(&self, cx: &Context<Self>) -> gpui::Div {
         let Some(tab) = self.tabs.get(self.front) else {
             return message(text::NO_FILE, text::NO_FILE_HINT, cx);
@@ -790,6 +930,8 @@ pub fn message(
         .items_center()
         .justify_center()
         .gap_2()
+        .px_6()
+        .text_center()
         .child(div().text_lg().child(title.into()))
         .child(
             div()
@@ -891,6 +1033,10 @@ fn node_index(id: &SharedString) -> Option<usize> {
 
 impl Render for ProjectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Folder::Missing { why, again } = &self.folder {
+            let missing = self.missing(why, *again, cx);
+            return div().size_full().track_focus(&self.focus).child(missing);
+        }
         let view = cx.entity();
         let border = cx.theme().border;
         // Shows which panel has the keyboard, only for who is using it.

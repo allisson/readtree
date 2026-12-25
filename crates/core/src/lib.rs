@@ -1,5 +1,5 @@
-//! Everything Readtree reads from the disk goes through this crate. It writes only its own settings, in
-//! `settings.rs`.
+//! Everything Readtree reads from the disk goes through this crate. It writes only its own settings
+//! and session, in `settings.rs`.
 //!
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
@@ -9,6 +9,7 @@ mod git;
 mod path;
 mod read;
 mod search;
+mod session;
 mod settings;
 mod watch;
 
@@ -16,6 +17,7 @@ pub use find::Files;
 pub use path::RelPath;
 pub use read::{Entry, Kind};
 pub use search::{Found, Hit, Progress, Search};
+pub use session::{Opened, Session};
 pub use settings::{Settings, TEXT_SIZES, Theme};
 pub use watch::{Changes, Watch};
 
@@ -77,13 +79,18 @@ struct Project {
     named: PathBuf,
 }
 
-/// The open projects and the settings.
+/// The projects and the settings.
 #[derive(Default)]
 pub struct Core {
+    /// Every one that was open, and the recent ones.
     projects: RwLock<Vec<Project>>,
     settings: Mutex<Settings>,
     /// The ones in the file. Locked while it is written.
     saved: Mutex<Settings>,
+    /// With the recent projects.
+    session: Mutex<(Session, Vec<ProjectId>)>,
+    /// The text in the file. Locked while it is written.
+    saved_session: Mutex<String>,
 }
 
 impl Core {
@@ -101,16 +108,25 @@ impl Core {
 
     fn open(&self, folder: &Path) -> Result<ProjectId, Error> {
         let named = std::path::absolute(folder)?;
-        let root = folder.canonicalize()?;
-        if !root.is_dir() {
-            return Err(Error::NotAFolder);
-        }
+        Ok(self.add(real_folder(folder)?, named))
+    }
+
+    /// Does not touch the disk.
+    fn add(&self, root: PathBuf, named: PathBuf) -> ProjectId {
         let mut projects = self.projects.write().unwrap();
         let at = projects.iter().position(|p| p.root == root);
-        Ok(ProjectId(at.unwrap_or_else(|| {
+        ProjectId(at.unwrap_or_else(|| {
             projects.push(Project { root, named });
             projects.len() - 1
-        })))
+        }))
+    }
+
+    /// Looks for the folder of a project that comes from the last session or from the recent ones. It may
+    /// be gone, or be a link that now leads to another place.
+    pub fn check(&self, id: ProjectId) -> Result<(), Error> {
+        let root = real_folder(&self.roots(id).1)?;
+        self.projects.write().unwrap()[id.0].root = root;
+        Ok(())
     }
 
     /// The name of the project's folder, to show on the screen.
@@ -119,6 +135,11 @@ impl Core {
             let name = p.root.file_name().unwrap_or(p.root.as_os_str());
             name.to_string_lossy().into_owned()
         })
+    }
+
+    /// Where the project is, to show on the screen.
+    pub fn folder(&self, id: ProjectId) -> String {
+        self.with(id, |p| p.named.to_string_lossy().into_owned())
     }
 
     /// Lists one folder: folders first, then by name. It does not read the folders inside it.
@@ -173,5 +194,13 @@ impl Core {
     fn with<R>(&self, id: ProjectId, f: impl FnOnce(&Project) -> R) -> R {
         // An id only comes from `open`, and a closed project keeps its place, so it always exists.
         f(&self.projects.read().unwrap()[id.0])
+    }
+}
+
+fn real_folder(folder: &Path) -> Result<PathBuf, Error> {
+    let root = folder.canonicalize()?;
+    match root.is_dir() {
+        true => Ok(root),
+        false => Err(Error::NotAFolder),
     }
 }

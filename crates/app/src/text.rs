@@ -8,6 +8,13 @@ pub const NO_PROJECT: &str = "No open project";
 pub const NO_PROJECT_HINT: &str = "Open a folder to read its code. Nothing in it is changed.";
 pub const OPEN_PROJECT: &str = "Open project";
 pub const CLOSE_PROJECT: &str = "Close project";
+pub const RECENT: &str = "Recent";
+pub const FIND_RECENT: &str = "Find a recent project";
+pub const NO_RECENT_FOUND: &str = "No recent project found";
+pub const CHOOSE_FOLDER: &str = "Choose a folder…";
+pub const FOLDER_NOT_FOUND: &str = "Folder not found";
+pub const TRY_AGAIN: &str = "Try again";
+pub const REMOVE_PROJECT: &str = "Remove from sidebar";
 pub const NO_FILE: &str = "No open file";
 pub const NO_FILE_HINT: &str = "Choose a file in the tree.";
 pub const OPEN_ANYWAY: &str = "Open anyway";
@@ -31,7 +38,7 @@ pub const LARGER_TEXT_LABEL: &str = "A+";
 pub const USE_LIGHT: &str = "Use light theme";
 pub const USE_DARK: &str = "Use dark theme";
 pub const USE_SYSTEM: &str = "Use system theme";
-pub const NOT_SAVED: &str = "The settings could not be saved.";
+pub const NOT_SAVED: &str = "The settings and the open projects could not be saved.";
 pub const LINK: &str = "link";
 pub const LINK_OUTSIDE: &str = "link outside the project";
 pub const LINK_BROKEN: &str = "broken link";
@@ -42,6 +49,20 @@ pub fn cannot_open(name: Option<&str>) -> String {
         Some(name) => format!("Could not open {name}"),
         None => "Could not open the project".into(),
     }
+}
+
+/// The name of a project in the sidebar when its folder did not open.
+pub fn unavailable(name: &str) -> String {
+    format!("{name}, unavailable")
+}
+
+/// `again` when it is not there for the second time.
+pub fn folder_was_at(name: &str, folder: &str, again: bool) -> String {
+    let start = match again {
+        true => format!("The folder is still not at {folder}."),
+        false => format!("The {name} project was at {folder}."),
+    };
+    format!("{start} If it is on an external drive, connect it and try again.")
 }
 
 pub fn close_file(name: &str) -> String {
