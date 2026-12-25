@@ -279,3 +279,92 @@ fn a_document_follows_links_and_shows_images() {
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
 }
+
+#[test]
+fn a_document_follows_its_settings() {
+    let dir = TempDir::new("document-settings");
+    let home = TempDir::new("document-settings-home");
+    // One line of the page, or two in a font with the same width for every letter.
+    let line = "Little lines fill the title of this file until it is still a bit less than its limit, line by line.";
+    let text = format!("{line}\n\n").repeat(300);
+    for name in ["one.md", "two.md"] {
+        fs::write(dir.0.join(name), &text).unwrap();
+    }
+    let mut command = Command::new(APP);
+    command.arg(&dir.0);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 500");
+    app.tell("resize 1000 600");
+    let open = |app: &mut App, name: &str| {
+        app.until(&format!("find role:treeitem label:{name}"), |e| {
+            !e.is_null()
+        });
+        app.tell(&format!("click role:treeitem label:{name}"));
+    };
+    open(&mut app, "one.md");
+    until_page(&mut app, |_, end| end > 5_000.);
+    // Clicking the choice that already shows is a choice too.
+    app.tell(&format!("click {READING}"));
+    open(&mut app, "two.md");
+    let (_, end) = until_page(&mut app, |_, end| end > 5_000.);
+    app.tell("click role:document");
+
+    let set = |app: &mut App, from: &str, to: &str| {
+        app.tell(&format!("key {KEY}-,"));
+        app.until("find role:treeitem label:Reading", |e| !e.is_null());
+        app.tell("click role:treeitem label:Reading");
+        let button = format!("role:button label:'Open Markdown in: {from}'");
+        app.until(&format!("find {button}"), |e| !e.is_null());
+        app.tell(&format!("click {button}"));
+        let option = format!("role:menuitem label:{to}");
+        app.until(&format!("find {option}"), |e| !e.is_null());
+        app.tell(&format!("click {option}"));
+        app.until(
+            &format!("find role:button label:'Open Markdown in: {to}'"),
+            |e| !e.is_null(),
+        );
+        app.tell("key escape");
+    };
+    // The tab without a choice changes, and the keyboard is in what took the place of the document.
+    set(&mut app, "Reading", "Source");
+    let source = app.until(EDITOR, |e| e["value"] == text.as_str());
+    assert_eq!(source["focused"], true);
+    app.tell("click role:tab label:one.md");
+    until_page(&mut app, |now, _| now == 0.);
+    app.tell("click role:tab label:two.md");
+    app.until(EDITOR, |e| !e.is_null());
+    app.tell("click role:multilinetextinput");
+    set(&mut app, "Source", "Reading");
+    until_page(&mut app, |now, _| now == 0.);
+    app.tell("key pagedown");
+    until_page(&mut app, |now, _| now > 100.);
+
+    // A font that every computer of the tests has, with another width of the letters.
+    let name = match std::env::consts::OS {
+        "linux" => "DejaVu Sans Mono",
+        _ => "Courier New",
+    };
+    app.tell(&format!("key {KEY}-,"));
+    app.tell("click role:treeitem label:Appearance");
+    app.until("find role:textinput label:'Document font'", |e| {
+        !e.is_null()
+    });
+    app.tell("click role:textinput label:'Document font'");
+    app.tell(&format!("type '{name}'"));
+    app.until("find role:textinput label:'Document font'", |e| {
+        e["value"] == name
+    });
+    if let Some(picture) = std::env::var_os("FONT_PICTURE") {
+        app.tell("wait 300");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell("key escape");
+    until_page(&mut app, |_, now_end| now_end > end * 1.2);
+    if let Some(picture) = std::env::var_os("DOCUMENT_PICTURE") {
+        app.tell("wait 300");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+}

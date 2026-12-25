@@ -2,6 +2,7 @@
 
 use crate::go_to::GoTo;
 use crate::project::{ProjectView, after_drawing, message};
+use crate::settings::{FONTS, TypedFonts};
 use crate::{picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
@@ -62,13 +63,12 @@ pub struct Main {
     /// The settings are on the screen, in place of the project.
     in_settings: bool,
     settings: Entity<SettingsState>,
-    /// The field of the code font.
-    typed_font: Entity<InputState>,
+    typed_fonts: TypedFonts,
     panels: Entity<ResizableState>,
     /// Why the last change of the settings or of the session was not saved.
     not_saved: Option<Error>,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2 + FONTS.len()],
 }
 
 impl Main {
@@ -95,13 +95,22 @@ impl Main {
                 apply_settings(&this.core.settings(), window, cx);
                 cx.notify();
             });
-            let font = core.settings().code_font;
-            let typed_font = cx.new(|cx| InputState::new(window, cx).default_value(font));
-            let typing = cx.subscribe_in(&typed_font, window, |this, input, event, window, cx| {
-                if let InputEvent::Change = event {
-                    let name = input.read(cx).value();
-                    this.change_settings(|s| s.code_font = name.into(), window, cx);
-                }
+            let typed_fonts = FONTS.map(|(_, font)| {
+                let name = std::mem::take(font(&mut core.settings()));
+                cx.new(|cx| InputState::new(window, cx).default_value(name))
+            });
+            let [code, document] = std::array::from_fn(|ix| {
+                let typed = move |this: &mut Self,
+                                  input: &Entity<InputState>,
+                                  event: &_,
+                                  window: &mut Window,
+                                  cx: &mut Context<Self>| {
+                    if let InputEvent::Change = event {
+                        let name = input.read(cx).value();
+                        this.change_settings(|s| *FONTS[ix].1(s) = name.into(), window, cx);
+                    }
+                };
+                cx.subscribe_in(&typed_fonts[ix], window, typed)
             });
             let this = cx.weak_entity();
             let mut main = Self {
@@ -112,11 +121,11 @@ impl Main {
                 problem: None,
                 in_settings: false,
                 settings: cx.new(|cx| SettingsState::new(window, cx)),
-                typed_font,
+                typed_fonts,
                 panels: cx.new(|_| ResizableState::default()),
                 not_saved: None,
                 focus: cx.focus_handle(),
-                _subscriptions: [active, appearance, typing],
+                _subscriptions: [active, appearance, code, document],
             };
             main.focus.focus(window, cx);
             for project in session.projects {
@@ -403,10 +412,12 @@ impl Main {
         apply_settings(&self.core.settings(), window, cx);
         self.save(cx);
         // After restoring the defaults.
-        let font = self.core.settings().code_font;
-        if self.typed_font.read(cx).value() != font {
-            self.typed_font
-                .update(cx, |input, cx| input.set_value(font, window, cx));
+        let mut settings = self.core.settings();
+        for (typed, (_, font)) in self.typed_fonts.iter().zip(FONTS) {
+            let name = std::mem::take(font(&mut settings));
+            if typed.read(cx).value() != name {
+                typed.update(cx, |input, cx| input.set_value(name, window, cx));
+            }
         }
         self.in_project(cx, |project, cx| project.use_settings(window, cx));
         cx.notify();
@@ -692,7 +703,7 @@ fn initial(name: &str) -> String {
 
 fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) {
     apply_theme(settings.theme, window, cx);
-    let code_font = settings::code_font(settings, cx);
+    let code_font = settings::installed_font(&settings.code_font, cx);
     Theme::update(cx, |theme| {
         theme.mono_font_size = px(settings.text_size.into());
         // GPUI Kit changes its own for another one if the system does not have it.
@@ -724,7 +735,7 @@ impl Render for Main {
         let body = match self.active() {
             _ if self.in_settings => {
                 let (state, main) = (&self.settings, cx.weak_entity());
-                settings::screen(state, &self.typed_font, &self.core, main, window, cx)
+                settings::screen(state, &self.typed_fonts, &self.core, main, window, cx)
                     .into_any_element()
             }
             Some(project) => project.clone().into_any_element(),

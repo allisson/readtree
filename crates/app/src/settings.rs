@@ -42,12 +42,23 @@ pub fn font_features(settings: &Settings) -> FontFeatures {
     }
 }
 
+type FontName = fn(&mut Settings) -> &mut String;
+
+/// The fonts that the person types, each one with its name on the screen.
+pub const FONTS: [(&str, FontName); 2] = [
+    (text::CODE_FONT, |s| &mut s.code_font),
+    (text::DOCUMENT_FONT, |s| &mut s.document_font),
+];
+
+/// The fields of [`FONTS`].
+pub type TypedFonts = [Entity<InputState>; FONTS.len()];
+
 /// `None` if the name is empty or this computer does not have it.
 ///
 /// shortcut: the system remembers a name that it did not find, so a font installed while the app is open
 /// may only work after opening the app again. Look at the list of fonts, slower, if someone needs it.
-pub fn code_font(settings: &Settings, cx: &App) -> Option<SharedString> {
-    let name = settings.code_font.trim();
+pub fn installed_font(name: &str, cx: &App) -> Option<SharedString> {
+    let name = name.trim();
     if name.is_empty() {
         return None;
     }
@@ -124,7 +135,7 @@ impl Link {
 
 pub fn screen(
     state: &Entity<SettingsState>,
-    typed_font: &Entity<InputState>,
+    typed_fonts: &TypedFonts,
     core: &Arc<Core>,
     main: WeakEntity<Main>,
     window: &Window,
@@ -137,7 +148,7 @@ pub fn screen(
     };
     let pages = [
         page(text::GENERAL, general(&link), &link),
-        page(text::APPEARANCE, appearance(&link, typed_font, cx), &link),
+        page(text::APPEARANCE, appearance(&link, typed_fonts, cx), &link),
         page(text::READING, reading(&link), &link),
         SettingPage::new(text::SHORTCUTS)
             .resettable(false)
@@ -214,8 +225,8 @@ fn general(link: &Link) -> Vec<SettingItem> {
     ]
 }
 
-fn appearance(link: &Link, typed_font: &Entity<InputState>, cx: &App) -> Vec<SettingItem> {
-    let settings = link.core.settings();
+fn appearance(link: &Link, typed_fonts: &TypedFonts, cx: &App) -> Vec<SettingItem> {
+    let mut settings = link.core.settings();
     let theme = link.choice(
         &[
             (Theme::System, text::SYSTEM),
@@ -235,10 +246,16 @@ fn appearance(link: &Link, typed_font: &Entity<InputState>, cx: &App) -> Vec<Set
         |s, height| s.line_height = height,
     );
     // The text field of `SettingField` loses what is typed if it is drawn again before the change arrives.
-    let typed = typed_font.clone();
-    let code_font_field = SettingField::render(move |_, _, _| {
-        let input = Input::new(&typed).aria_label(text::CODE_FONT);
-        input.w(px(260.)).into_any_element()
+    let fonts = std::array::from_fn::<_, { FONTS.len() }, _>(|ix| {
+        let ((label, font), typed) = (FONTS[ix], typed_fonts[ix].clone());
+        let field = SettingField::render(move |_, _, _| {
+            let input = Input::new(&typed).aria_label(label);
+            // Wider, it would leave a small window when the text next to it takes two lines.
+            input.w(px(180.)).into_any_element()
+        });
+        let name = font(&mut settings).trim();
+        let found = installed_font(name, cx).is_some();
+        SettingItem::new(label, field).description(text::typed_font(name, found))
     });
     let (read, write) = (link.clone(), link.clone());
     let sizes = NumberFieldOptions {
@@ -252,17 +269,16 @@ fn appearance(link: &Link, typed_font: &Entity<InputState>, cx: &App) -> Vec<Set
         move |size, cx| write.change(cx, move |s| s.text_size = size as u8),
     );
     let ligatures = link.switch(|s| s.ligatures, |s, on| s.ligatures = on);
-    let found = code_font(&settings, cx).is_some();
     let sizes_hint = text::text_size_hint(*TEXT_SIZES.start(), *TEXT_SIZES.end());
-    vec![
-        SettingItem::new(text::THEME, theme),
-        SettingItem::new(text::CODE_FONT, code_font_field)
-            .description(text::code_font(settings.code_font.trim(), found)),
+    let mut items = vec![SettingItem::new(text::THEME, theme)];
+    items.extend(fonts);
+    items.extend([
         SettingItem::new(text::TEXT_SIZE, size).description(sizes_hint),
         SettingItem::new(text::LINE_HEIGHT, height),
         SettingItem::new(text::LIGATURES, ligatures).description(text::LIGATURES_HINT),
         SettingItem::render(move |_, _, cx| preview(&settings, cx)),
-    ]
+    ]);
+    items
 }
 
 fn reading(link: &Link) -> Vec<SettingItem> {
@@ -273,10 +289,16 @@ fn reading(link: &Link) -> Vec<SettingItem> {
         |s| s.tab_width,
         |s, width| s.tab_width = width,
     );
+    let markdown = link.choice(
+        &[(true, text::READING), (false, text::SOURCE)],
+        |s| s.open_reading,
+        |s, reading| s.open_reading = reading,
+    );
     vec![
         SettingItem::new(text::WRAP_LINES, wrap).description(text::WRAP_LINES_HINT),
         SettingItem::new(text::LINE_NUMBERS, numbers),
         SettingItem::new(text::TAB_WIDTH, width).description(text::TAB_WIDTH_HINT),
+        SettingItem::new(text::OPEN_MARKDOWN, markdown).description(text::OPEN_MARKDOWN_HINT),
     ]
 }
 
@@ -320,19 +342,28 @@ fn shortcuts(window: &Window) -> Vec<SettingItem> {
 
 fn preview(settings: &Settings, cx: &App) -> gpui::Div {
     let theme = cx.theme();
-    let code = div()
-        .p_3()
-        .border_1()
-        .border_color(theme.border)
-        .rounded(theme.radius)
+    let part = || {
+        div()
+            .p_3()
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .text_size(theme.mono_font_size)
+            .line_height(line_height(settings))
+            .font_features(font_features(settings))
+    };
+    let code = part()
         .overflow_hidden()
         .whitespace_nowrap()
-        .font_family(theme.mono_font_family.clone())
-        .text_size(theme.mono_font_size)
-        .line_height(line_height(settings))
-        .font_features(font_features(settings));
+        .font_family(theme.mono_font_family.clone());
+    let document = part()
+        .when_some(installed_font(&settings.document_font, cx), |d, font| {
+            d.font_family(font)
+        })
+        .child(text::PREVIEW_DOCUMENT);
     v_flex()
         .gap_2()
         .child(div().text_sm().child(text::PREVIEW))
         .child(code.children(text::PREVIEW_CODE.map(|line| div().child(line))))
+        .child(document)
 }
