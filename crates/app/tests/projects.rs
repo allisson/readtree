@@ -101,3 +101,105 @@ fn each_project_keeps_its_place() {
     assert_eq!(app.tell("find role:tree")["count"], 0);
     assert_eq!(before, snapshot(&dir.0));
 }
+
+#[test]
+fn go_to_file_reaches_every_project() {
+    let dir = TempDir::new("go-to");
+    let home = TempDir::new("go-to-home");
+    let (one, two) = (dir.0.join("one"), dir.0.join("two"));
+    for (folder, files) in [
+        (&one, ["same.txt", "a.txt"]),
+        (&two, ["same.txt", "gone.txt"]),
+    ] {
+        fs::create_dir(folder).unwrap();
+        for file in files {
+            fs::write(
+                folder.join(file),
+                folder.file_name().unwrap().as_encoded_bytes(),
+            )
+            .unwrap();
+        }
+    }
+    let mut command = Command::new(APP);
+    command.args([&one, &two]);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 500");
+    let open = format!("key {KEY}-p");
+    let editor = "find role:multilinetextinput";
+    let options = |app: &mut App, wanted: &[&str]| {
+        let mut labels = vec![];
+        for _ in 0..50 {
+            let found = app.tell("find role:listboxoption");
+            let found = found["elements"].as_array().unwrap().iter();
+            labels = found
+                .map(|e| e["label"].as_str().unwrap().to_string())
+                .collect();
+            if labels == wanted {
+                return;
+            }
+            app.tell("wait 100");
+        }
+        panic!("{labels:?} instead of {wanted:?}");
+    };
+    // The project on the screen comes first. The other one was never on it.
+    app.until("find role:treeitem label:gone.txt", |e| !e.is_null());
+    app.tell(&open);
+    options(&mut app, &["gone.txt", "same.txt", "a.txt", "same.txt"]);
+    // The first result is chosen, also when the text before found something only in the other project.
+    app.tell("type a.t");
+    options(&mut app, &["a.txt"]);
+    app.tell("key backspace backspace");
+    options(&mut app, &["same.txt", "a.txt", "same.txt"]);
+    app.tell("key enter");
+    app.until(editor, |e| e["value"] == "two" && e["focused"] == true);
+    // The keyboard goes to the file of the other project, and comes back to where it was in this one.
+    app.tell("click role:treeitem label:gone.txt");
+    app.until("find role:tab label:gone.txt", |e| !e.is_null());
+    app.tell(&open);
+    app.tell("type same");
+    options(&mut app, &["same.txt", "same.txt"]);
+    app.tell("key down enter");
+    app.until(editor, |e| e["value"] == "one" && e["focused"] == true);
+    app.tell(&format!("key {KEY}-2"));
+    app.until(editor, |e| e["value"] == "two" && e["focused"] == false);
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    app.tell(&format!("key {KEY}-w"));
+    app.tell(&format!("key {KEY}-1"));
+    app.until(editor, |e| e["value"] == "one");
+    // This reads the list of the other project after it left the screen. The next times keep it.
+    app.tell(&open);
+    options(&mut app, &["a.txt", "same.txt", "gone.txt", "same.txt"]);
+    app.tell("wait 500");
+    app.tell("key escape");
+    fs::rename(two.join("gone.txt"), two.join("new.txt")).unwrap();
+    fs::write(one.join("b.txt"), "").unwrap();
+    app.tell(&open);
+    options(
+        &mut app,
+        &["a.txt", "b.txt", "same.txt", "gone.txt", "same.txt"],
+    );
+    // A file that went away says so, and its project reads the list again.
+    app.tell("type gone");
+    options(&mut app, &["gone.txt"]);
+    app.tell("key enter");
+    app.until("find role:treeitem label:new.txt", |e| !e.is_null());
+    app.until(editor, Value::is_null);
+    app.tell(&open);
+    options(
+        &mut app,
+        &["new.txt", "same.txt", "a.txt", "b.txt", "same.txt"],
+    );
+    app.tell("key escape");
+    // A project that cannot be read says so, and the others go on.
+    app.tell(&format!("key {KEY}-1"));
+    app.until("find role:treeitem label:b.txt", |e| !e.is_null());
+    app.tell(&format!("key {KEY}-2"));
+    app.tell("wait 500");
+    fs::remove_dir_all(&one).unwrap();
+    app.tell(&open);
+    options(&mut app, &["new.txt", "same.txt", "It does not exist."]);
+    app.tell("key up enter");
+    app.until(editor, |e| e["value"] == "two" && e["focused"] == true);
+}

@@ -1,7 +1,7 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
 use crate::window::{NextPanel, PreviousPanel};
-use crate::{go_to::GoTo, language, search::SearchPanel, text};
+use crate::{language, search::SearchPanel, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Point, ScrollHandle,
@@ -17,7 +17,7 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
+use readtree_core::{Changes, Core, Entry, Error, Files, Kind, ProjectId, RelPath, Watch};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -92,7 +92,10 @@ pub struct ProjectView {
     watch: Option<Arc<Watch>>,
     /// Dropping it stops the watch.
     watching: Task<()>,
-    go_to: Option<Entity<GoTo>>,
+    /// For go to file. Empty until the first time.
+    pub files: Option<Result<Files, Error>>,
+    /// The disk may have changed since `files`.
+    pub files_old: bool,
     search: Option<Entity<SearchPanel>>,
     /// The side panel shows the search, and not the files.
     searching: bool,
@@ -144,7 +147,8 @@ impl ProjectView {
             content: cx.focus_handle(),
             watch: None,
             watching: Task::ready(()),
-            go_to: None,
+            files: None,
+            files_old: true,
             search: None,
             searching: false,
             side_hidden: false,
@@ -175,6 +179,7 @@ impl ProjectView {
     /// The project comes to the screen, as it was, and takes the keyboard.
     pub fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active = true;
+        self.files_old = true;
         // It starts by reading again what may have changed meanwhile.
         self.start_watch(window, cx);
         match self.last_focus.take() {
@@ -284,12 +289,10 @@ impl ProjectView {
         }
     }
 
-    pub fn go_to_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (view, core, id) = (cx.weak_entity(), self.core.clone(), self.id);
-        let go_to = self
-            .go_to
-            .get_or_insert_with(|| cx.new(|cx| GoTo::new(view, core, id, window, cx)));
-        go_to.update(cx, |go_to, cx| go_to.open(window, cx));
+    /// Keeps the list for go to file. While the project is on the screen, it is read again each time.
+    pub fn set_files(&mut self, files: Result<Files, Error>) {
+        self.files_old = self.active || files.is_err();
+        self.files = Some(files);
     }
 
     pub fn find_in_file(&mut self, cx: &mut Context<Self>) {
