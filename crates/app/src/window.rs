@@ -1,5 +1,6 @@
 //! The window: the projects in the sidebar, the top bar and the footer.
 
+use crate::go_to::GoTo;
 use crate::project::{ProjectView, message};
 use crate::{picker, text};
 use gpui::prelude::*;
@@ -13,7 +14,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Placement, Selectable as _, Sizable as _, Theme, ThemeMode,
     h_flex, v_flex,
 };
-use readtree_core::{Core, Error, ProjectId, Settings, TEXT_SIZES, Theme as Choice};
+use readtree_core::{Core, Error, ProjectId, RelPath, Settings, TEXT_SIZES, Theme as Choice};
 use std::sync::Arc;
 
 actions!(
@@ -48,6 +49,7 @@ pub struct Main {
     active: Option<usize>,
     /// Why the last folder did not open.
     problem: Option<Error>,
+    go_to: Entity<GoTo>,
     panels: Entity<ResizableState>,
     /// Why the last change of the settings was not saved.
     not_saved: Option<Error>,
@@ -82,7 +84,9 @@ impl Main {
                 apply_theme(this.core.settings().theme, window, cx);
                 cx.notify();
             });
+            let this = cx.weak_entity();
             let mut main = Self {
+                go_to: cx.new(|cx| GoTo::new(this, core.clone(), window, cx)),
                 core,
                 projects: vec![],
                 active: None,
@@ -174,9 +178,35 @@ impl Main {
         }
     }
 
+    fn on_go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
+        let mut projects = self.projects.clone();
+        if let Some(ix) = self.active {
+            projects[..=ix].rotate_right(1);
+        }
+        if !projects.is_empty() {
+            self.go_to
+                .update(cx, |go_to, cx| go_to.open(&projects, window, cx));
+        }
+    }
+
+    /// Opens a file that may be in another project.
+    pub fn open_file(
+        &mut self,
+        project: &Entity<ProjectView>,
+        path: RelPath,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ix) = self.projects.iter().position(|p| p == project) {
+            self.show(Ok(ix), window, cx);
+            project.update(cx, |p, cx| p.open_file(path, None, true, window, cx));
+        }
+    }
+
     /// Closes the project on the screen, with everything it was doing. The next one takes its place.
     fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
+        self.go_to.update(cx, |go_to, _| go_to.stop());
         self.projects.remove(ix);
         self.active = self.projects.len().checked_sub(1).map(|last| ix.min(last));
         self.enter(window, cx);
@@ -441,9 +471,7 @@ impl Render for Main {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::on_open_project))
             .on_action(cx.listener(Self::on_go_to_project))
-            .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
-                this.in_project(cx, |project, cx| project.go_to_file(window, cx))
-            }))
+            .on_action(cx.listener(Self::on_go_to_file))
             .on_action(cx.listener(|this, _: &FindInFile, _, cx| {
                 this.in_project(cx, |project, cx| project.find_in_file(cx))
             }))
