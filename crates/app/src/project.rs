@@ -1,21 +1,22 @@
-//! One open project: its tree, its search and its open file. It keeps its place while another one shows.
+//! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
 use crate::window::{NextPanel, PreviousPanel};
 use crate::{go_to::GoTo, language, search::SearchPanel, text};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, SharedString,
-    Subscription, Task, Window, div, px, relative,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Point, ScrollHandle,
+    SharedString, Subscription, Task, Window, div, px, relative,
 };
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -39,11 +40,26 @@ struct Node {
 }
 
 enum Shown {
+    /// Still opening.
     Nothing,
     /// With an error, the file could not be read again and this is its last content.
-    File(RelPath, Entity<EditorState>, Option<Error>),
-    /// The name of the file that did not open.
-    Problem(SharedString, Error),
+    File(Entity<EditorState>, Option<Error>),
+    Problem(Error),
+}
+
+struct FileTab {
+    path: RelPath,
+    /// It may be a large file: the person agreed to it, or it grew after it opened.
+    large: bool,
+    shown: Shown,
+    /// Where to go when the file is on the screen.
+    place: Option<Place>,
+    /// The text size when the file was last on the screen.
+    text_size: Pixels,
+    /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
+    scroll: Option<Point<Pixels>>,
+    /// Dropping it cancels the file that was still opening.
+    opening: Task<()>,
 }
 
 /// Where a result of the project search is in its file.
@@ -66,12 +82,12 @@ pub struct ProjectView {
     /// The project folder is the first one.
     nodes: Vec<Node>,
     tree: Entity<TreeState>,
-    file: Option<RelPath>,
-    /// `file` may be a large one: the person agreed to it, or it grew after it opened.
-    large: bool,
-    shown: Shown,
-    /// Dropping it cancels the file that was still opening.
-    opening: Task<()>,
+    tabs: Vec<FileTab>,
+    /// The tab on the screen. There is always one while `tabs` has any.
+    front: usize,
+    tabs_scroll: ScrollHandle,
+    /// The tabs and the file. It has the keyboard itself when there is no text to have it.
+    content: FocusHandle,
     /// Empty until the watch starts, which takes time in a large project.
     watch: Option<Arc<Watch>>,
     /// Dropping it stops the watch.
@@ -88,8 +104,6 @@ pub struct ProjectView {
     active: bool,
     /// What had the keyboard when another project came to the screen.
     last_focus: Option<FocusHandle>,
-    /// The text size when the file was last on the screen.
-    text_size: Pixels,
     focus: FocusHandle,
     _tree_events: Subscription,
 }
@@ -124,10 +138,10 @@ impl ProjectView {
             button: cx.focus_handle().tab_stop(true),
             nodes: vec![root],
             tree,
-            file: None,
-            large: false,
-            shown: Shown::Nothing,
-            opening: Task::ready(()),
+            tabs: vec![],
+            front: 0,
+            tabs_scroll: ScrollHandle::new(),
+            content: cx.focus_handle(),
             watch: None,
             watching: Task::ready(()),
             go_to: None,
@@ -138,7 +152,6 @@ impl ProjectView {
             divider: cx.focus_handle().tab_stop(true),
             active: false,
             last_focus: None,
-            text_size: cx.theme().mono_font_size,
             focus: cx.focus_handle(),
             _tree_events: events,
         };
@@ -162,7 +175,6 @@ impl ProjectView {
     /// The project comes to the screen, as it was, and takes the keyboard.
     pub fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active = true;
-        self.fit_text_size(window, cx);
         // It starts by reading again what may have changed meanwhile.
         self.start_watch(window, cx);
         match self.last_focus.take() {
@@ -170,6 +182,7 @@ impl ProjectView {
             None if self.side_hidden => self.focus_content(window, cx),
             None => self.tree.update(cx, |tree, cx| tree.focus(window, cx)),
         }
+        self.settle(window, cx);
         cx.notify();
     }
 
@@ -204,28 +217,30 @@ impl ProjectView {
             loop {
                 watch.changed().await;
                 background.timer(SETTLE).await;
-                let changes = watch.take();
-                let Ok((folders, file, large)) = this.update(cx, |this, cx| {
+                let changes = Arc::new(watch.take());
+                let Ok((folders, files)) = this.update(cx, |this, cx| {
                     // The watch may have found its limit now.
                     cx.notify();
                     let mut folders = vec![];
                     this.changed_folders(0, &changes, &mut folders);
-                    (folders, this.file.clone(), this.large)
+                    let mut files: Vec<_> = this
+                        .tabs
+                        .iter()
+                        .map(|t| (t.path.clone(), t.large))
+                        .collect();
+                    // The one on the screen comes first.
+                    files.rotate_left(this.front);
+                    (folders, files)
                 }) else {
                     return;
                 };
-                let core = core.clone();
-                let read = background.spawn(async move {
-                    let list = |(ix, path)| (ix, core.list(project, &path));
-                    let listed: Vec<_> = folders.into_iter().map(list).collect();
-                    let read = file.and_then(|file| {
-                        let read = core.read_changed(project, &changes, &file, large)?;
-                        Some((file, read))
-                    });
-                    (listed, read)
-                });
-                let (listed, read) = read.await;
-                let updated = this.update_in(cx, |this, window, cx| {
+                let list = {
+                    let core = core.clone();
+                    let list = move |(ix, path)| (ix, core.list(project, &path));
+                    async move { folders.into_iter().map(list).collect::<Vec<_>>() }
+                };
+                let listed = background.spawn(list).await;
+                let updated = this.update(cx, |this, cx| {
                     let mut different = false;
                     for (ix, listed) in listed {
                         different |= this.set_children(ix, listed);
@@ -233,13 +248,21 @@ impl ProjectView {
                     if different {
                         this.refresh_tree(cx);
                     }
-                    if let Some((file, read)) = read.filter(|(f, _)| this.file.as_ref() == Some(f))
-                    {
-                        this.show(file, read, window, cx);
-                    }
                 });
                 if updated.is_err() {
                     return;
+                }
+                // One at a time, so that a large file in another tab does not delay the first.
+                for (file, large) in files {
+                    let (core, changes, path) = (core.clone(), changes.clone(), file.clone());
+                    let read = background
+                        .spawn(async move { core.read_changed(project, &changes, &path, large) });
+                    let Some(read) = read.await else { continue };
+                    let updated =
+                        this.update_in(cx, |this, window, cx| this.show(&file, read, window, cx));
+                    if updated.is_err() {
+                        return;
+                    }
                 }
             }
         });
@@ -270,7 +293,7 @@ impl ProjectView {
     }
 
     pub fn find_in_file(&mut self, cx: &mut Context<Self>) {
-        if let Shown::File(_, state, _) = &self.shown {
+        if let Some(state) = self.text() {
             state.update(cx, |state, cx| state.open_search(false, cx));
         }
     }
@@ -312,10 +335,18 @@ impl ProjectView {
         });
     }
 
+    /// The text on the screen.
+    fn text(&self) -> Option<&Entity<EditorState>> {
+        match &self.tabs.get(self.front)?.shown {
+            Shown::File(state, _) => Some(state),
+            _ => None,
+        }
+    }
+
     fn content_focus(&self, cx: &App) -> FocusHandle {
-        match &self.shown {
-            Shown::File(_, state, _) => state.focus_handle(cx),
-            _ => self.focus.clone(),
+        match self.text() {
+            Some(state) => state.focus_handle(cx),
+            None => self.content.clone(),
         }
     }
 
@@ -323,17 +354,21 @@ impl ProjectView {
         self.content_focus(cx).focus(window, cx);
     }
 
-    /// Keeps the same line at the top after the text size changes, here or with another project on the screen.
+    /// Keeps the same line at the top after the text size changes, here or with another tab or project on the screen.
     pub fn fit_text_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let new = cx.theme().mono_font_size;
-        let old = std::mem::replace(&mut self.text_size, new);
-        if old == new {
+        let Some(tab) = self.tabs.get_mut(self.front) else {
+            return;
+        };
+        let old = std::mem::replace(&mut tab.text_size, new);
+        let scroll = tab.scroll.take();
+        if old == new && scroll.is_none() {
             return;
         }
-        if let Shown::File(_, state, _) = &self.shown {
+        if let Some(state) = self.text() {
             // The editor rounds the height of a line, 1.5 times the size.
             let height = |size: Pixels| (size * 1.5).round();
-            let mut scroll = state.read(cx).scroll_offset();
+            let mut scroll = scroll.unwrap_or_else(|| state.read(cx).scroll_offset());
             scroll.y *= height(new) / height(old);
             let state = state.clone();
             state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
@@ -490,6 +525,62 @@ impl ProjectView {
         }
     }
 
+    /// Shows a tab. The keyboard goes with it if it was in the file, and stays in the side panel if not.
+    fn bring(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let reading = self.content.contains_focused(window, cx);
+        // After closing a tab, this one may be another that already kept its own.
+        let scroll = self.text().map(|state| state.read(cx).scroll_offset());
+        if let Some(old) = self.tabs.get_mut(self.front) {
+            old.scroll = old.scroll.or(scroll);
+        }
+        self.front = ix;
+        self.tabs_scroll.scroll_to_item(ix);
+        if reading {
+            self.focus_content(window, cx);
+        }
+        self.settle(window, cx);
+        cx.notify();
+    }
+
+    /// What waits for a file to be on the screen: the text size, its place and the keyboard.
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.active {
+            return;
+        }
+        self.fit_text_size(window, cx);
+        let Some(state) = self.text().cloned() else {
+            return;
+        };
+        if let Some(place) = self.tabs[self.front].place.take() {
+            go_to_place(state, place, window);
+        }
+        if self.content.is_focused(window) {
+            self.focus_content(window, cx);
+        }
+    }
+
+    /// Goes `by` tabs to the right, and around at the end. The keyboard goes to the file.
+    pub fn go_to_tab(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.is_empty() {
+            let ix = (self.front as isize + by).rem_euclid(self.tabs.len() as isize);
+            self.bring(ix as usize, window, cx);
+            self.focus_content(window, cx);
+        }
+    }
+
+    pub fn close_front_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs.is_empty() {
+            self.close_tab(self.front, window, cx);
+        }
+    }
+
+    /// The next tab takes the place of the one on the screen, or the previous one if it was the last.
+    fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.tabs.remove(ix);
+        let front = self.front - usize::from(ix < self.front);
+        self.bring(front.min(self.tabs.len().saturating_sub(1)), window, cx);
+    }
+
     /// `focus` moves the keyboard to the file. From the tree it stays there, to open the next one.
     pub fn open_file(
         &mut self,
@@ -499,68 +590,77 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let project = self.id;
-        if self.file.as_ref() != Some(&path) {
-            self.file = Some(path.clone());
-            self.large = false;
-        }
-        let (core, file, large) = (self.core.clone(), path.clone(), self.large);
+        let open = self.tabs.iter().position(|t| t.path == path);
+        let ix = open.unwrap_or_else(|| {
+            self.tabs.push(FileTab {
+                path: path.clone(),
+                large: false,
+                shown: Shown::Nothing,
+                place: None,
+                text_size: cx.theme().mono_font_size,
+                scroll: None,
+                opening: Task::ready(()),
+            });
+            self.tabs.len() - 1
+        });
+        self.bring(ix, window, cx);
+        let (core, project, large) = (self.core.clone(), self.id, self.tabs[ix].large);
+        let file = path.clone();
         let read = cx
             .background_executor()
             .spawn(async move { core.read(project, &file, large) });
-        self.opening = cx.spawn_in(window, async move |this, cx| {
+        self.tabs[ix].opening = cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.show(path, read, window, cx);
-                if let (Some(place), Shown::File(_, state, _)) = (place, &this.shown) {
-                    go_to_place(state.clone(), place, window);
-                }
-                if !this.active {
-                    // Another project has the keyboard. This may have replaced what had it here.
-                    this.last_focus = focus.then(|| this.content_focus(cx));
-                } else if focus {
-                    this.focus_content(window, cx);
+                let Some(ix) = this.tabs.iter().position(|t| t.path == path) else {
+                    return;
+                };
+                this.tabs[ix].place = place;
+                this.show(&path, read, window, cx);
+                // Meanwhile the person may have gone to another tab or project.
+                match focus && this.front == ix {
+                    true if this.active => this.focus_content(window, cx),
+                    true => this.last_focus = Some(this.content.clone()),
+                    false => {}
                 }
             });
         });
-        cx.notify();
     }
 
     fn open_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(file) = self.file.clone() {
-            self.large = true;
-            self.open_file(file, None, true, window, cx);
-        }
+        let tab = &mut self.tabs[self.front];
+        tab.large = true;
+        let (path, place) = (tab.path.clone(), tab.place.take());
+        self.open_file(path, place, true, window, cx);
     }
 
-    /// If the file is already on the screen, it keeps its place and, after an error, its last content.
+    /// A file that already shows keeps its place and, after an error, its last content.
     fn show(
         &mut self,
-        path: RelPath,
+        path: &RelPath,
         read: Result<String, Error>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.notify();
-        self.large |= read.is_ok();
-        if let Shown::File(shown, state, problem) = &mut self.shown
-            && *shown == path
-        {
-            *problem = match read {
-                Ok(text) => {
-                    state.update(cx, |state, cx| replace_text(state, text, window, cx));
-                    None
-                }
-                Err(e) => Some(e),
-            };
+        // The tab may have closed.
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.path == *path) else {
             return;
-        }
-        let name = path.name();
-        self.shown = match read {
-            Ok(text) => {
+        };
+        cx.notify();
+        tab.large |= read.is_ok();
+        match (&mut tab.shown, read) {
+            (Shown::File(state, problem), Ok(text)) => {
+                state.update(cx, |state, cx| replace_text(state, text, window, cx));
+                *problem = None;
+            }
+            (Shown::File(_, problem), Err(e)) => *problem = Some(e),
+            (shown, Ok(text)) => {
                 let state = cx.new(|cx| {
                     let colors = text.len() <= MAX_COLORED_BYTES;
-                    let language = if colors { language::of(&name) } else { "text" };
+                    let language = match colors {
+                        true => language::of(&path.name()),
+                        false => "text",
+                    };
                     EditorState::new(window, cx)
                         .language(language)
                         .line_number(true)
@@ -569,10 +669,11 @@ impl ProjectView {
                         .default_value(text)
                 });
                 show_first_match(&state, cx);
-                Shown::File(path, state, None)
+                *shown = Shown::File(state, None);
             }
-            Err(e) => Shown::Problem(name.into(), e),
-        };
+            (shown, Err(e)) => *shown = Shown::Problem(e),
+        }
+        self.settle(window, cx);
     }
 
     fn row(&self, ix: usize, entry: &TreeEntry, selected: bool, view: Entity<Self>) -> ListItem {
@@ -606,18 +707,59 @@ impl ProjectView {
         })
     }
 
+    fn tab_bar(&self, cx: &Context<Self>) -> TabBar {
+        let names: Vec<_> = self.tabs.iter().map(|t| t.path.name()).collect();
+        let tab = |(ix, tab): (usize, &FileTab)| {
+            let (name, path) = (&names[ix], tab.path.to_string());
+            let repeated = names.iter().filter(|n| *n == name).count() > 1;
+            let label = match path.rsplit('/').nth(1).filter(|_| repeated) {
+                Some(folder) => text::file_in(name, folder),
+                None => name.clone(),
+            };
+            // Ctrl+W is the one for the keyboard, so Tab does not stop at each of these.
+            let close = Button::new("close")
+                .ghost()
+                .xsmall()
+                .tab_stop(false)
+                .icon(IconName::Close)
+                .tooltip(text::close_file(&label))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    // Or the click would also go to the tab under the button.
+                    cx.stop_propagation();
+                    this.close_tab(ix, window, cx)
+                }));
+            Tab::new()
+                .label(label)
+                .suffix(div().pr_1().child(close))
+                .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+        };
+        TabBar::new("tabs")
+            .max_width(px(240.))
+            .track_scroll(&self.tabs_scroll)
+            .selected_index(self.front)
+            .children(self.tabs.iter().enumerate().map(tab))
+            .on_click(cx.listener(|this, &ix: &usize, window, cx| {
+                this.bring(ix, window, cx);
+                this.focus_content(window, cx);
+            }))
+    }
+
     fn content(&self, cx: &Context<Self>) -> gpui::Div {
-        match &self.shown {
-            Shown::Nothing => message(text::NO_FILE, text::NO_FILE_HINT, cx),
-            Shown::Problem(name, e @ Error::Large(_)) => {
-                message(text::large_file(name), text::error(e), cx).child(
+        let Some(tab) = self.tabs.get(self.front) else {
+            return message(text::NO_FILE, text::NO_FILE_HINT, cx);
+        };
+        let name = tab.path.name();
+        match &tab.shown {
+            Shown::Nothing => div(),
+            Shown::Problem(e @ Error::Large(_)) => {
+                message(text::large_file(&name), text::error(e), cx).child(
                     Button::new("open-anyway")
                         .label(text::OPEN_ANYWAY)
                         .on_click(cx.listener(|this, _, window, cx| this.open_anyway(window, cx))),
                 )
             }
-            Shown::Problem(name, e) => message(text::cannot_open(Some(name)), text::error(e), cx),
-            Shown::File(_, state, problem) => v_flex()
+            Shown::Problem(e) => message(text::cannot_open(Some(&name)), text::error(e), cx),
+            Shown::File(state, problem) => v_flex()
                 .size_full()
                 .children(problem.as_ref().map(|e| {
                     let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
@@ -634,6 +776,7 @@ impl ProjectView {
         }
     }
 }
+
 pub fn message(
     title: impl Into<SharedString>,
     body: impl Into<SharedString>,
@@ -742,6 +885,7 @@ fn show_first_match(state: &Entity<EditorState>, cx: &mut App) {
 fn node_index(id: &SharedString) -> Option<usize> {
     id.parse().ok()
 }
+
 impl Render for ProjectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
@@ -752,14 +896,14 @@ impl Render for ProjectView {
             false => gpui::transparent_black(),
         };
         let tree_ring = ring(self.tree.focus_handle(cx).is_focused(window));
-        let file_ring = ring(match &self.shown {
-            Shown::File(_, state, _) => state.focus_handle(cx).is_focused(window),
-            _ => false,
-        });
+        let text = self.text();
+        let file_ring = ring(text.is_some_and(|t| t.focus_handle(cx).is_focused(window)));
         let divider_ring = ring(self.divider.is_focused(window));
-        let path = self.file.as_ref().map(|f| f.to_string());
+        let path = self.tabs.get(self.front).map(|t| t.path.to_string());
         let content = v_flex()
             .size_full()
+            .track_focus(&self.content)
+            .when(!self.tabs.is_empty(), |c| c.child(self.tab_bar(cx)))
             .children(path.map(|p| {
                 let bar = div().px_3().py_1p5().text_sm().truncate();
                 bar.border_b_1().border_color(border).child(p)
@@ -816,7 +960,7 @@ impl Render for ProjectView {
                             v_flex()
                                 .size_full()
                                 .relative()
-                                // It comes first so that one Tab still goes from the tree to the file.
+                                // It comes first so that Tab goes from the tree straight to the tabs of the files.
                                 .child(
                                     div()
                                         .id("divider")

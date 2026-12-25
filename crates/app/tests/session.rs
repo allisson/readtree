@@ -173,11 +173,12 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         editor["elements"][0]["value"],
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
-    // After the editor comes the fold button of the current line, then the six buttons of the top bar, the
-    // two of the sidebar, the divider, the tabs of the side panel and the tree.
+    // Before the editor come the tabs of the files, where only the current one stops. After it come the
+    // fold button of the current line, the six buttons of the top bar, the two of the sidebar, the
+    // divider, the tabs of the side panel and the tree.
     for keys in [
-        "key shift-tab",
-        "key tab tab tab tab tab tab tab tab tab tab tab tab tab",
+        "key shift-tab shift-tab",
+        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
     ] {
         app.tell(keys);
         assert_eq!(
@@ -290,8 +291,10 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     // Finding in the file starts with what is selected, which is the result, as it is in the file.
     app.tell("wait 500");
     app.tell(&format!("key {key}-f"));
-    app.until("find role:textinput", |e| e["value"] == "println");
     app.until("find role:label", |e| e["value"] == "1/1");
+    // The first field is the one of the project search.
+    let field = app.tell("find role:textinput");
+    assert_eq!(field["elements"][1]["value"], "println", "{field}");
     app.tell("key escape");
     // The button that matches the case comes after the term, and searches again.
     app.tell(&format!("key {key}-shift-f"));
@@ -366,7 +369,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("click role:treeitem label:b.txt");
     let button = "find role:button label:'Open anyway'";
     app.until(button, |e| !e.is_null());
-    app.tell("key tab enter");
+    app.tell("key tab tab enter");
     app.until(button, Value::is_null);
     fs::write(&large, "small\n").unwrap();
     app.until(editor, |e| e["value"] == "small\n" && e["focused"] == true);

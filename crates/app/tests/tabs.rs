@@ -1,0 +1,152 @@
+//! Uses several tabs in the real window (docs/spec.md, P2 and C9).
+//!
+//! `cargo test --features driver --test tabs`.
+
+#[path = "../../core/tests/common/mod.rs"]
+#[allow(dead_code)]
+mod common;
+mod driver;
+
+use common::TempDir;
+use driver::{APP, App, KEY, set_home};
+use serde_json::Value;
+use std::fs;
+use std::process::Command;
+
+/// The names of the open files, without the two tabs of the side panel.
+fn names(app: &mut App) -> Vec<String> {
+    let tabs = app.tell("find role:tab");
+    let label = |e: &Value| e["label"].as_str().unwrap().to_string();
+    let all = tabs["elements"].as_array().unwrap().iter().map(label);
+    all.filter(|l| l != "Files" && l != "Search").collect()
+}
+
+#[test]
+fn each_tab_keeps_its_place() {
+    let dir = TempDir::new("tabs");
+    let home = TempDir::new("tabs-home");
+    let (project, other) = (dir.0.join("project"), dir.0.join("other"));
+    for folder in [&project.join("a"), &project.join("b"), &other] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    for file in ["a/mod.txt", "b/mod.txt", "one.txt", "two.txt"] {
+        fs::write(project.join(file), file).unwrap();
+    }
+    fs::write(project.join("binary"), [0; 4]).unwrap();
+    let lines = "const A: u8 = 1;\n".repeat(300);
+    let long = format!("{lines}fn f() {{\n    1;\n}}\n{lines}struct Result;\n");
+    fs::write(project.join("long.rs"), &long).unwrap();
+
+    let mut command = Command::new(APP);
+    command.args([&other, &project]);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 500");
+    let key = KEY;
+    let editor = "find role:multilinetextinput";
+    let is = |text: &'static str| move |e: &Value| e["value"] == text;
+    let is_long = |e: &Value| e["value"] == long.as_str();
+
+    // The tree keeps the keyboard. A file that is already open keeps its only tab.
+    app.until("find role:treeitem label:one.txt", |e| !e.is_null());
+    for file in ["long.rs", "one.txt", "two.txt", "one.txt"] {
+        app.tell(&format!("click role:treeitem label:{file}"));
+        app.tell("wait 300");
+    }
+    app.until(editor, is("one.txt"));
+    assert_eq!(names(&mut app), ["long.rs", "one.txt", "two.txt"]);
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    // Two files with the same name also show their folders.
+    for path in ["a/mod", "b/mod"] {
+        app.tell(&format!("key {key}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{path}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.until(editor, |e| {
+            e["value"] == format!("{path}.txt") && e["focused"] == true
+        });
+    }
+    let all = [
+        "long.rs",
+        "one.txt",
+        "two.txt",
+        "mod.txt (a)",
+        "mod.txt (b)",
+    ];
+    assert_eq!(names(&mut app), all);
+
+    // After the last tab comes the first. The line of the cursor shows its fold button.
+    app.tell("key ctrl-tab");
+    app.until(editor, |e| is_long(e) && e["focused"] == true);
+    app.tell(&format!("key {key}-shift-f"));
+    app.tell("type 'fn f'");
+    app.until("find role:listitem", |e| {
+        e["label"] == "long.rs:301 fn f() {"
+    });
+    app.tell("key tab tab down enter");
+    app.tell("wait 500");
+    app.tell("click role:tab label:Files");
+    let fold = "find role:button label:Fold";
+    let top = |e: &Value| e["bounds"]["y"].as_f64();
+    let line = app.until(fold, |e| !e.is_null());
+    app.tell("key ctrl-shift-tab");
+    app.until(editor, |e| is("b/mod.txt")(e) && e["focused"] == true);
+    // In another tab the text gets larger, and the file changes after that line.
+    app.tell("click role:button label:A+");
+    let longer = format!("{long}// changed\n");
+    fs::write(project.join("long.rs"), &longer).unwrap();
+    fs::remove_file(project.join("one.txt")).unwrap();
+    app.until("find role:treeitem label:one.txt", Value::is_null);
+    app.tell("wait 500");
+    app.tell("click role:tab label:long.rs");
+    let back = app.until(editor, |e| e["value"] == longer.as_str());
+    assert_eq!(back["focused"], true);
+    app.tell("wait 500");
+    app.until(fold, |e| {
+        !e.is_null() && (top(e).unwrap() - top(&line).unwrap()).abs() < 40.
+    });
+    // The deleted file keeps its tab and its last content.
+    app.tell("key ctrl-tab");
+    app.until(editor, is("one.txt"));
+
+    // Another project has its own tabs.
+    app.tell(&format!("key {key}-1"));
+    app.until(editor, Value::is_null);
+    assert!(names(&mut app).is_empty());
+    app.tell(&format!("key {key}-2"));
+    app.until(editor, |e| is("one.txt")(e) && e["focused"] == true);
+    assert_eq!(names(&mut app), all);
+
+    // Closing shows the next tab, or the previous one after the last, and the keyboard stays in the file.
+    app.tell(&format!("key {key}-w"));
+    app.until(editor, |e| is("two.txt")(e) && e["focused"] == true);
+    app.tell("key ctrl-tab ctrl-tab");
+    app.until(editor, is("b/mod.txt"));
+    app.tell(&format!("key {key}-w"));
+    app.until(editor, |e| is("a/mod.txt")(e) && e["focused"] == true);
+    assert_eq!(names(&mut app), ["long.rs", "two.txt", "mod.txt"]);
+    // The button closes a tab that is not on the screen.
+    app.tell("click role:button label:'Close long.rs'");
+    app.tell("wait 200");
+    assert_eq!(names(&mut app), ["two.txt", "mod.txt"]);
+    app.until(editor, is("a/mod.txt"));
+    // A file that did not open has the keyboard too, and gives it to the text when there is one.
+    app.tell(&format!("key {key}-p"));
+    app.tell("wait 500");
+    app.tell("type binary");
+    app.tell("wait 200");
+    app.tell("key enter");
+    app.until(editor, Value::is_null);
+    fs::write(project.join("binary"), "text").unwrap();
+    app.until(editor, |e| is("text")(e) && e["focused"] == true);
+    app.tell(&format!("key {key}-w"));
+    app.until(editor, is("a/mod.txt"));
+    // Without tabs the shortcuts still work.
+    app.tell(&format!("key {key}-w {key}-w {key}-w ctrl-tab"));
+    app.until(editor, Value::is_null);
+    assert!(names(&mut app).is_empty());
+    app.tell(&format!("key {key}-b"));
+    app.until("find role:tree", Value::is_null);
+}

@@ -49,12 +49,14 @@ impl App {
         self.stdout.read_line(&mut reply).unwrap();
         serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{line}: {e}: {reply:?}"))
     }
+    #[track_caller]
     pub fn tell(&mut self, line: &str) -> Value {
         let reply = self.ask(line);
         assert_eq!(reply["ok"], true, "{line}: {reply}");
         reply
     }
     /// Asks again until the first element, or null without one, passes `check`, and returns it.
+    #[track_caller]
     pub fn until(&mut self, line: &str, check: impl Fn(&Value) -> bool) -> Value {
         let mut reply = Value::Null;
         for _ in 0..100 {
