@@ -11,7 +11,10 @@ use common::{TempDir, snapshot};
 use driver::{APP, App, KEY, set_home};
 use serde_json::Value;
 use std::fs;
+use std::net::TcpListener;
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 const DOCUMENT: &str = "find role:document";
 const EDITOR: &str = "find role:multilinetextinput";
@@ -63,10 +66,12 @@ fn a_document_shows_formatted_or_as_its_source() {
         app.tell("wait 300");
         app.tell(&format!("screenshot '{}'", picture.display()));
     }
+    // The notice about the remote image takes some of the height of the page.
+    app.until("find role:button label:'Load images'", |e| !e.is_null());
     let (_, end) = until_page(&mut app, |now, end| now == 0. && end > 5_000.);
 
-    // From the tree, the row of tabs and the two choices come before the document.
-    app.tell("key tab tab tab pagedown");
+    // From the tree, the row of tabs, the two choices and "Load images" come before the document.
+    app.tell("key tab tab tab tab pagedown");
     let (one_page, _) = until_page(&mut app, |now, _| now > 100.);
     app.tell("key space");
     until_page(&mut app, |now, _| (now - one_page * 2.).abs() < 2.);
@@ -168,7 +173,7 @@ fn a_document_follows_links_and_shows_images() {
          [to-code](docs/code.rs) [to-outside](../outside.svg) <a href='file:///etc/hosts'>to-page</a> \
          [to-web](HTTPS://example.com/é)\n\n\
          ![one](docs/tall%20image.svg) ![two](../outside.svg) ![three](missing.png)\n\n\
-         ![four](https://example.com/a.svg)\n\n{fill}## Part\n\n{fill}## Part\n\n{fill}"
+         ![four](http://example.com/a.svg)\n\n{fill}## Part\n\n{fill}## Part\n\n{fill}"
     );
     let other = format!("# Other\n\n[back](../start.md)\n\n{fill}## Last part\n\n{fill}");
     fs::write(project.join("start.md"), &start).unwrap();
@@ -276,6 +281,118 @@ fn a_document_follows_links_and_shows_images() {
     // Two more files, and code has no Reading and Source.
     assert_eq!(tabs(&mut app), count);
     assert!(snapshot(&dir.0).keys().eq(&before));
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+}
+
+/// A site that never answers. Returns its address, and how many times someone connected to it.
+fn silent_site() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("https://{}", listener.local_addr().unwrap());
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    std::thread::spawn(move || {
+        // Dropping the connection makes the app go on to the next image.
+        for _connection in listener.incoming() {
+            seen.fetch_add(1, SeqCst);
+        }
+    });
+    (address, count)
+}
+
+#[test]
+fn remote_images_load_only_after_the_click() {
+    let dir = TempDir::new("remote");
+    let home = TempDir::new("remote-home");
+    let [(one, to_one), (two, to_two)] = [silent_site(), silent_site()];
+    let fill = "Text.\n\n".repeat(200);
+    let images: String = (0..6).map(|n| format!("![{n}]({one}/{n}.png) ")).collect();
+    let text = format!(
+        "# One\n\n{images}\n\n<img src='{one}/html.png'>\n\n{fill}![last]({one}/last.png)\n"
+    );
+    fs::write(dir.0.join("one.md"), text).unwrap();
+    fs::write(
+        dir.0.join("two.md"),
+        format!("# Two\n\n![image]({two}/a.png)\n"),
+    )
+    .unwrap();
+    // Without encryption, it never loads.
+    let old = one.replace("https", "http");
+    fs::write(
+        dir.0.join("old.md"),
+        format!("# Old\n\n![image]({old}/a.png)\n"),
+    )
+    .unwrap();
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&dir.0);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 500");
+    app.tell("resize 1000 600");
+    let notice = "find role:group";
+    let open = |app: &mut App, name: &str| {
+        let row = format!("role:treeitem label:{name}");
+        app.until(&format!("find {row}"), |e| !e.is_null());
+        app.tell(&format!("click {row}"));
+        app.until(&format!("find role:tab label:{name}"), |e| {
+            e["selected"] == true
+        });
+        until_page(app, |_, _| true);
+    };
+    let site = "such as 127.0.0.1. Whoever hosts them will see your IP address.";
+    for name in ["two.md", "one.md"] {
+        open(&mut app, name);
+        app.until(notice, |e| {
+            e["label"].as_str().is_some_and(|l| l.ends_with(site))
+        });
+    }
+    if let Some(picture) = std::env::var_os("REMOTE_PICTURE") {
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell("click role:document");
+    app.tell("key end");
+    until_page(&mut app, |now, end| now == end && end > 0.);
+    app.tell("key home");
+    app.tell("wait 1000");
+    assert_eq!((to_one.load(SeqCst), to_two.load(SeqCst)), (0, 0));
+
+    // The button comes right before the document.
+    app.tell("click role:document");
+    app.tell("key shift-tab enter");
+    app.until(notice, Value::is_null);
+    let until_count = |app: &mut App, wanted: usize| {
+        for _ in 0..100 {
+            if to_one.load(SeqCst) >= wanted {
+                break;
+            }
+            app.tell("wait 100");
+        }
+        app.tell("wait 300");
+        assert_eq!(to_one.load(SeqCst), wanted);
+    };
+    // The ones on the screen, and the last one when the page gets there.
+    until_count(&mut app, 7);
+    // The keyboard is in the document. The last image changes the height of its line when it does not load.
+    app.tell("key end");
+    until_page(&mut app, |now, end| now > end - 100. && end > 1_000.);
+    until_count(&mut app, 8);
+
+    // The choice was only for that tab, and ends with it.
+    open(&mut app, "two.md");
+    app.until(notice, |e| !e.is_null());
+    open(&mut app, "old.md");
+    app.tell("wait 500");
+    assert_eq!(app.tell(notice)["count"], 0);
+    app.tell("click role:tab label:one.md");
+    until_page(&mut app, |_, _| true);
+    app.tell(&format!("key {KEY}-w"));
+    open(&mut app, "one.md");
+    app.until(notice, |e| !e.is_null());
+    app.tell("wait 500");
+    assert_eq!((to_one.load(SeqCst), to_two.load(SeqCst)), (8, 0));
+    assert_eq!(before, snapshot(&dir.0));
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
 }

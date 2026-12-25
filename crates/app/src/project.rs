@@ -1078,6 +1078,7 @@ impl ProjectView {
                                 .aria_label(text.clone())
                                 .child(Alert::warning("alert", text).banner().on_close(close))
                         }))
+                        .children(blocked_images(document, cx))
                         .child(
                             div()
                                 .flex_1()
@@ -1112,6 +1113,40 @@ impl ProjectView {
                 }),
         }
     }
+}
+
+/// Offers to load the images of other sites.
+fn blocked_images(document: &Document, cx: &Context<ProjectView>) -> Option<impl IntoElement> {
+    let sites = document.blocked_sites(cx);
+    if sites.is_empty() {
+        return None;
+    }
+    let text = text::blocked_images(sites);
+    let load = cx.listener(|this, _, window, cx| {
+        if let Some(document) = this.document() {
+            document.load_images(cx);
+        }
+        // The button goes away.
+        this.focus_content(window, cx);
+    });
+    let button = Button::new("load-images")
+        .small()
+        .label(text::LOAD_IMAGES)
+        .on_click(load);
+    let row = h_flex()
+        .id("blocked-images")
+        .test_support()
+        .role(Role::Group)
+        .aria_label(text.clone())
+        .flex_none()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .text_sm()
+        .bg(cx.theme().muted)
+        .child(div().flex_1().min_w_0().child(text))
+        .child(button);
+    Some(row)
 }
 
 pub fn message(

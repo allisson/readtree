@@ -1,5 +1,5 @@
 //! Everything Readtree reads from the disk goes through this crate. It writes only its own files, in
-//! `settings.rs`.
+//! `settings.rs`, and uses the network only for the images that the person asks for, in `remote.rs`.
 //!
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
@@ -10,6 +10,7 @@ mod handover;
 mod image;
 mod path;
 mod read;
+mod remote;
 mod search;
 mod session;
 mod settings;
@@ -20,6 +21,7 @@ pub use handover::Given;
 pub use image::{Image, ImageKind};
 pub use path::{RelPath, web_address};
 pub use read::{Entry, Kind};
+pub use remote::RemoteImage;
 pub use search::{Found, Hit, Progress, Search};
 pub use session::{Opened, Session};
 pub use settings::{LineHeight, Settings, TEXT_SIZES, Theme};

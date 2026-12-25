@@ -35,10 +35,13 @@ pub(crate) fn load(real: &Path) -> Result<Image, Error> {
     if !fs::symlink_metadata(real)?.is_file() {
         return Err(Error::NotAFile);
     }
+    read(File::open(real)?)
+}
+
+/// Stops at the limit. What comes from another computer may have no end.
+pub(crate) fn read(from: impl Read) -> Result<Image, Error> {
     let mut bytes = vec![];
-    File::open(real)?
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)?;
+    from.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err(Error::TooLarge(bytes.len() as u64));
     }
