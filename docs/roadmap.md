@@ -101,13 +101,13 @@ Project search comes last because it depends on reading files and on opening the
 
 The Markdown view comes from GPUI Kit (spec, section 9).
 
-- [x] Render Markdown and switch to source (D1, D2). Links do nothing and images show only their text until the items below.
-- [ ] Follow relative links and anchors, and show local images (D3, D4).
+- [x] Render Markdown and switch to source (D1, D2).
+- [x] Follow relative links and anchors, and show local images (D3, D4).
 - [ ] Add the document font (S5) and the way to open Markdown to the settings.
 - [ ] Never run embedded HTML, and open only `http`, `https` and `mailto` links outside the app.
 - [ ] Block remote images until the person clicks "Load images", and download them in the core with the limits of the spec.
 - [ ] Prove that opening a document makes no request, and that the click requests only the images of that document.
-- [ ] Remove file references from every SVG before showing it.
+- [x] Remove file references from every SVG before showing it.
 - [ ] Test with malicious Markdown files: scripts, paths outside the project, SVG files that point outside and strange links.
 
 **Exit when:** the READMEs of ten well-known projects are readable, and no malicious test runs code or reads outside the folder.
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 started with the reading view. Next: follow relative links and anchors, and show local images (D3, D4). Clean every SVG in the same change, because one could show a file from outside the project.
+Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 has the reading view, the links inside the project and the local images. Next: open `http`, `https` and `mailto` links outside the app, and show the address of a link that does not open.

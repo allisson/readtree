@@ -30,6 +30,37 @@ impl RelPath {
         Ok(Self(path))
     }
 
+    /// Where an address in this file leads, and what it has after the `#`. It does not touch the disk.
+    pub fn follow(&self, address: &str) -> Result<(Self, Option<String>), Error> {
+        let (address, section) = match address.split_once('#') {
+            Some((address, section)) => (address, Some(decoded(section))),
+            None => (address, None),
+        };
+        // What comes after the `?` is for a server.
+        let address = address.split('?').next().unwrap_or_default();
+        if address.is_empty() {
+            return Ok((self.clone(), section));
+        }
+        // Something such as `https:`, or a disk of Windows.
+        let start = address.split('/').next().unwrap_or_default();
+        let address = decoded(address);
+        if start.contains(':') || is_rooted(&address) {
+            return Err(Error::Outside);
+        }
+        let mut path = self.0.parent().map(Path::to_path_buf).unwrap_or_default();
+        for part in address.split('/') {
+            if part == ".." {
+                if !path.pop() {
+                    return Err(Error::Outside);
+                }
+            } else {
+                path.push(Self::parse(part)?.0);
+            }
+        }
+        // `push` leaves a separator at the end after an empty part.
+        Ok((Self(path.components().collect()), section))
+    }
+
     /// Adds a name that came from listing the folder, so it is a single name already.
     pub(crate) fn child(&self, name: &OsStr) -> Self {
         Self(self.0.join(name))
@@ -67,6 +98,22 @@ impl fmt::Display for RelPath {
         }
         Ok(())
     }
+}
+
+/// Changes each `%20` of an address into the character it stands for.
+fn decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let digit = |at: usize| (*after.get(at)? as char).to_digit(16);
+        let byte;
+        (byte, rest) = match (first, digit(0), digit(1)) {
+            (b'%', Some(high), Some(low)) => ((high * 16 + low) as u8, &after[2..]),
+            _ => (first, after),
+        };
+        bytes.push(byte);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// Starts at the root of a disk or names another computer, in the syntax of any system.
@@ -228,6 +275,50 @@ mod tests {
         }
         assert_eq!(RelPath::parse("./a//b.rs").unwrap().to_string(), "a/b.rs");
         assert_eq!(RelPath::parse("").unwrap(), RelPath::root());
+    }
+
+    #[test]
+    fn an_address_leads_only_inside_the_project() {
+        let file = RelPath::parse("docs/guide/start.md").unwrap();
+        for (address, path, section) in [
+            ("next.md", "docs/guide/next.md", None),
+            ("./next.md#a-b", "docs/guide/next.md", Some("a-b")),
+            ("../../README.md?raw=true#x", "README.md", Some("x")),
+            ("../my%20file%2Emd", "docs/my file.md", None),
+            ("100%.md#%C3%A9", "docs/guide/100%.md", Some("é")),
+            ("#here", "docs/guide/start.md", Some("here")),
+            ("", "docs/guide/start.md", None),
+            ("img//a.png", "docs/guide/img/a.png", None),
+            ("more/", "docs/guide/more", None),
+            ("../..", "", None),
+        ] {
+            let (found, at) = file.follow(address).unwrap();
+            assert_eq!((&*found.to_string(), at.as_deref()), (path, section));
+        }
+        for bad in [
+            "../../../x",
+            "..%2F..%2F..%2Fx",
+            "%2e%2e/../../x",
+            "/README.md",
+            "//host/x.png",
+            "%2F%2Fhost/x.png",
+            r"\\host\x.png",
+            "%5C%5Chost%5Cx.png",
+            r"a/\\host\x.png",
+            "https://example.com/x",
+            "HTTPS:x",
+            "file:///etc/passwd",
+            "javascript:x",
+            "C:/x",
+            "C:x",
+            "a%00b",
+        ] {
+            assert_eq!(file.follow(bad), Err(Error::Outside), "{bad:?}");
+        }
+        #[cfg(windows)]
+        for bad in [r"..\..\..\x", "a%3Astream", r"a\..\..\x"] {
+            assert_eq!(file.follow(bad), Err(Error::Outside), "{bad:?}");
+        }
     }
 
     #[test]

@@ -81,6 +81,8 @@ struct FileTab {
     reading: bool,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
+    /// The same, in the document.
+    section: Option<String>,
     /// The ones that the editor uses. They may have changed since the file was last on the screen.
     settings: Settings,
     /// The file has a line over [`MAX_LINE_BYTES`].
@@ -101,6 +103,7 @@ impl FileTab {
             document: None,
             reading: true,
             place: None,
+            section: None,
             settings,
             long_line: false,
             scroll: None,
@@ -354,6 +357,9 @@ impl ProjectView {
                 background.timer(SETTLE).await;
                 let changes = Arc::new(watch.take());
                 let Ok((folders, files)) = this.update(cx, |this, cx| {
+                    for document in this.tabs.iter().filter_map(|t| t.document.as_ref()) {
+                        document.refresh_images(&changes, cx);
+                    }
                     // The watch may have found its limit now.
                     cx.notify();
                     let mut folders = vec![];
@@ -726,6 +732,11 @@ impl ProjectView {
         {
             go_to_place(state, place, window);
         }
+        if let Some(document) = self.document().cloned()
+            && let Some(section) = self.tabs[self.front].section.take()
+        {
+            document.go_to(section, cx);
+        }
         if self.content.is_focused(window) {
             self.focus_content(window, cx);
         }
@@ -775,6 +786,30 @@ impl ProjectView {
         }
         self.bring(ix, window, cx);
         self.read_tab(ix, place, focus, window, cx);
+    }
+
+    /// Follows a link of the document on the screen, to a file of the project or to a section.
+    fn follow(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.front) else {
+            return;
+        };
+        // An address outside the project does nothing yet.
+        let Ok((file, section)) = tab.path.follow(address) else {
+            return;
+        };
+        if file == RelPath::root() {
+            return;
+        }
+        if file != tab.path {
+            self.open_file(file, None, true, window, cx);
+        }
+        if section.is_some() {
+            self.tabs[self.front].section = section;
+            self.set_reading(true, window, cx);
+            self.settle(window, cx);
+            // The link had the keyboard, and may be off the page now.
+            self.focus_content(window, cx);
+        }
     }
 
     fn read_tab(
@@ -838,7 +873,10 @@ impl ProjectView {
                 _ if !document::is_markdown(&path.name()) => {}
                 _ if text.len() > document::MAX_BYTES => tab.document = None,
                 Some(document) => document.set_text(text, cx),
-                None => tab.document = Some(Document::new(text, cx)),
+                None => {
+                    let core = self.core.clone();
+                    tab.document = Some(Document::new(text, core, self.id, path.clone(), cx));
+                }
             }
         }
         let wrap = tab.wraps();
@@ -989,6 +1027,10 @@ impl ProjectView {
             return message(text::NO_FILE, text::NO_FILE_HINT, cx);
         };
         let (name, settings) = (tab.path.name(), self.core.settings());
+        let view = cx.weak_entity();
+        let on_link = move |address: &str, window: &mut Window, cx: &mut App| {
+            let _ = view.update(cx, |view, cx| view.follow(address, window, cx));
+        };
         match &tab.shown {
             Shown::Nothing => div(),
             Shown::Problem(e @ Error::Large(_)) => {
@@ -1011,7 +1053,7 @@ impl ProjectView {
                             .flex_1()
                             .min_h_0()
                             .font_features(settings::font_features(&settings))
-                            .child(document.view(&settings, cx)),
+                            .child(document.view(&settings, on_link, cx)),
                     ),
                     None => file
                         .when(

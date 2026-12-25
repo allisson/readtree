@@ -6842,8 +6842,10 @@ name = "readtree-core"
 version = "0.0.0"
 dependencies = [
  "gix",
+ "imagesize",
  "notify",
  "regex",
+ "usvg",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@
 mod find;
 mod git;
 mod handover;
+mod image;
 mod path;
 mod read;
 mod search;
@@ -16,6 +17,7 @@ mod watch;
 
 pub use find::Files;
 pub use handover::Given;
+pub use image::{Image, ImageKind};
 pub use path::RelPath;
 pub use read::{Entry, Kind};
 pub use search::{Found, Hit, Progress, Search};
@@ -164,6 +166,12 @@ impl Core {
     pub fn read(&self, id: ProjectId, file: &RelPath, large: bool) -> Result<String, Error> {
         let (root, named) = self.roots(id);
         read::read(&root, &named, file, large)
+    }
+
+    /// Reads an image to show in a document. An SVG comes without its references to other files.
+    pub fn image(&self, id: ProjectId, file: &RelPath) -> Result<Image, Error> {
+        let (root, named) = self.roots(id);
+        image::load(&path::resolve(&root, &named, file)?)
     }
 
     /// Watches the project folder. It takes time in a large project.
