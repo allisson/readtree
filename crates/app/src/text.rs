@@ -96,6 +96,7 @@ pub const TO: &str = "to";
 pub const NEXT_TAB: &str = "Next tab";
 pub const PREVIOUS_TAB: &str = "Previous tab";
 pub const CLOSE_TAB: &str = "Close tab";
+pub const LOAD_IMAGES: &str = "Load images";
 pub const LINK: &str = "link";
 pub const LINK_OUTSIDE: &str = "link outside the project";
 pub const LINK_BROKEN: &str = "broken link";
@@ -151,6 +152,15 @@ pub fn address(address: &str) -> String {
 
 pub fn not_opened(link: &str) -> String {
     format!("This link does not open: {}", address(link))
+}
+
+/// The sites are the ones found so far, so the text does not say that they are all.
+pub fn blocked_images(sites: &[impl AsRef<str>]) -> String {
+    let some: Vec<_> = sites.iter().take(3).map(|s| address(s.as_ref())).collect();
+    format!(
+        "This document has images from other sites, such as {}. Whoever hosts them will see your IP address.",
+        some.join(", ")
+    )
 }
 
 pub fn close_file(name: &str) -> String {

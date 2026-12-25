@@ -18,5 +18,14 @@ gix = { version = "0.91", default-features = false, features = [
 imagesize = "0.15"
 notify = "9.0.1"
 regex = "1.13"
+# Only for the remote images, in `remote.rs`. The system says which certificates to trust.
+ureq = { version = "3.6", default-features = false, features = [
+    "platform-verifier",
+    "rustls",
+] }
 # The same version that GPUI uses, so that both read an SVG the same way.
 usvg = "0.49"
+
+[dev-dependencies]
+# The server of the tests. The same version that `ureq` uses.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }

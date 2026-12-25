@@ -85,6 +85,17 @@ impl Document {
             .update(cx, |images, cx| images.refresh(changes, view, cx));
     }
 
+    /// The sites with images that load only after [`Self::load_images`].
+    pub fn blocked_sites<'a>(&self, cx: &'a App) -> &'a [SharedString] {
+        self.images.read(cx).blocked()
+    }
+
+    pub fn load_images(&self, cx: &mut App) {
+        let view = self.state.entity_id();
+        self.images
+            .update(cx, |images, cx| images.load_remote(view, cx));
+    }
+
     /// Puts the heading that `section` names at the top of the page, now or when the text shows.
     pub fn go_to(&self, section: String, cx: &mut App) {
         self.section.set(Some(section));

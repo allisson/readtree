@@ -1,14 +1,19 @@
 //! The images of one document (docs/spec.md, D4). They are read when they come to the screen.
 
 use gpui::{
-    App, Context, EntityId, Image, ImageCacheError, ImageFormat, RenderImage, SharedString,
+    App, Context, EntityId, Image, ImageCacheError, ImageFormat, RenderImage, SharedString, Task,
 };
-use readtree_core::{Changes, Core, ImageKind, ProjectId, RelPath};
-use std::collections::HashMap;
+use readtree_core::{Changes, Core, Error, ImageKind, ProjectId, RelPath, RemoteImage};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 /// Empty while the image is still being read.
 type Shown = Option<Result<Arc<RenderImage>, ImageCacheError>>;
+
+type Read = Result<readtree_core::Image, Error>;
+
+/// How many images come from other sites at the same time.
+const MAX_LOADING: usize = 4;
 
 /// shortcut: every image that was on the screen stays in memory until its tab closes. Let go of the
 /// ones far from the page if a document with many large ones ever takes too much.
@@ -18,6 +23,13 @@ pub struct Images {
     document: RelPath,
     /// By the address in the document.
     all: HashMap<SharedString, (Option<RelPath>, Shown)>,
+    /// The person asked for the images of other sites.
+    remote: bool,
+    /// The sites of the ones that did not load because nobody asked, in the order of the page.
+    blocked: Vec<SharedString>,
+    /// The ones that wait for others to load.
+    waiting: VecDeque<(SharedString, RemoteImage)>,
+    loading: usize,
 }
 
 impl Images {
@@ -39,7 +51,27 @@ impl Images {
             project,
             document,
             all: HashMap::new(),
+            remote: false,
+            blocked: vec![],
+            waiting: VecDeque::new(),
+            loading: 0,
         }
+    }
+
+    /// The sites with images that wait for the person, as far as the page was shown.
+    pub fn blocked(&self) -> &[SharedString] {
+        &self.blocked
+    }
+
+    /// Loads the images of other sites too, from now on.
+    pub fn load_remote(&mut self, view: EntityId, cx: &mut Context<Self>) {
+        self.remote = true;
+        self.blocked.clear();
+        // The page asks for them again.
+        self.all
+            .retain(|address, _| RemoteImage::parse(address).is_none());
+        App::notify(cx, view);
+        cx.notify();
     }
 
     /// The image at `address`. `view` is drawn again when it comes.
@@ -47,14 +79,29 @@ impl Images {
         if let Some((_, shown)) = self.all.get(address) {
             return shown.clone();
         }
-        // Remote ones come here too, and nothing asks for them.
         let file = self.document.follow(address).ok().map(|(file, _)| file);
-        let shown = match &file {
-            Some(file) => {
+        let shown = match (&file, RemoteImage::parse(address)) {
+            (Some(file), _) => {
                 self.read(address.clone(), file.clone(), view, cx);
                 None
             }
-            None => Some(Err(ImageCacheError::Asset("not in the project".into()))),
+            (None, Some(image)) if self.remote => {
+                self.waiting.push_back((address.clone(), image));
+                self.load_next(view, cx);
+                None
+            }
+            (None, remote) => {
+                if let Some(image) = remote {
+                    let site = SharedString::from(image.site().to_string());
+                    if !self.blocked.contains(&site) {
+                        self.blocked.push(site);
+                        // The page is being drawn now, and the notice about them is above it.
+                        let this = cx.entity();
+                        cx.defer(move |cx| this.update(cx, |_, cx| cx.notify()));
+                    }
+                }
+                Some(Err(ImageCacheError::Asset("not in the project".into())))
+            }
         };
         self.all.insert(address.clone(), (file, shown.clone()));
         shown
@@ -72,6 +119,25 @@ impl Images {
         }
     }
 
+    fn load_next(&mut self, view: EntityId, cx: &mut Context<Self>) {
+        if self.loading == MAX_LOADING {
+            return;
+        }
+        let Some((address, image)) = self.waiting.pop_front() else {
+            return;
+        };
+        self.loading += 1;
+        let shown = self.show(address, image.load(), view, cx);
+        cx.spawn(async move |this, cx| {
+            shown.await;
+            let _ = this.update(cx, |this, cx| {
+                this.loading -= 1;
+                this.load_next(view, cx);
+            });
+        })
+        .detach();
+    }
+
     fn read(
         &mut self,
         address: SharedString,
@@ -79,11 +145,23 @@ impl Images {
         view: EntityId,
         cx: &mut Context<Self>,
     ) {
-        let (core, project, svg) = (self.core.clone(), self.project, cx.svg_renderer());
+        let (core, project) = (self.core.clone(), self.project);
+        let read = async move { core.image(project, &file) };
+        self.show(address, read, view, cx).detach();
+    }
+
+    /// Puts what `read` gives in the page.
+    fn show(
+        &mut self,
+        address: SharedString,
+        read: impl Future<Output = Read> + Send + 'static,
+        view: EntityId,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let svg = cx.svg_renderer();
         let read = cx.background_executor().spawn(async move {
-            let image = core
-                .image(project, &file)
-                .map_err(|e| ImageCacheError::Asset(e.to_string().into()))?;
+            let image = read.await;
+            let image = image.map_err(|e| ImageCacheError::Asset(e.to_string().into()))?;
             let format = match image.kind {
                 ImageKind::Png => ImageFormat::Png,
                 ImageKind::Jpeg => ImageFormat::Jpeg,
@@ -103,7 +181,6 @@ impl Images {
                 }
             });
         })
-        .detach();
     }
 }
 
