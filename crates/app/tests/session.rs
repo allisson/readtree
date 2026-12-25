@@ -413,8 +413,11 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     with_home(&mut command);
     let mut app = App::start(command);
     app.tell("wait 1000");
-    app.tell("key tab tab tab tab tab");
+    // The project of before is in the sidebar again.
+    app.tell("key tab tab tab tab tab tab");
     // The first one is in the sidebar.
     let open = app.tell("find role:button label:'Open project'");
     assert_eq!(open["elements"][1]["focused"], true, "{open}");
+    // Coming back to a project changes nothing in it either.
+    assert_eq!(before, snapshot(&dir.0));
 }

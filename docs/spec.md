@@ -70,6 +70,16 @@ Rules for file tabs (P2) **[Proposed]**:
 - Ctrl+Tab goes around at the end and takes the keyboard to the file. Closing a tab leaves the keyboard in the side panel if it was there.
 - When the tabs do not fit, the row scrolls to the current one.
 
+Rules for the session and the recent projects (P5, P6) **[Proposed]**:
+
+- The projects come back in the same order, each one with its tabs, and the one that was on the screen shows. A file is read only when its tab comes to the screen.
+- The place in each file, the open folders of the tree, the searches and the width of the panel do not come back.
+- Folders given in the terminal open after the ones of the session, and the last one shows.
+- The app looks for the folders after the window opens, so a slow disk does not delay it. A project without its folder keeps its place and its tabs, with a mark in the sidebar. It offers to try again or to remove it from the sidebar, and going to it also tries again.
+- The recent projects are the last ten that were closed, the last one first. An open project is not there.
+- Without an open project, the recent ones show on the screen. Ctrl+O and the open project button list them after the folder picker, and go straight to the picker when there are none.
+- The session is a text file, `session.txt`, next to the settings. The app writes it after each change. A path with a line break, or that is not valid text, is left out.
+
 Rules for the command (P7):
 
 - It accepts one or more folders. With no argument, it only opens the app.

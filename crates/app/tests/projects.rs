@@ -203,3 +203,142 @@ fn go_to_file_reaches_every_project() {
     app.tell("key up enter");
     app.until(editor, |e| e["value"] == "two" && e["focused"] == true);
 }
+
+#[test]
+fn the_next_time_starts_where_it_stopped() {
+    let dir = TempDir::new("resume");
+    let home = TempDir::new("resume-home");
+    let folder = |name: &str| dir.0.join(name);
+    for (project, files) in [
+        ("one", &["a.txt", "b.txt", "c.txt"][..]),
+        ("two", &["d.txt"]),
+        ("gone", &["e.txt"]),
+    ] {
+        fs::create_dir(folder(project)).unwrap();
+        for file in files {
+            fs::write(folder(project).join(file), file).unwrap();
+        }
+    }
+    let start = |folders: &[&str]| {
+        let mut command = Command::new(APP);
+        command.args(folders.iter().map(|f| folder(f)));
+        set_home(&mut command, &home.0);
+        let mut app = App::start(command);
+        app.tell("wait 500");
+        app.tell("resize 1000 500");
+        app
+    };
+    let quit = |mut app: App| {
+        app.tell("quit");
+        assert!(app.child.wait().unwrap().success());
+    };
+    let labels = |app: &mut App, role: &str| -> Vec<String> {
+        let found = app.tell(&format!("find role:{role}"));
+        let found = found["elements"].as_array().unwrap().iter();
+        found.map(|e| e["label"].as_str().unwrap().into()).collect()
+    };
+    let editor = "find role:multilinetextinput";
+    let button = |label: &str| format!("find role:button label:'{label}'");
+    let file = |name: &str| format!("find role:treeitem label:{name}");
+    let tab = |name: &str| format!("find role:tab label:{name}");
+    let open = |app: &mut App, name: &str| {
+        app.until(&file(name), |e| !e.is_null());
+        app.tell(&format!("click role:treeitem label:{name}"));
+        app.until(editor, |e| e["value"] == name);
+    };
+
+    let mut app = start(&["one", "two", "gone"]);
+    open(&mut app, "e.txt");
+    app.tell(&format!("key {KEY}-1"));
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        open(&mut app, name);
+    }
+    app.tell("click role:tab label:b.txt");
+    app.until(editor, |e| e["value"] == "b.txt");
+    app.tell(&format!("key {KEY}-2"));
+    open(&mut app, "d.txt");
+    quit(app);
+
+    // One folder and one file are not there now. The others come back with nothing in the command.
+    fs::rename(folder("gone"), folder("away")).unwrap();
+    fs::remove_file(folder("one").join("a.txt")).unwrap();
+    let mut app = start(&[]);
+    app.until(editor, |e| e["value"] == "d.txt");
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    app.tell(&format!("key {KEY}-1"));
+    app.until(editor, |e| e["value"] == "b.txt");
+    assert_eq!(
+        labels(&mut app, "tab"),
+        ["a.txt", "b.txt", "c.txt", "Files", "Search"]
+    );
+    app.tell("click role:tab label:c.txt");
+    app.until(editor, |e| e["value"] == "c.txt");
+    app.tell("click role:tab label:a.txt");
+    app.until(editor, Value::is_null);
+    // A tab that was never on the screen follows the disk too.
+    fs::write(folder("one").join("a.txt"), "new").unwrap();
+    app.until(editor, |e| e["value"] == "new");
+
+    // The missing one keeps its place and its tabs, and opens when its folder is back.
+    app.until(&button("gone, unavailable"), |e| !e.is_null());
+    app.tell(&format!("key {KEY}-3"));
+    app.until(&button("Try again"), |e| !e.is_null());
+    if let Some(picture) = std::env::var_os("MISSING_PICTURE") {
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell(&format!("key {KEY}-shift-f"));
+    app.tell("click role:button label:'Try again'");
+    app.tell("wait 300");
+    quit(app);
+    let mut app = start(&[]);
+    app.until(&button("Try again"), |e| !e.is_null());
+    // The keyboard reaches the button from where it is.
+    fs::rename(folder("away"), folder("gone")).unwrap();
+    app.tell("key tab enter");
+    app.until(editor, |e| e["value"] == "e.txt");
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    assert_eq!(app.tell(&button("gone, unavailable"))["count"], 0);
+
+    // A closed project is a recent one, also the next time.
+    app.tell("click role:button label:'Close project'");
+    app.until(&button("gone"), Value::is_null);
+    quit(app);
+    let mut app = start(&["one"]);
+    app.until(&tab("c.txt"), |e| !e.is_null());
+    app.tell(&format!("key {KEY}-o"));
+    app.until("find role:listboxoption label:gone", |e| !e.is_null());
+    if let Some(picture) = std::env::var_os("RECENT_PICTURE") {
+        app.tell("wait 500");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    assert_eq!(
+        labels(&mut app, "listboxoption"),
+        ["Choose a folder…", "gone"]
+    );
+    app.tell("type gon");
+    app.tell("wait 200");
+    assert_eq!(labels(&mut app, "listboxoption"), ["gone"]);
+    app.tell("key enter");
+    app.until(&file("e.txt"), |e| !e.is_null());
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    // Without any project, the first screen has them, the last one closed first.
+    for _ in 0..3 {
+        app.tell("click role:button label:'Close project'");
+    }
+    app.until(&button("two"), |e| !e.is_null());
+    if let Some(picture) = std::env::var_os("WELCOME_PICTURE") {
+        app.tell("wait 500");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    fs::remove_dir_all(folder("two")).unwrap();
+    app.tell("click role:button label:two");
+    app.until(&button("Remove from sidebar"), |e| !e.is_null());
+    app.tell("click role:button label:'Remove from sidebar'");
+    app.until(&button("one"), |e| !e.is_null());
+    app.tell("click role:button label:one");
+    app.until(&file("b.txt"), |e| !e.is_null());
+    quit(app);
+    let mut app = start(&[]);
+    app.until(&file("b.txt"), |e| !e.is_null());
+    assert_eq!(app.tell(&button("one"))["count"], 1);
+}
