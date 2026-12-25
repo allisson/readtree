@@ -132,7 +132,7 @@ Rules for the project search (C8):
 | D3 | Follow relative links and anchors | The target file opens in a tab of the same project. `#section` and `other.md#section` scroll to the heading |
 | D4 | Show local images | Only images inside the project folder are loaded |
 
-- **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. The text is at most 760 px wide, in the middle, and follows the text size and the line height of the settings. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block.
+- **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. "Open Markdown in" of the settings says which one comes first, and changing it also changes the open tabs where the person did not choose. The text is at most 760 px wide, in the middle, and follows the document font, the text size and the line height of the settings. The code in it uses the code font. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block.
 - Find in file goes to the source, because the reading view has no search. **[Proposed]**
 - A document over 1 MB shows only its source, with a notice, because laying it out would freeze the window at each new width. **[Proposed]** On December 25, 2026, one of 958 KB took 0.9 s to show, 0.3 to 0.5 s for each new width, and the app took about 370 MB of memory. One of 34 KB took 0.07 s.
 - **Links inside the project [Proposed]:** the address must be relative, so one that starts with `/` or leaves the project does not open. A section goes to the top of the page, and opens the document in the reading view. Its name follows the rule of GitHub, and `id` and `name` in HTML also work. A name that is not there leaves the page where it is.
@@ -215,6 +215,7 @@ Options other than language, font and theme are **[Proposed]**.
 - To start empty, the projects of the last time become recent ones, without their tabs. **[Proposed]**
 - The app does not include or download fonts. The interface always uses the system font.
 - The typed name stays saved even if the font is uninstalled, and applies again when the font is back. The app may only notice it after it opens again.
+- The preview in Appearance shows some code and a sentence, each one in its font. **[Proposed]**
 - Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
 - A line is 1.3, 1.5 or 1.75 times the size of the text: compact, normal and relaxed. **[Proposed]**
 - The text size changes the code and the documents, and not the rest of the interface. After a change of the size, the line height, the wrapping or the width of the tabs, the same text stays at the top of the page.

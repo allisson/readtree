@@ -78,8 +78,8 @@ struct FileTab {
     shown: Shown,
     /// Only for Markdown. The editor in `shown` has the same text.
     document: Option<Document>,
-    /// The person did not choose the source.
-    reading: bool,
+    /// What the person chose in this tab. Without a choice, it follows the settings.
+    reading: Option<bool>,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
     /// The same, in the document.
@@ -104,7 +104,7 @@ impl FileTab {
             large: false,
             shown: Shown::Nothing,
             document: None,
-            reading: true,
+            reading: None,
             place: None,
             section: None,
             not_opened: None,
@@ -116,8 +116,13 @@ impl FileTab {
     }
 
     /// The document that shows in place of its source.
-    fn document(&self) -> Option<&Document> {
-        self.document.as_ref().filter(|_| self.reading)
+    fn document(&self, settings: &Settings) -> Option<&Document> {
+        self.document.as_ref().filter(|_| self.reads(settings))
+    }
+
+    /// `settings` are the ones of now, and not the ones that the editor uses.
+    fn reads(&self, settings: &Settings) -> bool {
+        self.reading.unwrap_or(settings.open_reading)
     }
 
     fn wraps(&self) -> bool {
@@ -331,7 +336,13 @@ impl ProjectView {
     pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active = false;
         if !self.is_missing() && self.focus.contains_focused(window, cx) {
-            self.last_focus = window.focused(cx);
+            let text = self.content_focus(cx);
+            let in_document = self.document().is_some() && text.contains_focused(window, cx);
+            // The settings may change the document for its source, or the other way.
+            self.last_focus = match in_document || text.is_focused(window) {
+                true => Some(self.content.clone()),
+                false => window.focused(cx),
+            };
         }
         self.watching = Task::ready(());
         self.watch = None;
@@ -479,7 +490,8 @@ impl ProjectView {
 
     /// The document on the screen.
     fn document(&self) -> Option<&Document> {
-        self.tabs.get(self.front)?.document()
+        let tab = self.tabs.get(self.front)?;
+        tab.document(&self.core.settings())
     }
 
     /// The text on the screen, if it is not a document.
@@ -500,15 +512,11 @@ impl ProjectView {
 
     /// Changes between the document and its source, in this tab. Each one keeps its place.
     fn set_reading(&mut self, reading: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .tabs
-            .get(self.front)
-            .is_none_or(|t| t.reading == reading)
-        {
-            return;
-        }
         self.keep_scroll(cx);
-        self.tabs[self.front].reading = reading;
+        let Some(tab) = self.tabs.get_mut(self.front) else {
+            return;
+        };
+        tab.reading = Some(reading);
         self.settle(window, cx);
         cx.notify();
     }
@@ -786,7 +794,7 @@ impl ProjectView {
         self.tabs[ix].unread = false;
         if place.is_some() {
             // It is a line of the source.
-            self.tabs[ix].reading = false;
+            self.tabs[ix].reading = Some(false);
         }
         self.bring(ix, window, cx);
         self.read_tab(ix, place, focus, window, cx);
@@ -1053,7 +1061,7 @@ impl ProjectView {
                     let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
                     Alert::warning("last-content", text).banner()
                 }))
-                .map(|file| match tab.document() {
+                .map(|file| match tab.document(&settings) {
                     Some(document) => file
                         .children(tab.not_opened.as_ref().map(|address| {
                             let close = cx.listener(|this, _, window, cx| {
@@ -1075,6 +1083,10 @@ impl ProjectView {
                                 .flex_1()
                                 .min_h_0()
                                 .font_features(settings::font_features(&settings))
+                                .when_some(
+                                    settings::installed_font(&settings.document_font, cx),
+                                    |document, font| document.font_family(font),
+                                )
                                 .child(document.view(&settings, on_link, cx)),
                         ),
                     None => file
@@ -1275,7 +1287,7 @@ impl Render for ProjectView {
                     TabBar::new("reading")
                         .segmented()
                         .small()
-                        .selected_index(usize::from(!tab.reading))
+                        .selected_index(usize::from(!tab.reads(&self.core.settings())))
                         .children([text::READING, text::SOURCE].map(|name| Tab::new().label(name)))
                         .on_click(cx.listener(|this, ix: &usize, window, cx| {
                             this.set_reading(*ix == 0, window, cx);

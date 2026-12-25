@@ -55,6 +55,9 @@ const ON_OFF: [(&str, bool); 2] = [("on", true), ("off", false)];
 /// If it opens the projects of the last time.
 const STARTS: [(&str, bool); 2] = [("resume", true), ("empty", false)];
 
+/// How a Markdown file opens: formatted, or as its source.
+const MARKDOWN: [(&str, bool); 2] = [("reading", true), ("source", false)];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub theme: Theme,
@@ -66,10 +69,14 @@ pub struct Settings {
     pub resume: bool,
     /// As the person typed it. Empty is the font of the system.
     pub code_font: String,
+    /// The same.
+    pub document_font: String,
     pub wrap_lines: bool,
     pub line_numbers: bool,
     /// In spaces: 2, 4 or 8.
     pub tab_width: u8,
+    /// Markdown opens formatted, and not as its source.
+    pub open_reading: bool,
 }
 
 impl Default for Settings {
@@ -81,9 +88,11 @@ impl Default for Settings {
             ligatures: true,
             resume: true,
             code_font: String::new(),
+            document_font: String::new(),
             wrap_lines: false,
             line_numbers: true,
             tab_width: 4,
+            open_reading: true,
         }
     }
 }
@@ -104,8 +113,10 @@ impl Settings {
                 "ligatures" => set(&mut settings.ligatures, &ON_OFF, value),
                 "when-opened" => set(&mut settings.resume, &STARTS, value),
                 "code-font" => settings.code_font = value.into(),
+                "document-font" => settings.document_font = value.into(),
                 "wrap-lines" => set(&mut settings.wrap_lines, &ON_OFF, value),
                 "line-numbers" => set(&mut settings.line_numbers, &ON_OFF, value),
+                "open-markdown-in" => set(&mut settings.open_reading, &MARKDOWN, value),
                 "tab-width" => {
                     if let Some(width) = value.parse().ok().filter(|w| TAB_WIDTHS.contains(w)) {
                         settings.tab_width = width;
@@ -124,19 +135,22 @@ impl Settings {
 
     fn to_text(&self) -> String {
         // Another line would be another setting.
-        let code_font = self.code_font.replace(['\n', '\r'], " ");
+        let one_line = |font: &str| font.replace(['\n', '\r'], " ").trim().to_string();
         format!(
             "theme = {}\ntext-size = {}\nline-height = {}\nligatures = {}\nwhen-opened = {}\n\
-             code-font = {}\nwrap-lines = {}\nline-numbers = {}\ntab-width = {}\n",
+             code-font = {}\ndocument-font = {}\nwrap-lines = {}\nline-numbers = {}\n\
+             tab-width = {}\nopen-markdown-in = {}\n",
             name_of(&THEMES, self.theme),
             self.text_size,
             name_of(&LINE_HEIGHTS, self.line_height),
             name_of(&ON_OFF, self.ligatures),
             name_of(&STARTS, self.resume),
-            code_font.trim(),
+            one_line(&self.code_font),
+            one_line(&self.document_font),
             name_of(&ON_OFF, self.wrap_lines),
             name_of(&ON_OFF, self.line_numbers),
             self.tab_width,
+            name_of(&MARKDOWN, self.open_reading),
         )
     }
 }
@@ -265,9 +279,11 @@ mod tests {
         );
         assert_eq!(read("theme = blue\ntext-size = 20"), (Theme::System, 20));
         let odd = "line-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n\
-                   wrap-lines = 1\nline-numbers = none\ntab-width = 3";
+                   document-font = C\nwrap-lines = 1\nline-numbers = none\ntab-width = 3\n\
+                   open-markdown-in = both";
         let expected = Settings {
             code_font: "A = B".into(),
+            document_font: "C".into(),
             ..Default::default()
         };
         assert_eq!(Settings::parse(odd), expected);
@@ -293,17 +309,21 @@ mod tests {
             settings.ligatures = text_size % 2 == 0;
             settings.resume = text_size % 4 < 2;
             settings.code_font = format!("Font {text_size}");
+            settings.document_font = format!("Other {text_size}");
             settings.wrap_lines = text_size % 4 == 1;
             settings.line_numbers = text_size % 3 == 1;
             settings.tab_width = TAB_WIDTHS[usize::from(text_size % 3)];
+            settings.open_reading = text_size % 4 == 2;
             save(&file, settings.clone()).unwrap();
             assert_eq!(load(&file), settings);
         }
         // A name never becomes another setting.
         settings.code_font = " Fira\nCode\r\ntheme = light ".into();
+        settings.document_font = "Lora\ntheme = light".into();
         settings.theme = Theme::Dark;
         save(&file, settings.clone()).unwrap();
         settings.code_font = "Fira Code  theme = light".into();
+        settings.document_font = "Lora theme = light".into();
         assert_eq!(load(&file), settings);
         let names = || fs::read_dir(file.parent().unwrap()).unwrap().count();
         assert_eq!(names(), 1, "only the settings are left");

@@ -56,6 +56,7 @@ pub const SYSTEM: &str = "System";
 pub const LIGHT: &str = "Light";
 pub const DARK: &str = "Dark";
 pub const CODE_FONT: &str = "Code font";
+pub const DOCUMENT_FONT: &str = "Document font";
 pub const TEXT_SIZE: &str = "Text size";
 pub const LINE_HEIGHT: &str = "Line height";
 pub const COMPACT: &str = "Compact";
@@ -70,6 +71,8 @@ pub const PREVIEW_CODE: [&str; 4] = [
     "    if step >= last && last != 0 { last } else { step + 1 }",
     "}",
 ];
+pub const PREVIEW_DOCUMENT: &str =
+    "The README of a project says what it does, how to install it and where to read more.";
 pub const READING: &str = "Reading";
 pub const WRAP_LINES: &str = "Wrap long lines";
 pub const WRAP_LINES_HINT: &str = "Avoids scrolling sideways.";
@@ -81,6 +84,9 @@ pub const SOURCE: &str = "Source";
 pub const ONLY_SOURCE: &str = "This document has more than 1 MB, so only its source shows.";
 pub const TAB_WIDTH: &str = "Tab width";
 pub const TAB_WIDTH_HINT: &str = "In spaces.";
+pub const OPEN_MARKDOWN: &str = "Open Markdown in";
+pub const OPEN_MARKDOWN_HINT: &str =
+    "A tab where you chose Reading or Source stays with that choice.";
 pub const SHORTCUTS: &str = "Shortcuts";
 pub const FIND_IN_FILE: &str = "Find in file";
 pub const SEARCH_PROJECT: &str = "Search in project";
@@ -121,7 +127,7 @@ pub fn text_size_hint(min: u8, max: u8) -> String {
 }
 
 /// About the font that the person typed.
-pub fn code_font(name: &str, found: bool) -> String {
+pub fn typed_font(name: &str, found: bool) -> String {
     match (name, found) {
         ("", _) => {
             "Type the name of an installed font. Leave it empty to use the one of the system."

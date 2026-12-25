@@ -107,6 +107,10 @@ fn the_settings_apply_at_once_and_stay() {
     app.tell("type 'No Such = Font '");
     let font = "find role:textinput label:'Code font'";
     app.until(font, |e| e["value"] == "No Such = Font ");
+    app.tell("click role:textinput label:'Document font'");
+    app.tell("type Neither");
+    let document_font = "find role:textinput label:'Document font'";
+    app.until(document_font, |e| e["value"] == "Neither");
     if let Some(picture) = std::env::var_os("SETTINGS_PICTURE") {
         app.tell("wait 300");
         app.tell(&format!("screenshot '{}'", picture.display()));
@@ -146,7 +150,8 @@ fn the_settings_apply_at_once_and_stay() {
         quit(app),
         "theme = system\ntext-size = 14\nline-height = relaxed\nligatures = off\n\
          when-opened = empty\ncode-font = No Such = Font\n\
-         wrap-lines = off\nline-numbers = on\ntab-width = 4\n"
+         document-font = Neither\nwrap-lines = off\nline-numbers = on\ntab-width = 4\n\
+         open-markdown-in = reading\n"
     );
 
     // It starts empty, and the project is a recent one. The other choices are the same.
@@ -167,6 +172,7 @@ fn the_settings_apply_at_once_and_stay() {
         !e.is_null()
     });
     app.until(font, |e| e["value"] == "");
+    app.until(document_font, |e| e["value"] == "");
     // Going to a project closes the settings.
     app.tell(&format!("key {KEY}-1"));
     app.until(FOLD, |e| {
@@ -175,8 +181,8 @@ fn the_settings_apply_at_once_and_stay() {
     assert_eq!(
         quit(app),
         "theme = system\ntext-size = 14\nline-height = normal\nligatures = on\n\
-         when-opened = resume\ncode-font = \n\
-         wrap-lines = off\nline-numbers = on\ntab-width = 4\n"
+         when-opened = resume\ncode-font = \ndocument-font = \n\
+         wrap-lines = off\nline-numbers = on\ntab-width = 4\nopen-markdown-in = reading\n"
     );
     assert_eq!(before, snapshot(&dir.0));
 }
