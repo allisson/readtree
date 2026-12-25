@@ -58,9 +58,40 @@ pub fn build(base: &Path) -> PathBuf {
     fs::create_dir_all(base.join("outside")).unwrap();
     fs::write(base.join("outside/secret.txt"), "secret").unwrap();
     let write = |name: &str, bytes: &[u8]| fs::write(project.join(name), bytes).unwrap();
+    let computer = format!("//{OTHER_COMPUTER}/share/a.png");
+    let addresses = [
+        "https://example.com/a.png",
+        "//example.com/b.png",
+        &computer,
+        "%2F%2F192.0.2.1%2Fshare%2Fa.png",
+        "file:///etc/passwd",
+        "../outside/drawing.svg",
+        "out-svg",
+        "out-computer-file",
+        "pipe",
+        "denied.txt",
+        "src",
+        "missing.png",
+        "traps.svg",
+    ];
+    let images: String = addresses.map(|a| format!("![{a}]({a})\n")).concat();
+    write("README.md", format!("# Hello\n\n{images}").as_bytes());
+    // It is inside the project, and names files that are not.
+    let secret = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                  <path fill='#123456' d='M0 0h9v9z'/></svg>";
+    fs::write(base.join("outside/drawing.svg"), secret).unwrap();
+    let secret = base.join("outside/drawing.svg");
+    let names = [
+        secret.to_str().unwrap(),
+        "../outside/drawing.svg",
+        &computer,
+    ];
+    let names = names.map(|a| format!("<image width='9' height='9' href='{a}'/>"));
+    let traps = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                 <path fill='#abcdef' d='M0 0h5v5z'/>";
     write(
-        "README.md",
-        b"# Hello\n\n![remote](https://example.com/a.png) ![host](//example.com/b.png)\n",
+        "traps.svg",
+        format!("{traps}{}</svg>", names.concat()).as_bytes(),
     );
     write("src/main.rs", b"fn main() {\n    println!(\"hi\");\n}\n");
     write("src/deep/er/last.txt", b"last\n");
@@ -101,6 +132,7 @@ pub fn build(base: &Path) -> PathBuf {
         "out-relative",
         false,
     );
+    l(&join(&["..", "outside", "drawing.svg"]), "out-svg", false);
     l(
         base.join("outside/secret.txt").to_str().unwrap(),
         "out-absolute",

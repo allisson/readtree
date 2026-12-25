@@ -1,15 +1,17 @@
 //! The reading view of a Markdown file (docs/spec.md, section 4.3).
 
-use crate::{language, settings};
+use crate::images::Images;
+use crate::project::after_drawing;
+use crate::{heading, language, settings};
 use gpui::prelude::*;
 use gpui::{
-    App, ElementId, Entity, FocusHandle, ImageCacheError, ImageSource, KeyDownEvent, ListOffset,
-    Role, ScrollEvent, Window, canvas, div, px, relative,
+    AnyElement, App, ClickEvent, ElementId, Entity, FocusHandle, ImageSource, KeyDownEvent,
+    ListOffset, MouseButton, Role, ScrollEvent, SharedString, Window, canvas, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState};
-use readtree_core::Settings;
+use gpui_kit::component::text::{CaretAffinity, MarkdownExtensions, TextView, TextViewState};
+use readtree_core::{Changes, Core, ProjectId, RelPath, Settings};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -30,6 +32,9 @@ pub struct Document {
     state: Entity<TextViewState>,
     /// Where the page was before the last change of the text, until the new one shows.
     top: Rc<Cell<Option<ListOffset>>>,
+    /// The section to go to, when the text shows.
+    section: Rc<Cell<Option<String>>>,
+    images: Entity<Images>,
     /// The text starts with YAML, which would show as a heading.
     yaml: bool,
 }
@@ -39,13 +44,22 @@ pub fn is_markdown(file: &str) -> bool {
 }
 
 impl Document {
-    pub fn new(text: &str, cx: &mut App) -> Self {
-        let state = cx.new(|cx| TextViewState::markdown(text, cx));
+    pub fn new(
+        text: &str,
+        core: Arc<Core>,
+        project: ProjectId,
+        file: RelPath,
+        cx: &mut App,
+    ) -> Self {
+        // It says where a heading is on the screen.
+        let state = cx.new(|cx| TextViewState::markdown(text, cx).hit_testable(true));
         // GPUI Kit leaves it out of the Tab order.
         let _ = state.read(cx).focus_handle().clone().tab_stop(true);
         Self {
             state,
             top: Rc::default(),
+            section: Rc::default(),
+            images: cx.new(|cx| Images::new(core, project, file, cx)),
             yaml: text.starts_with("---"),
         }
     }
@@ -62,7 +76,57 @@ impl Document {
         self.state.update(cx, |state, cx| state.set_text(text, cx));
     }
 
-    pub fn view(&self, settings: &Settings, cx: &App) -> impl IntoElement + use<> {
+    /// Reads again the images that `changes` reach.
+    pub fn refresh_images(&self, changes: &Changes, cx: &mut App) {
+        let view = self.state.entity_id();
+        self.images
+            .update(cx, |images, cx| images.refresh(changes, view, cx));
+    }
+
+    /// Puts the heading that `section` names at the top of the page, now or when the text shows.
+    pub fn go_to(&self, section: String, cx: &mut App) {
+        self.section.set(Some(section));
+        self.state.update(cx, |_, cx| cx.notify());
+    }
+
+    fn show_section(&self, section: &str, window: &mut Window, cx: &mut App) {
+        let state = self.state.clone();
+        let list = state.read(cx).list_state().clone();
+        let text = state.read(cx).rendered_text();
+        let source = text.source();
+        let Some(start) = heading::find(source, section) else {
+            // As in a browser, and `#top` is a common name.
+            if section.is_empty() || section == "top" {
+                list.scroll_to(ListOffset::default());
+            }
+            return;
+        };
+        let Some(shown) = text.range_for_source(start..source.len()) else {
+            return;
+        };
+        // This stops when the heading is at the bottom of the page, so the rest comes after it is drawn.
+        state.update(cx, |state, cx| {
+            let _ = state.reveal_range(shown.start..shown.start, cx);
+        });
+        after_drawing(window, move |_, cx| {
+            state.update(cx, |state, cx| {
+                let at = state.bounds_for_source_offset(start, CaretAffinity::Downstream);
+                if let Some(at) = at {
+                    let top = list.viewport_bounds().top() + px(8.);
+                    list.scroll_by(at.top() - top);
+                    cx.notify();
+                }
+            });
+        });
+    }
+
+    /// `on_link` gets the address of a link that the person follows.
+    pub fn view(
+        &self,
+        settings: &Settings,
+        on_link: impl Fn(&str, &mut Window, &mut App) + Send + Sync + 'static,
+        cx: &App,
+    ) -> AnyElement {
         let list = self.state.read(cx).list_state().clone();
         let margin = |id: &'static str| {
             let (list, state) = (list.clone(), self.state.clone());
@@ -82,11 +146,20 @@ impl Document {
             .selectable(true)
             .scrollable(true)
             // Without these two, GPUI Kit would load any address and open any link.
-            .image_source(|_| {
-                let error = ImageCacheError::Asset("not loaded".into());
-                ImageSource::Custom(Arc::new(move |_, _| Some(Err(error.clone()))))
+            .image_source({
+                let (images, view) = (self.images.clone(), self.state.entity_id());
+                move |address| {
+                    let (images, address) = (images.clone(), SharedString::from(address.to_string()));
+                    ImageSource::Custom(Arc::new(move |_, cx| {
+                        images.update(cx, |images, cx| images.get(&address, view, cx))
+                    }))
+                }
             })
-            .on_link_click(|_, _, _, _| {})
+            .on_link_click(move |address, event, window, cx| {
+                if !matches!(event, ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {
+                    on_link(address, window, cx);
+                }
+            })
             .text_size(px(settings.text_size.into()))
             .line_height(relative(settings::lines(settings)))
             .px_6()
@@ -94,11 +167,15 @@ impl Document {
         let keep = {
             let (this, list) = (self.clone(), list.clone());
             // The text view goes back to the start when it lays out the new text, right before this.
-            let keep = move |_, _: &mut Window, cx: &mut App| {
-                if !this.state.read(cx).is_parsing()
-                    && let Some(top) = this.top.take()
-                {
+            let keep = move |_, window: &mut Window, cx: &mut App| {
+                if this.state.read(cx).is_parsing() {
+                    return;
+                }
+                if let Some(top) = this.top.take() {
                     list.scroll_to(top);
+                }
+                if let Some(section) = this.section.take() {
+                    this.show_section(&section, window, cx);
                 }
             };
             canvas(keep, |_, _, _, _| {}).absolute()
@@ -143,5 +220,6 @@ impl Document {
             .child(margin("left-margin"))
             .child(div().w(px(MAX_WIDTH)).min_w_0().h_full().child(text))
             .child(margin("right-margin"))
+            .into_any_element()
     }
 }

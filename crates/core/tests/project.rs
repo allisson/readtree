@@ -2,7 +2,8 @@ mod common;
 
 use common::{TempDir, build, snapshot};
 use readtree_core::{
-    Core, Entry, Error, Hit, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress, ProjectId, RelPath,
+    Core, Entry, Error, Hit, ImageKind, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress,
+    ProjectId, RelPath,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -128,6 +129,30 @@ fn reads_only_what_is_in_the_project() {
     {
         assert_eq!(o.read("pipe"), Err(Error::NotAFile));
         assert_eq!(o.read("denied.txt"), Err(Error::NoPermission));
+    }
+}
+
+#[test]
+fn an_image_shows_only_what_is_in_the_project() {
+    let o = open("image");
+    let image = |path: &str| o.core.image(o.id, &RelPath::parse(path).unwrap());
+    let traps = image("traps.svg").unwrap();
+    assert_eq!(traps.kind, ImageKind::Svg);
+    let traps = String::from_utf8(traps.bytes).unwrap();
+    assert!(traps.contains("#abcdef") && !traps.contains("#123456"));
+    assert!(!traps.contains("<image"), "{traps}");
+    for (path, error) in [
+        ("out-svg", Error::Outside),
+        ("out-computer-file", Error::Outside),
+        ("missing.png", Error::NotFound),
+        ("src", Error::NotAFile),
+        ("binary.bin", Error::Binary),
+        #[cfg(unix)]
+        ("pipe", Error::NotAFile),
+        #[cfg(unix)]
+        ("denied.txt", Error::NoPermission),
+    ] {
+        assert_eq!(image(path), Err(error), "{path}");
     }
 }
 

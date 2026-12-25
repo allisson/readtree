@@ -3,6 +3,8 @@
 
 mod document;
 mod go_to;
+mod heading;
+mod images;
 mod language;
 mod picker;
 mod project;

@@ -15,5 +15,8 @@ gix = { version = "0.91", default-features = false, features = [
     "sha1",
     "sha256",
 ] }
+imagesize = "0.15"
 notify = "9.0.1"
 regex = "1.13"
+# The same version that GPUI uses, so that both read an SVG the same way.
+usvg = "0.49"

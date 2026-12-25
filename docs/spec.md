@@ -135,12 +135,14 @@ Rules for the project search (C8):
 - **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. The text is at most 760 px wide, in the middle, and follows the text size and the line height of the settings. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block.
 - Find in file goes to the source, because the reading view has no search. **[Proposed]**
 - A document over 1 MB shows only its source, with a notice, because laying it out would freeze the window at each new width. **[Proposed]** On December 25, 2026, one of 958 KB took 0.9 s to show, 0.3 to 0.5 s for each new width, and the app took about 370 MB of memory. One of 34 KB took 0.07 s.
+- **Links inside the project [Proposed]:** the address must be relative, so one that starts with `/` or leaves the project does nothing. A section goes to the top of the page, and opens the document in the reading view. Its name follows the rule of GitHub, and `id` and `name` in HTML also work. A name that is not there leaves the page where it is.
+- **Local images [Proposed]:** PNG, JPEG, GIF, WebP and SVG, up to 20 MB and 40 million pixels. A GIF with more than that in all its frames shows only the first one. An image that changes on the disk changes on the page.
 - An image that did not load shows its alternative text.
 - External links open outside the app, after a click, and only with the `http`, `https` and `mailto` schemes. Any other scheme does not open, and the address stays visible.
 - Remote images start blocked, with the address visible. A "Load images" button loads the ones in that document. Until the click, the app makes no request.
 - **Rules for loading them [Proposed]:** the choice lasts while the tab is open and is not saved. Only `https` addresses load, including after a redirect. The request carries no cookies and does not say which document asked. Size and time have a limit, and nothing is written to disk. Whoever hosts the image sees the IP address of the person, and the button says so.
 - HTML inside Markdown is sanitized. Scripts never run.
-- An SVG shows only what is inside it. The core removes its references to other files and addresses before the app draws it.
+- An SVG shows only what is inside it. The core removes its references to other files and addresses before the app draws it. An SVG inside another does not show. One that repeats itself too many times, or has more than 64 levels, does not show, because a few hundred bytes could take all the memory or end the app. The same happens when a `<style>` refers to a mask or a marker. **[Proposed]**
 - `<details>` shows open, and GitHub alerts show as quotes. **[Proposed]**
 
 ### 4.4 Git changes
@@ -230,7 +232,7 @@ This is the core promise of the product and must be verified by a test.
 4. Reading the status does not write the index. The regular `git status` command may update `.git/index`; the app must not.
 5. These files live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
 6. Symbolic links that point outside the project folder show in the tree but are not followed. Section 4.2 covers links that stay inside.
-7. The core reads outside the project folder only for Git: the repository data of a subfolder or worktree, and the user's and the system's Git configuration, ignore and attributes files. The system configuration can define `core.autocrlf`, and its location depends on how Git was installed: the core looks for it without running `git`. The interface cannot request those paths.
+7. The core reads outside the project folder only for the fonts of the system, which the text of an SVG needs, and for Git: the repository data of a subfolder or worktree, and the user's and the system's Git configuration, ignore and attributes files. The system configuration can define `core.autocrlf`, and its location depends on how Git was installed: the core looks for it without running `git`. The interface cannot request those paths.
 8. Only the core adds a project, from the system folder picker, the terminal command, or the session and recent projects it saved itself. The interface refers to a project by an identifier and to a file by its path inside that project, never by an absolute path. **[Proposed]**
 9. A path that comes from the project, such as an image address or the target of a symbolic link, is checked as text before any disk call. A path that names another computer (`//host/file`, `\\host\file`) is always refused, and an address in Markdown must be relative. On Windows, only looking up such a path already connects to that computer, and may offer the user's credentials to it. **[Proposed]**
 

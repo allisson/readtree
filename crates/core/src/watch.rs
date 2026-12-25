@@ -32,6 +32,11 @@ impl Changes {
         self.parents.contains(folder.as_path()) || self.at(folder.as_path())
     }
 
+    /// The content of `file` may be different, but not because of the target of a link.
+    pub fn reach(&self, file: &RelPath) -> bool {
+        self.at(file.as_path())
+    }
+
     /// The content of `path` may be different.
     pub(crate) fn at(&self, path: &Path) -> bool {
         path.ancestors().any(|p| self.paths.contains(p))
