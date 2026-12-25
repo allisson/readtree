@@ -5,8 +5,8 @@ use crate::window::{CloseProject, NextPanel, PreviousPanel};
 use crate::{language, outside, search::SearchPanel, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Point, Role,
-    ScrollHandle, SharedString, Subscription, Task, Window, div, px, relative,
+    App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels,
+    Point, Role, ScrollHandle, SharedString, Subscription, Task, Window, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
@@ -411,8 +411,10 @@ impl ProjectView {
                     let read = background
                         .spawn(async move { core.read_changed(project, &changes, &path, large) });
                     let Some(read) = read.await else { continue };
-                    let updated =
-                        this.update_in(cx, |this, window, cx| this.show(&file, read, window, cx));
+                    let formatted = can_show(&file, &read, &background).await;
+                    let updated = this.update_in(cx, |this, window, cx| {
+                        this.show(&file, read, formatted, window, cx)
+                    });
                     if updated.is_err() {
                         return;
                     }
@@ -843,12 +845,13 @@ impl ProjectView {
             .spawn(async move { core.read(project, &file, large) });
         self.tabs[ix].opening = cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
+            let formatted = can_show(&path, &read, cx.background_executor()).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let Some(ix) = this.tabs.iter().position(|t| t.path == path) else {
                     return;
                 };
                 this.tabs[ix].place = place;
-                this.show(&path, read, window, cx);
+                this.show(&path, read, formatted, window, cx);
                 // Meanwhile the person may have gone to another tab or project.
                 match focus && this.front == ix {
                     true if this.active => this.focus_content(window, cx),
@@ -866,11 +869,13 @@ impl ProjectView {
         self.open_file(path, place, true, window, cx);
     }
 
-    /// A file that already shows keeps its place and, after an error, its last content.
+    /// A file that already shows keeps its place and, after an error, its last content. `formatted` when
+    /// it may show as a document.
     fn show(
         &mut self,
         path: &RelPath,
         read: Result<String, Error>,
+        formatted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -884,8 +889,7 @@ impl ProjectView {
         if let Ok(text) = &read {
             tab.long_line = text.split('\n').any(|line| line.len() > MAX_LINE_BYTES);
             match &mut tab.document {
-                _ if !document::is_markdown(&path.name()) => {}
-                _ if text.len() > document::MAX_BYTES => tab.document = None,
+                _ if !formatted => tab.document = None,
                 Some(document) => document.set_text(text, cx),
                 None => {
                     let core = self.core.clone();
@@ -1112,6 +1116,17 @@ impl ProjectView {
                         ),
                 }),
         }
+    }
+}
+
+async fn can_show(
+    file: &RelPath,
+    read: &Result<String, Error>,
+    background: &BackgroundExecutor,
+) -> bool {
+    match read {
+        Ok(text) => document::can_show(file, text, background).await,
+        Err(_) => false,
     }
 }
 

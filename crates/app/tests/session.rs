@@ -141,8 +141,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             .is_ok_and(|r| !r.as_os_str().is_empty() && r.iter().all(|name| name != ".git"))
     };
     let rows = before.keys().filter(shown).count();
-    // Windows has the fewest: the fixture has 33 that every system can create.
-    assert!(rows >= 33, "{rows}");
+    // Windows has the fewest: the fixture has 43 that every system can create.
+    assert!(rows >= 43, "{rows}");
     for _ in 0..rows {
         app.tell("key down enter");
         app.tell("wait 100");

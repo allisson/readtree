@@ -81,7 +81,8 @@ pub const NOT_WRAPPED: &str =
 pub const LINE_NUMBERS: &str = "Line numbers";
 pub const SOURCE: &str = "Source";
 /// The size is `MAX_BYTES` in `document.rs`.
-pub const ONLY_SOURCE: &str = "This document has more than 1 MB, so only its source shows.";
+pub const ONLY_SOURCE: &str =
+    "This document has more than 1 MB or is too complex, so only its source shows.";
 pub const TAB_WIDTH: &str = "Tab width";
 pub const TAB_WIDTH_HINT: &str = "In spaces.";
 pub const OPEN_MARKDOWN: &str = "Open Markdown in";

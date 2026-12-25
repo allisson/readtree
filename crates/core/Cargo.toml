@@ -16,6 +16,8 @@ gix = { version = "0.91", default-features = false, features = [
     "sha256",
 ] }
 imagesize = "0.15"
+# The same version that GPUI Kit uses, so that both read a document the same way.
+markdown = "1.0.0"
 notify = "9.0.1"
 regex = "1.13"
 # Only for the remote images, in `remote.rs`. The system says which certificates to trust.
