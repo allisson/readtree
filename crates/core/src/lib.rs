@@ -20,7 +20,7 @@ pub use settings::{Settings, TEXT_SIZES, Theme};
 pub use watch::{Changes, Watch};
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, RwLock, Weak};
 use std::{fmt, io};
 
 /// A file over this size opens only after the person agrees (docs/spec.md, section 6).
@@ -127,9 +127,10 @@ impl Core {
         read::list(&root, &named, folder)
     }
 
-    /// Lists every file of the project, to find one by its name. It takes time in a large project.
-    pub fn files(&self, id: ProjectId) -> Result<Files, Error> {
-        find::files(&self.roots(id).0)
+    /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops
+    /// when nothing else holds `wanted`.
+    pub fn files(&self, id: ProjectId, wanted: &Weak<()>) -> Result<Files, Error> {
+        find::files(&self.roots(id).0, wanted)
     }
 
     /// Searches the files of the project for a text, on other threads. Dropping the result stops it.
@@ -170,7 +171,7 @@ impl Core {
     }
 
     fn with<R>(&self, id: ProjectId, f: impl FnOnce(&Project) -> R) -> R {
-        // An id only comes from `open`, and projects are never removed, so it always exists.
+        // An id only comes from `open`, and a closed project keeps its place, so it always exists.
         f(&self.projects.read().unwrap()[id.0])
     }
 }

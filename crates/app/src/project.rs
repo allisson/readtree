@@ -1,0 +1,840 @@
+//! One open project: its tree, its search and its open file. It keeps its place while another one shows.
+
+use crate::window::{NextPanel, PreviousPanel};
+use crate::{go_to::GoTo, language, search::SearchPanel, text};
+use gpui::prelude::*;
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, SharedString,
+    Subscription, Task, Window, div, px, relative,
+};
+use gpui_kit::base::actions::Confirm;
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Over this size a file opens without colors (docs/spec.md, section 6).
+const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
+
+/// A program often changes many files at once. This waits for the others before it reads again.
+const SETTLE: Duration = Duration::from_millis(100);
+
+/// How much one press of an arrow key moves the divider between the panels.
+const DIVIDER_STEP: Pixels = px(20.);
+
+/// A file or folder already listed. Its place in `ProjectView::nodes` is its id in the tree.
+struct Node {
+    entry: Entry,
+    expanded: bool,
+    children: Option<Result<Vec<usize>, Error>>,
+}
+
+enum Shown {
+    Nothing,
+    /// With an error, the file could not be read again and this is its last content.
+    File(RelPath, Entity<EditorState>, Option<Error>),
+    /// The name of the file that did not open.
+    Problem(SharedString, Error),
+}
+
+/// Where a result of the project search is in its file.
+pub struct Place {
+    /// Starts at zero.
+    pub line: usize,
+    /// In bytes.
+    pub columns: Range<usize>,
+    pub term: String,
+    pub match_case: bool,
+}
+
+pub struct ProjectView {
+    core: Arc<Core>,
+    id: ProjectId,
+    /// Its place among the colors of the sidebar.
+    pub color: usize,
+    /// The one of its button in the sidebar.
+    pub button: FocusHandle,
+    /// The project folder is the first one.
+    nodes: Vec<Node>,
+    tree: Entity<TreeState>,
+    file: Option<RelPath>,
+    /// `file` may be a large one: the person agreed to it, or it grew after it opened.
+    large: bool,
+    shown: Shown,
+    /// Dropping it cancels the file that was still opening.
+    opening: Task<()>,
+    /// Empty until the watch starts, which takes time in a large project.
+    watch: Option<Arc<Watch>>,
+    /// Dropping it stops the watch.
+    watching: Task<()>,
+    go_to: Option<Entity<GoTo>>,
+    search: Option<Entity<SearchPanel>>,
+    /// The side panel shows the search, and not the files.
+    searching: bool,
+    side_hidden: bool,
+    /// Every project has the same width.
+    panels: Entity<ResizableState>,
+    divider: FocusHandle,
+    /// The project on the screen. Only this one watches the disk.
+    active: bool,
+    /// What had the keyboard when another project came to the screen.
+    last_focus: Option<FocusHandle>,
+    /// The text size when the file was last on the screen.
+    text_size: Pixels,
+    focus: FocusHandle,
+    _tree_events: Subscription,
+}
+
+impl ProjectView {
+    pub fn new(
+        core: Arc<Core>,
+        id: ProjectId,
+        color: usize,
+        panels: Entity<ResizableState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let tree = cx.new(|cx| TreeState::new(cx));
+        // GPUI Kit leaves the tree out of the Tab order.
+        let _ = tree.focus_handle(cx).tab_stop(true);
+        let events = cx.subscribe_in(&tree, window, Self::on_tree_event);
+        let root = Node {
+            entry: Entry {
+                name: core.name(id),
+                path: RelPath::root(),
+                kind: Kind::Folder,
+                ignored: false,
+            },
+            expanded: true,
+            children: None,
+        };
+        let mut view = Self {
+            core,
+            id,
+            color,
+            button: cx.focus_handle().tab_stop(true),
+            nodes: vec![root],
+            tree,
+            file: None,
+            large: false,
+            shown: Shown::Nothing,
+            opening: Task::ready(()),
+            watch: None,
+            watching: Task::ready(()),
+            go_to: None,
+            search: None,
+            searching: false,
+            side_hidden: false,
+            panels,
+            divider: cx.focus_handle().tab_stop(true),
+            active: false,
+            last_focus: None,
+            text_size: cx.theme().mono_font_size,
+            focus: cx.focus_handle(),
+            _tree_events: events,
+        };
+        view.load(0, window, cx);
+        view
+    }
+
+    pub fn id(&self) -> ProjectId {
+        self.id
+    }
+
+    pub fn name(&self) -> SharedString {
+        self.nodes[0].entry.name.clone().into()
+    }
+
+    /// The system does not report every change of the disk.
+    pub fn is_partial(&self) -> bool {
+        self.watch.as_ref().is_some_and(|w| w.is_partial())
+    }
+
+    /// The project comes to the screen, as it was, and takes the keyboard.
+    pub fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.active = true;
+        self.fit_text_size(window, cx);
+        // It starts by reading again what may have changed meanwhile.
+        self.start_watch(window, cx);
+        match self.last_focus.take() {
+            Some(last) => last.focus(window, cx),
+            None if self.side_hidden => self.focus_content(window, cx),
+            None => self.tree.update(cx, |tree, cx| tree.focus(window, cx)),
+        }
+        cx.notify();
+    }
+
+    pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.active = false;
+        if self.focus.contains_focused(window, cx) {
+            self.last_focus = window.focused(cx);
+        }
+        self.watching = Task::ready(());
+        self.watch = None;
+    }
+
+    pub fn on_window_active(&self) {
+        if let Some(watch) = self.watch.as_ref().filter(|w| w.is_partial()) {
+            watch.refresh();
+        }
+    }
+
+    fn start_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (core, project) = (self.core.clone(), self.id);
+        self.watching = cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let start = background.spawn({
+                let core = core.clone();
+                async move { Arc::new(core.watch(project)) }
+            });
+            let watch = start.await;
+            let _ = this.update(cx, |this, cx| {
+                this.watch = Some(watch.clone());
+                cx.notify();
+            });
+            loop {
+                watch.changed().await;
+                background.timer(SETTLE).await;
+                let changes = watch.take();
+                let Ok((folders, file, large)) = this.update(cx, |this, cx| {
+                    // The watch may have found its limit now.
+                    cx.notify();
+                    let mut folders = vec![];
+                    this.changed_folders(0, &changes, &mut folders);
+                    (folders, this.file.clone(), this.large)
+                }) else {
+                    return;
+                };
+                let core = core.clone();
+                let read = background.spawn(async move {
+                    let list = |(ix, path)| (ix, core.list(project, &path));
+                    let listed: Vec<_> = folders.into_iter().map(list).collect();
+                    let read = file.and_then(|file| {
+                        let read = core.read_changed(project, &changes, &file, large)?;
+                        Some((file, read))
+                    });
+                    (listed, read)
+                });
+                let (listed, read) = read.await;
+                let updated = this.update_in(cx, |this, window, cx| {
+                    let mut different = false;
+                    for (ix, listed) in listed {
+                        different |= this.set_children(ix, listed);
+                    }
+                    if different {
+                        this.refresh_tree(cx);
+                    }
+                    if let Some((file, read)) = read.filter(|(f, _)| this.file.as_ref() == Some(f))
+                    {
+                        this.show(file, read, window, cx);
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The folders already listed that `changes` reach, from `ix` down.
+    fn changed_folders(&self, ix: usize, changes: &Changes, found: &mut Vec<(usize, RelPath)>) {
+        let Node {
+            entry,
+            expanded,
+            children,
+        } = &self.nodes[ix];
+        // One without children may be loading a list that is already old.
+        if (children.is_some() || *expanded) && changes.in_folder(&entry.path) {
+            found.push((ix, entry.path.clone()));
+        }
+        for &child in children.iter().flatten().flatten() {
+            self.changed_folders(child, changes, found);
+        }
+    }
+
+    pub fn go_to_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (view, core, id) = (cx.weak_entity(), self.core.clone(), self.id);
+        let go_to = self
+            .go_to
+            .get_or_insert_with(|| cx.new(|cx| GoTo::new(view, core, id, window, cx)));
+        go_to.update(cx, |go_to, cx| go_to.open(window, cx));
+    }
+
+    pub fn find_in_file(&mut self, cx: &mut Context<Self>) {
+        if let Shown::File(_, state, _) = &self.shown {
+            state.update(cx, |state, cx| state.open_search(false, cx));
+        }
+    }
+
+    pub fn search_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.searching = true;
+        self.side_hidden = false;
+        let panel = self.search_panel(window, cx);
+        panel.update(cx, |panel, cx| panel.focus(window, cx));
+        cx.notify();
+    }
+
+    pub fn toggle_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.side_hidden = !self.side_hidden;
+        if self.side_hidden {
+            // The keyboard may be in the panel, and shortcuts stop working if its place goes away.
+            self.focus_content(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// With the mouse, GPUI Kit moves the divider. This is for the keyboard.
+    fn on_divider_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = match event.keystroke.key.as_str() {
+            "left" => -DIVIDER_STEP,
+            "right" => DIVIDER_STEP,
+            _ => return,
+        };
+        cx.stop_propagation();
+        self.panels.update(cx, |panels, cx| {
+            if let Some(&size) = panels.sizes().first() {
+                panels.resize_panel(0, size + step, window, cx);
+            }
+        });
+    }
+
+    fn content_focus(&self, cx: &App) -> FocusHandle {
+        match &self.shown {
+            Shown::File(_, state, _) => state.focus_handle(cx),
+            _ => self.focus.clone(),
+        }
+    }
+
+    fn focus_content(&self, window: &mut Window, cx: &mut App) {
+        self.content_focus(cx).focus(window, cx);
+    }
+
+    /// Keeps the same line at the top after the text size changes, here or with another project on the screen.
+    pub fn fit_text_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let new = cx.theme().mono_font_size;
+        let old = std::mem::replace(&mut self.text_size, new);
+        if old == new {
+            return;
+        }
+        if let Shown::File(_, state, _) = &self.shown {
+            // The editor rounds the height of a line, 1.5 times the size.
+            let height = |size: Pixels| (size * 1.5).round();
+            let mut scroll = state.read(cx).scroll_offset();
+            scroll.y *= height(new) / height(old);
+            let state = state.clone();
+            state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
+            // Near the end, the first call stops at the old height of the text.
+            after_drawing(window, move |_, cx| {
+                // After another change, only the last one is right.
+                if cx.theme().mono_font_size == new {
+                    state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
+                }
+            });
+        }
+    }
+
+    fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPanel> {
+        let (view, core, id) = (cx.weak_entity(), self.core.clone(), self.id);
+        self.search
+            .get_or_insert_with(|| cx.new(|cx| SearchPanel::new(view, core, id, window, cx)))
+            .clone()
+    }
+
+    fn on_tree_event(
+        &mut self,
+        _: &Entity<TreeState>,
+        event: &TreeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (TreeEvent::Expanded(id) | TreeEvent::Collapsed(id)) = event;
+        let Some(ix) = node_index(id) else { return };
+        self.nodes[ix].expanded = matches!(event, TreeEvent::Expanded(_));
+        // After an error, opening the folder again tries again.
+        if self.nodes[ix].expanded && !matches!(self.nodes[ix].children, Some(Ok(_))) {
+            self.load(ix, window, cx);
+        }
+    }
+
+    /// Lists one folder outside the interface thread.
+    fn load(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (core, project) = (self.core.clone(), self.id);
+        let path = self.nodes[ix].entry.path.clone();
+        let listed = cx
+            .background_executor()
+            .spawn(async move { core.list(project, &path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let listed = listed.await;
+            let _ = this.update(cx, |this, cx| {
+                // The same folder may have loaded twice.
+                let loaded = matches!(this.nodes[ix].children, Some(Ok(_)));
+                if !loaded && this.set_children(ix, listed) {
+                    this.refresh_tree(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Keeps the nodes that are still there, with what is open inside them. False if nothing is different.
+    ///
+    /// shortcut: a node that goes away stays in `nodes`, unused, until the project closes. Reuse its
+    /// place if a folder that changes all day ever takes too much memory.
+    fn set_children(&mut self, ix: usize, listed: Result<Vec<Entry>, Error>) -> bool {
+        let old = self.nodes[ix].children.take();
+        let mut different = old.is_none();
+        let children = match (listed, old) {
+            (Ok(entries), old) => {
+                let old = old
+                    .and_then(Result::ok)
+                    .inspect(|old| different |= old.len() != entries.len());
+                different |= old.is_none();
+                let old = old.unwrap_or_default();
+                let mut by_path: HashMap<_, _> = old
+                    .iter()
+                    .map(|&ix| (self.nodes[ix].entry.path.clone(), ix))
+                    .collect();
+                let mut children = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    let is_folder = |kind| kind == Kind::Folder;
+                    let kept = by_path.remove(&entry.path).filter(|&ix| {
+                        is_folder(self.nodes[ix].entry.kind) == is_folder(entry.kind)
+                    });
+                    children.push(match kept {
+                        Some(ix) => {
+                            different |= self.nodes[ix].entry != entry;
+                            self.nodes[ix].entry = entry;
+                            ix
+                        }
+                        None => {
+                            self.nodes.push(Node {
+                                entry,
+                                expanded: false,
+                                children: None,
+                            });
+                            self.nodes.len() - 1
+                        }
+                    });
+                }
+                different |= children != old;
+                Ok(children)
+            }
+            (Err(e), old) => {
+                different |= !matches!(old, Some(Err(old)) if old == e);
+                Err(e)
+            }
+        };
+        self.nodes[ix].children = Some(children);
+        different
+    }
+
+    fn refresh_tree(&mut self, cx: &mut Context<Self>) {
+        let items = self.items(0);
+        self.tree.update(cx, |tree, cx| {
+            let (selected, at) = (tree.selected_item().cloned(), tree.selected_index());
+            tree.set_items(items, cx);
+            tree.set_selected_item(selected.as_ref(), cx);
+            // The selected one went away, so the keyboard goes on from the same place.
+            if let Some(at) = at.filter(|_| tree.selected_index().is_none()) {
+                let near = (0..=at).rev().find(|&ix| tree.entry(ix).is_some());
+                tree.set_selected_index(near, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn items(&self, ix: usize) -> Vec<TreeItem> {
+        let message =
+            |text: String| vec![TreeItem::new(format!("message-{ix}"), text).disabled(true)];
+        match &self.nodes[ix].children {
+            None => vec![],
+            Some(Err(e)) => message(text::error(e)),
+            Some(Ok(children)) if children.is_empty() => message(text::EMPTY_FOLDER.into()),
+            Some(Ok(children)) => children.iter().map(|&ix| self.item(ix)).collect(),
+        }
+    }
+
+    fn item(&self, ix: usize) -> TreeItem {
+        let node = &self.nodes[ix];
+        TreeItem::new(ix.to_string(), node.entry.name.clone())
+            .folder(node.entry.kind == Kind::Folder)
+            .expanded(node.expanded)
+            .children(self.items(ix))
+    }
+
+    fn on_confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.tree.read(cx).selected_item().map(|i| i.id.clone());
+        if let Some(ix) = selected.and_then(|id| node_index(&id)) {
+            self.open_node(ix, window, cx);
+        }
+    }
+
+    fn open_node(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let entry = &self.nodes[ix].entry;
+        if entry.kind != Kind::Folder {
+            self.open_file(entry.path.clone(), None, false, window, cx);
+        }
+    }
+
+    /// `focus` moves the keyboard to the file. From the tree it stays there, to open the next one.
+    pub fn open_file(
+        &mut self,
+        path: RelPath,
+        place: Option<Place>,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = self.id;
+        if self.file.as_ref() != Some(&path) {
+            self.file = Some(path.clone());
+            self.large = false;
+        }
+        let (core, file, large) = (self.core.clone(), path.clone(), self.large);
+        let read = cx
+            .background_executor()
+            .spawn(async move { core.read(project, &file, large) });
+        self.opening = cx.spawn_in(window, async move |this, cx| {
+            let read = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.show(path, read, window, cx);
+                if let (Some(place), Shown::File(_, state, _)) = (place, &this.shown) {
+                    go_to_place(state.clone(), place, window);
+                }
+                if !this.active {
+                    // Another project has the keyboard. This may have replaced what had it here.
+                    this.last_focus = focus.then(|| this.content_focus(cx));
+                } else if focus {
+                    this.focus_content(window, cx);
+                }
+            });
+        });
+        cx.notify();
+    }
+
+    fn open_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(file) = self.file.clone() {
+            self.large = true;
+            self.open_file(file, None, true, window, cx);
+        }
+    }
+
+    /// If the file is already on the screen, it keeps its place and, after an error, its last content.
+    fn show(
+        &mut self,
+        path: RelPath,
+        read: Result<String, Error>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
+        self.large |= read.is_ok();
+        if let Shown::File(shown, state, problem) = &mut self.shown
+            && *shown == path
+        {
+            *problem = match read {
+                Ok(text) => {
+                    state.update(cx, |state, cx| replace_text(state, text, window, cx));
+                    None
+                }
+                Err(e) => Some(e),
+            };
+            return;
+        }
+        let name = path.name();
+        self.shown = match read {
+            Ok(text) => {
+                let state = cx.new(|cx| {
+                    let colors = text.len() <= MAX_COLORED_BYTES;
+                    let language = if colors { language::of(&name) } else { "text" };
+                    EditorState::new(window, cx)
+                        .language(language)
+                        .line_number(true)
+                        .soft_wrap(false)
+                        .searchable(true)
+                        .default_value(text)
+                });
+                show_first_match(&state, cx);
+                Shown::File(path, state, None)
+            }
+            Err(e) => Shown::Problem(name.into(), e),
+        };
+    }
+
+    fn row(&self, ix: usize, entry: &TreeEntry, selected: bool, view: Entity<Self>) -> ListItem {
+        let indent = px(8. + 14. * entry.depth() as f32);
+        let row = ListItem::new(ix).selected(selected).pl(indent).py_0p5();
+        let label = div().truncate().text_sm().child(entry.item().label.clone());
+        let Some(node_ix) = node_index(&entry.item().id) else {
+            return row.child(label.italic().opacity(0.7));
+        };
+        let entry_shown = &self.nodes[node_ix].entry;
+        let (icon, note) = match entry_shown.kind {
+            Kind::Folder if entry.is_expanded() => (IconName::FolderOpen, None),
+            Kind::Folder => (IconName::Folder, None),
+            Kind::File | Kind::Special => (IconName::File, None),
+            Kind::LinkToFile => (IconName::File, Some(text::LINK)),
+            Kind::LinkToFolder => (IconName::Folder, Some(text::LINK)),
+            Kind::LinkOutside => (IconName::ExternalLink, Some(text::LINK_OUTSIDE)),
+            Kind::LinkBroken => (IconName::TriangleAlert, Some(text::LINK_BROKEN)),
+        };
+        let note = note.map(|n| div().flex_none().text_xs().opacity(0.7).child(n));
+        row.child(
+            h_flex()
+                .gap_1p5()
+                .when(entry_shown.ignored, |row| row.opacity(0.5))
+                .child(Icon::new(icon).size_4())
+                .child(label)
+                .children(note),
+        )
+        .on_click(move |_, window, cx| {
+            view.update(cx, |view, cx| view.open_node(node_ix, window, cx))
+        })
+    }
+
+    fn content(&self, cx: &Context<Self>) -> gpui::Div {
+        match &self.shown {
+            Shown::Nothing => message(text::NO_FILE, text::NO_FILE_HINT, cx),
+            Shown::Problem(name, e @ Error::Large(_)) => {
+                message(text::large_file(name), text::error(e), cx).child(
+                    Button::new("open-anyway")
+                        .label(text::OPEN_ANYWAY)
+                        .on_click(cx.listener(|this, _, window, cx| this.open_anyway(window, cx))),
+                )
+            }
+            Shown::Problem(name, e) => message(text::cannot_open(Some(name)), text::error(e), cx),
+            Shown::File(_, state, problem) => v_flex()
+                .size_full()
+                .children(problem.as_ref().map(|e| {
+                    let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
+                    Alert::warning("last-content", text).banner()
+                }))
+                .child(
+                    div().flex_1().min_h_0().child(
+                        Editor::new(state)
+                            .readonly(true)
+                            .appearance(false)
+                            .h(relative(1.)),
+                    ),
+                ),
+        }
+    }
+}
+pub fn message(
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    cx: &App,
+) -> gpui::Div {
+    v_flex()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .child(div().text_lg().child(title.into()))
+        .child(
+            div()
+                .text_color(cx.theme().muted_foreground)
+                .child(body.into()),
+        )
+}
+
+/// Puts the new text without moving the page, and leaves the cursor in the same line and column.
+fn replace_text(
+    state: &mut EditorState,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) {
+    if state.value() == text {
+        return;
+    }
+    let (scroll, cursor) = (state.scroll_offset(), state.cursor_position());
+    state.set_value(text, window, cx);
+    // `set_cursor_position` would also take the keyboard from the tree.
+    let cursor = state.text().position_to_offset(&cursor);
+    state.set_selected_range(cursor..cursor, cx);
+    state.set_scroll_offset(scroll, cx);
+}
+
+/// Scrolls to a result and highlights it. The file may have changed after the search.
+fn go_to_place(state: Entity<EditorState>, place: Place, window: &mut Window) {
+    // The editor only scrolls after it is drawn once.
+    after_drawing(window, move |window, cx| {
+        let keep = window.focused(cx);
+        let start = state.update(cx, |state, cx| {
+            let size = state.text().len();
+            let line = state.text().line_start_offset(place.line).min(size);
+            let [start, end] = [place.columns.start, place.columns.end].map(|c| line + c);
+            // This scrolls, and also takes the keyboard.
+            let cursor = state.text().offset_to_position(start.min(size));
+            state.set_cursor_position(cursor, window, cx);
+            state.set_selected_range(start.min(size)..end.min(size), cx);
+            start
+        });
+        if let Some(keep) = keep {
+            keep.focus(window, cx);
+        }
+        // Highlights every match. The current one starts as the first on the screen, so by now this one
+        // is only a few away, even in a file with many.
+        after_drawing(window, move |_, cx| {
+            state.update(cx, |state, cx| {
+                state.set_search_query("", !place.match_case, cx);
+                state.set_search_query(place.term, !place.match_case, cx);
+                let matcher = &state.search_session().matcher;
+                let (now, all) = (matcher.current_match_index(), matcher.matched_ranges());
+                // Its search ignores the case only in ASCII, so it may miss this one.
+                if let Ok(this) = all.binary_search_by_key(&start, |m| m.start) {
+                    for _ in now..this {
+                        state.next_search_match(cx);
+                    }
+                    for _ in this..now {
+                        state.previous_search_match(cx);
+                    }
+                }
+            });
+        });
+    });
+}
+
+fn after_drawing(window: &mut Window, f: impl FnOnce(&mut Window, &mut App) + 'static) {
+    // A function for the next frame runs before it is drawn.
+    window.on_next_frame(|window, _| {
+        window.on_next_frame(f);
+        window.refresh();
+    });
+}
+
+/// The editor counts and highlights the matches while someone types, but only scrolls to one with Enter,
+/// and Enter goes to the second.
+fn show_first_match(state: &Entity<EditorState>, cx: &mut App) {
+    let mut last = (String::new(), true);
+    cx.observe(state, move |state, cx| {
+        let search = state.read(cx).search_session();
+        let now = (search.query.clone(), search.case_insensitive);
+        if !search.is_active() || now == last {
+            return;
+        }
+        last = now;
+        state.update(cx, |state, cx| {
+            // There is no call to scroll to the current match, so this leaves it and comes back.
+            state.next_search_match(cx);
+            state.previous_search_match(cx);
+        });
+    })
+    .detach();
+}
+
+/// Rows that only show a message have no node.
+fn node_index(id: &SharedString) -> Option<usize> {
+    id.parse().ok()
+}
+impl Render for ProjectView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let border = cx.theme().border;
+        // Shows which panel has the keyboard, only for who is using it.
+        let ring = |focused: bool| match focused && window.last_input_was_keyboard() {
+            true => cx.theme().ring,
+            false => gpui::transparent_black(),
+        };
+        let tree_ring = ring(self.tree.focus_handle(cx).is_focused(window));
+        let file_ring = ring(match &self.shown {
+            Shown::File(_, state, _) => state.focus_handle(cx).is_focused(window),
+            _ => false,
+        });
+        let divider_ring = ring(self.divider.is_focused(window));
+        let path = self.file.as_ref().map(|f| f.to_string());
+        let content = v_flex()
+            .size_full()
+            .children(path.map(|p| {
+                let bar = div().px_3().py_1p5().text_sm().truncate();
+                bar.border_b_1().border_color(border).child(p)
+            }))
+            .child(
+                div()
+                    .key_context("Reading")
+                    .on_action(|_: &NextPanel, window, cx| window.focus_next(cx))
+                    .on_action(|_: &PreviousPanel, window, cx| window.focus_prev(cx))
+                    .flex_1()
+                    .min_h_0()
+                    .border_1()
+                    .border_color(file_ring)
+                    .child(self.content(cx)),
+            );
+        let side = match self.searching {
+            true => div()
+                .size_full()
+                .child(self.search_panel(window, cx))
+                .into_any_element(),
+            false => div()
+                .id("files")
+                .aria_label(text::FILES)
+                .size_full()
+                .py_1()
+                .border_1()
+                .border_color(tree_ring)
+                .capture_action(cx.listener(Self::on_confirm))
+                .child(
+                    tree(&self.tree, move |ix, entry, selected, _, cx| {
+                        view.read(cx).row(ix, entry, selected, view.clone())
+                    })
+                    .size_full(),
+                )
+                .into_any_element(),
+        };
+        let tabs = TabBar::new("side")
+            .segmented()
+            .selected_index(usize::from(self.searching))
+            .children([text::FILES, text::SEARCH].map(|name| Tab::new().label(name)))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.searching = *ix == 1;
+                cx.notify();
+            }));
+        div().size_full().track_focus(&self.focus).child(
+            h_resizable("panels")
+                .with_state(&self.panels)
+                .child(
+                    resizable_panel()
+                        .visible(!self.side_hidden)
+                        .size(px(280.))
+                        .size_range(px(160.)..px(600.))
+                        .child(
+                            v_flex()
+                                .size_full()
+                                .relative()
+                                // It comes first so that one Tab still goes from the tree to the file.
+                                .child(
+                                    div()
+                                        .id("divider")
+                                        .aria_label(text::DIVIDER)
+                                        .track_focus(&self.divider)
+                                        .on_key_down(cx.listener(Self::on_divider_key))
+                                        .absolute()
+                                        .top_0()
+                                        .right_0()
+                                        .h_full()
+                                        .w(px(3.))
+                                        .bg(divider_ring),
+                                )
+                                .child(div().p_2().pb_0().child(tabs))
+                                .child(div().flex_1().min_h_0().child(side)),
+                        ),
+                )
+                .child(resizable_panel().child(content)),
+        )
+    }
+}

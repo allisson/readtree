@@ -53,6 +53,14 @@ Commit history, branch comparison and blame are out of v1.
 
 P5 and P6 are **[Proposed]**, and P7 was decided later. The others come from the handoff.
 
+Rules for several projects (P1, P2, P4) **[Proposed]**:
+
+- A project comes back with the keyboard where it was, and reads again what changed on the disk meanwhile.
+- Each project remembers whether its side panel is hidden. The width of the panel is the same for all.
+- Opening a folder that is already open goes to its project.
+- Closing a project shows the next one in the sidebar, or the previous one when it was the last. There is no confirmation, because nothing is lost on the disk.
+- A folder that does not open shows why, and the open projects stay in the sidebar.
+
 Rules for the command (P7):
 
 - It accepts one or more folders. With no argument, it only opens the app.
@@ -220,7 +228,7 @@ The numbers are **proposed targets**. Phase 0 measured part of them on a throwaw
 | Scrolling a 5 MB file or a diff of 5,000 lines | At most 2 of 90 frames over 25 ms, at 60 Hz |
 | CPU with the app idle | Close to 0% |
 
-The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` and the term `HashMap`: 65,717 files, 204 MB, 4,839 matching lines. Measure with a cold and a warm disk cache. The targets apply to the warm one. **[Proposed]**
+The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` and the term `HashMap`: 65,717 files, 204 MB, 4,839 matching lines. Measure with a cold and a warm disk cache. The targets apply to the warm one. **[Proposed]** On December 24, 2026, the core measured up to 6.3 ms to the first results, up to 7.8 ms for each key in go to file, and about 2 s for a full search.
 
 - **Large files [Proposed]:** over 5 MB, open without colors. Over 50 MB, warn before opening, with a button to open it anyway. Over 500 MB, say that it is too large and do not open it, because a file on the screen takes about six times its size in memory. A file that is already open and grows past 50 MB does not ask again. A binary file over 50 MB says that it is binary, if its first 8 KB show it.
 - **Very long lines [Proposed]:** a minified file can be under 5 MB and still have a single huge line. It must open without freezing the interface. The editor shows no colors in lines over 10,000 characters. When the person turns wrapping on in the settings, it stays off for such a file, with a notice, because with wrapping on, resizing the window froze with a 3 MB line.
@@ -265,8 +273,8 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 
 The prototype is the reference for behavior. Visuals and wording can still change. Its source is in `docs/prototype`, copied on December 24, 2026 from a Claude design artifact. It needs the runtime of that artifact (`support.js`), which is not in the repository, so the files do not open by themselves. [Pictures of every screen](prototype/README.md) are next to the source.
 
-- **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update), the open project button and, at the bottom, the settings.
-- **Top bar:** current project, go to file, text size and theme.
+- **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update), the open project button and, at the bottom, the settings. The icon is the first letter of the name, on a color that no other open project has while there are up to six. The name shows on hover and on focus. Ctrl+1 to Ctrl+9 follow the order of the sidebar.
+- **Top bar:** current project, with a button to close it, go to file, text size and theme.
 - **Side panel:** switches between Files, Changes and Search, and can be hidden.
 - **Main area:** tabs, file path, actions for the type of content, and the content itself.
 - **Footer:** project, branch, language or diff summary, and "Read-only".

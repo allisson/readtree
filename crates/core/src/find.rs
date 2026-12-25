@@ -7,6 +7,7 @@ use crate::read;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Weak;
 
 /// The files of a project, without what Git ignores and without symbolic links.
 pub struct Files(Vec<File>);
@@ -47,16 +48,14 @@ impl Files {
 
 /// Reads every folder of the project, except the ones that Git ignores. A folder that cannot be read is
 /// left out: the tree shows its error.
-///
-/// shortcut: it goes to the end even if the project closes meanwhile. Stop it when projects can close, in
-/// phase 2.
-pub(crate) fn files(root: &Path) -> Result<Files, Error> {
+pub(crate) fn files(root: &Path, wanted: &Weak<()>) -> Result<Files, Error> {
     let file = |path: RelPath| {
         let text = path.to_string().to_lowercase();
         let name = text.rfind('/').map_or(0, |at| at + 1);
         File { path, text, name }
     };
-    Ok(Files(Walk::new(root)?.map(file).collect()))
+    let walk = Walk::new(root)?.take_while(|_| wanted.strong_count() > 0);
+    Ok(Files(walk.map(file).collect()))
 }
 
 /// Gives the files one by one in the order of the tree, reading each folder only when it gets there.

@@ -4,6 +4,7 @@
 mod go_to;
 mod language;
 mod picker;
+mod project;
 mod search;
 mod text;
 mod window;
@@ -15,6 +16,16 @@ use gpui_kit::base::actions::Confirm;
 use readtree_core::Core;
 use std::sync::Arc;
 
+/// A shortcut with Cmd on macOS and with Ctrl on the others.
+macro_rules! main_key {
+    ($key:literal) => {
+        match cfg!(target_os = "macos") {
+            true => concat!("cmd-", $key),
+            false => concat!("ctrl-", $key),
+        }
+    };
+}
+
 fn main() {
     let core = Arc::new(Core::default());
     let opened = core.open_from_command_line();
@@ -22,18 +33,26 @@ fn main() {
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
-        let [open, go_to, find, search, side] = if cfg!(target_os = "macos") {
-            ["cmd-o", "cmd-p", "cmd-f", "cmd-shift-f", "cmd-b"]
-        } else {
-            ["ctrl-o", "ctrl-p", "ctrl-f", "ctrl-shift-f", "ctrl-b"]
-        };
+        let projects = [
+            main_key!("1"),
+            main_key!("2"),
+            main_key!("3"),
+            main_key!("4"),
+            main_key!("5"),
+            main_key!("6"),
+            main_key!("7"),
+            main_key!("8"),
+            main_key!("9"),
+        ];
+        let project = |(ix, key)| KeyBinding::new(key, window::GoToProject(ix), None);
+        cx.bind_keys(projects.into_iter().enumerate().map(project));
         cx.bind_keys([
-            KeyBinding::new(open, window::OpenProject, None),
-            KeyBinding::new(go_to, window::GoToFile, None),
+            KeyBinding::new(main_key!("o"), window::OpenProject, None),
+            KeyBinding::new(main_key!("p"), window::GoToFile, None),
             // The editor has the same key for itself. This one works from anywhere in the window.
-            KeyBinding::new(find, window::FindInFile, None),
-            KeyBinding::new(search, window::SearchProject, None),
-            KeyBinding::new(side, window::ToggleSide, None),
+            KeyBinding::new(main_key!("f"), window::FindInFile, None),
+            KeyBinding::new(main_key!("shift-f"), window::SearchProject, None),
+            KeyBinding::new(main_key!("b"), window::ToggleSide, None),
             // The tree handles this action, but GPUI Kit binds no key to it.
             KeyBinding::new("enter", Confirm { secondary: false }, Some("Tree")),
             // The editor would keep both to indent, and the keyboard could not leave it.
