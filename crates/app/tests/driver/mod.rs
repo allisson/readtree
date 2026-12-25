@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-pub const APP: &str = env!("CARGO_BIN_EXE_readtree");
+pub const APP: &str = env!("CARGO_BIN_EXE_readtree-app");
 
 /// The main key of the shortcuts.
 pub const KEY: &str = if cfg!(target_os = "macos") {

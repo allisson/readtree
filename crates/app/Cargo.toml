@@ -7,10 +7,20 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+default-run = "readtree-app"
 
 [features]
 # Lets a test control the real window. Never enable it in a published build.
 driver = ["gpui-kit/driver"]
+
+[[bin]]
+name = "readtree-app"
+path = "src/main.rs"
+
+# The terminal command. It starts the app, which has to be next to it.
+[[bin]]
+name = "readtree"
+path = "command/main.rs"
 
 [dependencies]
 readtree-core = { path = "../core" }
@@ -53,4 +63,8 @@ required-features = ["driver"]
 [[test]]
 name = "session"
 harness = true
+required-features = ["driver"]
+
+[[test]]
+name = "terminal"
 required-features = ["driver"]

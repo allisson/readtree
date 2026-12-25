@@ -84,9 +84,11 @@ Rules for the command (P7):
 
 - It accepts one or more folders. With no argument, it only opens the app.
 - If the app is already open, the folder is added to the same window. If the project is already open, the app just goes to it.
-- If it receives a file, it opens the project and the file. The project is the Git repository that contains the file or, without Git, the file's folder. **[Proposed]**
-- A path that does not exist prints an error in the terminal and returns a non-zero exit code.
-- On Windows, a graphical app does not reliably return output and an exit code to the terminal. The command may need a small console executable that checks the paths and then starts the app. **[Proposed]**
+- If it receives a file, it opens the project and the file. The project is the Git repository that contains the file or, without Git, the file's folder. A symbolic link opens the file it leads to. **[Proposed]**
+- A path that does not exist prints an error in the terminal and returns a non-zero exit code. Then nothing opens, not even the other paths.
+- The command is a small executable of its own, `readtree`, on the three systems. It checks the paths, starts `readtree-app`, which is next to it, and ends. On Windows, a graphical app does not reliably return output and an exit code to the terminal.
+- Only one app is open for each user. It holds a lock on `open.lock`, next to the settings. Another one that starts, from the terminal or not, leaves its paths in a file there and ends when the first one takes it. After 10 seconds without an answer, it opens its own window.
+- With or without paths, the open window comes to the front and closes any dialog. On Wayland, the system may only mark it as asking for attention.
 
 ### 4.2 Files and code
 
@@ -215,10 +217,10 @@ Options other than language, font and theme are **[Proposed]**.
 This is the core promise of the product and must be verified by a test.
 
 1. The interface never touches the disk. It only calls read functions in the core. Both run in the same process, so nothing blocks this at run time: the interface is a separate crate, and an automated check fails if it uses `std::fs`, `std::process` or `std::net`.
-2. The core exposes no function that writes, moves or deletes files, except saving its own settings and session. That function accepts no path from the interface.
-3. The app does not run the `git` binary, nor any hooks, filters, `textconv` or other programs configured in the repository.
+2. The core exposes no function that writes, moves or deletes files, except its own: the settings, the session, and the lock and the requests of the terminal command (P7). None of them accepts the path of a file from the interface.
+3. The app does not run the `git` binary, nor any hooks, filters, `textconv` or other programs configured in the repository. The only program that starts another is the terminal command, which starts only the app next to it.
 4. Reading the status does not write the index. The regular `git status` command may update `.git/index`; the app must not.
-5. Settings and session live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
+5. These files live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
 6. Symbolic links that point outside the project folder show in the tree but are not followed. Section 4.2 covers links that stay inside.
 7. The core reads outside the project folder only for Git: the repository data of a subfolder or worktree, and the user's and the system's Git configuration, ignore and attributes files. The system configuration can define `core.autocrlf`, and its location depends on how Git was installed: the core looks for it without running `git`. The interface cannot request those paths.
 8. Only the core adds a project, from the system folder picker, the terminal command, or the session and recent projects it saved itself. The interface refers to a project by an identifier and to a file by its path inside that project, never by an absolute path. **[Proposed]**

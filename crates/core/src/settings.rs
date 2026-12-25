@@ -1,7 +1,8 @@
 //! The settings of the app, in a text file in the user's configuration folder (docs/spec.md, S2).
 //!
-//! This is the only code of the core that writes: the settings, and the text of the session, from
-//! `session.rs`. The interface gives the values and never the path of a file to write.
+//! This is the only code of the core that writes: the settings, the text of the session, from
+//! `session.rs`, and what one app leaves for another, from `handover.rs`. The interface gives the values
+//! and never the path of a file to write.
 
 use crate::{Core, Error};
 use std::ffi::OsString;
@@ -157,6 +158,20 @@ pub(crate) fn write_text(file: &Path, text: &str) -> Result<(), Error> {
         let _ = fs::remove_file(&new);
     }
     Ok(done?)
+}
+
+/// Creates an empty file of the app itself, or opens the one that is there.
+pub(crate) fn create_app_file(name: &str) -> Option<File> {
+    let file = app_file(name)?;
+    fs::create_dir_all(file.parent()?).ok()?;
+    let mut options = File::options();
+    options.create(true).write(true).truncate(false);
+    options.open(file).ok()
+}
+
+/// Takes a name, and not a path, so it reaches only the files of the app itself.
+pub(crate) fn remove_app_file(name: &str) -> bool {
+    app_file(name).is_some_and(|f| fs::remove_file(f).is_ok())
 }
 
 #[cfg(test)]

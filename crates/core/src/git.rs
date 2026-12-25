@@ -228,6 +228,11 @@ fn find(folder: &Path) -> Result<Option<Repo>, Error> {
     Ok(None)
 }
 
+/// The folder of the nearest repository, from `folder` up.
+pub(crate) fn workdir(folder: &Path) -> Result<Option<PathBuf>, Error> {
+    Ok(find(folder)?.map(|repo| repo.workdir))
+}
+
 /// Turns the content of a file that names a folder into the real path of that folder.
 fn join_to(base: &Path) -> impl Fn(&[u8]) -> Result<PathBuf, Error> {
     move |target| {

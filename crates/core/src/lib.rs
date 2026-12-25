@@ -1,11 +1,12 @@
-//! Everything Readtree reads from the disk goes through this crate. It writes only its own settings
-//! and session, in `settings.rs`.
+//! Everything Readtree reads from the disk goes through this crate. It writes only its own files, in
+//! `settings.rs`.
 //!
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
 
 mod find;
 mod git;
+mod handover;
 mod path;
 mod read;
 mod search;
@@ -14,6 +15,7 @@ mod settings;
 mod watch;
 
 pub use find::Files;
+pub use handover::Given;
 pub use path::RelPath;
 pub use read::{Entry, Kind};
 pub use search::{Found, Hit, Progress, Search};
@@ -21,6 +23,7 @@ pub use session::{Opened, Session};
 pub use settings::{Settings, TEXT_SIZES, Theme};
 pub use watch::{Changes, Watch};
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock, Weak};
 use std::{fmt, io};
@@ -91,15 +94,11 @@ pub struct Core {
     session: Mutex<(Session, Vec<ProjectId>)>,
     /// The text in the file. Locked while it is written.
     saved_session: Mutex<String>,
+    /// Says to other apps that this one is open. The system releases it when the app ends.
+    lock: Mutex<Option<File>>,
 }
 
 impl Core {
-    /// Opens the folders given in the command line of this process.
-    pub fn open_from_command_line(&self) -> Vec<Result<ProjectId, Error>> {
-        let folders = std::env::args_os().skip(1);
-        folders.map(|f| self.open(Path::new(&f))).collect()
-    }
-
     /// Opens a folder the person chose in the system folder picker. `picker.rs` in the interface is the
     /// only caller, and a test there keeps it that way.
     pub fn open_picked(&self, folder: &Path) -> Result<ProjectId, Error> {

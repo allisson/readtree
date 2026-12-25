@@ -6,8 +6,9 @@ Readtree is a read-only code browser: a desktop app for macOS, Windows and Linux
 
 The app never changes a project it opens. Section 5 of the spec has the full list. In practice:
 
-- `crates/core` has no function that writes, moves or deletes a file, runs a program or uses the network. It never runs `git`. The one exception is `settings.rs`, which writes only the app's own settings and session, and takes no path of a file to write from the interface. `crates/core/tests/boundary.rs` checks it.
+- `crates/core` has no function that writes, moves or deletes a file, runs a program or uses the network. It never runs `git`. The one exception is `settings.rs`, which writes only the app's own files (the settings, the session, and what the terminal command leaves for the open app), and takes no path of a file to write from the interface. `crates/core/tests/boundary.rs` checks it.
 - `crates/app` never touches the disk, the network or other programs. It asks the core, with a `ProjectId` and a `RelPath`, never an absolute path. `crates/app/tests/boundary.rs` fails on forbidden words, even in a comment or a text. Rename the word, do not loosen the test.
+- `crates/app/command` is the `readtree` command of the terminal, a separate executable. It starts only `readtree-app`, which is next to it, and no other code outside the tests starts a program.
 - Everything that comes from a project is untrusted: file names, links, `.gitignore` and everything in `.git`. Check a path as text before any disk call, with `resolve` or `local` in `crates/core/src/path.rs`. On Windows, only looking up `//host/share` already connects to that computer.
 - Check that something is a regular file before you open it. Opening a pipe waits forever.
 - Do not open a repository with `gix`, because it follows paths written in `.git`. `crates/core/src/git.rs` reads only the files it needs.
