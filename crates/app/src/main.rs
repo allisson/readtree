@@ -6,6 +6,7 @@ mod go_to;
 mod heading;
 mod images;
 mod language;
+mod outside;
 mod picker;
 mod project;
 mod search;

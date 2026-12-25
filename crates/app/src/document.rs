@@ -2,7 +2,7 @@
 
 use crate::images::Images;
 use crate::project::after_drawing;
-use crate::{heading, language, settings};
+use crate::{heading, language, settings, text};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, Entity, FocusHandle, ImageSource, KeyDownEvent,
@@ -11,7 +11,8 @@ use gpui::{
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::text::{CaretAffinity, MarkdownExtensions, TextView, TextViewState};
-use readtree_core::{Changes, Core, ProjectId, RelPath, Settings};
+use gpui_kit::component::tooltip::Tooltip;
+use readtree_core::{Changes, Core, ProjectId, RelPath, Settings, web_address};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -165,6 +166,13 @@ impl Document {
                         images.update(cx, |images, cx| images.get(&address, view, cx))
                     }))
                 }
+            })
+            // The text of a link may name another place.
+            .link_tooltip(|address, window, cx| {
+                let real = web_address(address).unwrap_or_else(|| address.to_string());
+                Tooltip::new(text::address(&real))
+                    .max_w(px(480.))
+                    .build(window, cx)
             })
             .on_link_click(move |address, event, window, cx| {
                 if !matches!(event, ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {

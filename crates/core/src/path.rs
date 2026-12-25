@@ -100,6 +100,32 @@ impl fmt::Display for RelPath {
     }
 }
 
+/// The address of a link to open outside the app, ready for the system. `None` for any other link.
+///
+/// Windows puts it in the command line of the browser, where a quote would end it. So every character that
+/// has no place in an address becomes its `%22`.
+pub fn web_address(address: &str) -> Option<String> {
+    let (scheme, rest) = address.split_once(':')?;
+    let scheme = scheme.to_ascii_lowercase();
+    let host = || rest.strip_prefix("//")?.chars().next();
+    let complete = match scheme.as_str() {
+        "http" | "https" => host().is_some_and(|c| !"/\\?#".contains(c)),
+        "mailto" => !rest.is_empty(),
+        _ => false,
+    };
+    if !complete {
+        return None;
+    }
+    let mut found = scheme + ":";
+    for byte in rest.bytes() {
+        match byte.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&byte) {
+            true => found.push(byte.into()),
+            false => found.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    Some(found)
+}
+
 /// Changes each `%20` of an address into the character it stands for.
 fn decoded(text: &str) -> String {
     let mut bytes = Vec::with_capacity(text.len());
@@ -318,6 +344,51 @@ mod tests {
         #[cfg(windows)]
         for bad in [r"..\..\..\x", "a%3Astream", r"a\..\..\x"] {
             assert_eq!(file.follow(bad), Err(Error::Outside), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_web_and_mail_open_outside() {
+        for (address, found) in [
+            (
+                "https://a.example/b?c=d&e=%20#f",
+                "https://a.example/b?c=d&e=%20#f",
+            ),
+            ("HTTP://[::1]:80", "http://[::1]:80"),
+            (
+                "mailto:a@b.example?subject=Hi",
+                "mailto:a@b.example?subject=Hi",
+            ),
+            ("https://a.example/é x", "https://a.example/%C3%A9%20x"),
+            (
+                "https://a.example/\" --run \\\n\u{202e}",
+                "https://a.example/%22%20--run%20%5C%0A%E2%80%AE",
+            ),
+        ] {
+            assert_eq!(web_address(address).as_deref(), Some(found));
+        }
+        for bad in [
+            "",
+            "a.md",
+            "//a.example",
+            "https",
+            "https:",
+            "https:a.example",
+            "https://",
+            "https:///a.example",
+            r"https://\\host\share",
+            " https://a.example",
+            "java\nscript:x",
+            "javascript:x",
+            "data:text/html,x",
+            "file:///etc/passwd",
+            "ms-msdt:/id",
+            "vscode://file/x",
+            "view-source:https://a.example",
+            "C:/x.exe",
+            "mailto:",
+        ] {
+            assert_eq!(web_address(bad), None, "{bad:?}");
         }
     }
 

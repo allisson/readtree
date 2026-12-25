@@ -104,7 +104,7 @@ The Markdown view comes from GPUI Kit (spec, section 9).
 - [x] Render Markdown and switch to source (D1, D2).
 - [x] Follow relative links and anchors, and show local images (D3, D4).
 - [ ] Add the document font (S5) and the way to open Markdown to the settings.
-- [ ] Never run embedded HTML, and open only `http`, `https` and `mailto` links outside the app.
+- [x] Never run embedded HTML, and open only `http`, `https` and `mailto` links outside the app.
 - [ ] Block remote images until the person clicks "Load images", and download them in the core with the limits of the spec.
 - [ ] Prove that opening a document makes no request, and that the click requests only the images of that document.
 - [x] Remove file references from every SVG before showing it.
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 has the reading view, the links inside the project and the local images. Next: open `http`, `https` and `mailto` links outside the app, and show the address of a link that does not open.
+Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 has the reading view, the links and the local images. Next: add the document font and the way to open Markdown to the settings.

@@ -134,6 +134,19 @@ pub fn code_font(name: &str, found: bool) -> String {
     }
 }
 
+/// Of a link, which comes from the document and may be of any size.
+pub fn address(address: &str) -> String {
+    const MAX: usize = 300;
+    match address.char_indices().nth(MAX) {
+        Some((end, _)) => format!("{}…", &address[..end]),
+        None => address.into(),
+    }
+}
+
+pub fn not_opened(link: &str) -> String {
+    format!("This link does not open: {}", address(link))
+}
+
 pub fn close_file(name: &str) -> String {
     format!("Close {name}")
 }
