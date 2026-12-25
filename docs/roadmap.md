@@ -101,7 +101,7 @@ Project search comes last because it depends on reading files and on opening the
 
 The Markdown view comes from GPUI Kit (spec, section 9).
 
-- [ ] Render Markdown and switch to source (D1, D2).
+- [x] Render Markdown and switch to source (D1, D2). Links do nothing and images show only their text until the items below.
 - [ ] Follow relative links and anchors, and show local images (D3, D4).
 - [ ] Add the document font (S5) and the way to open Markdown to the settings.
 - [ ] Never run embedded HTML, and open only `http`, `https` and `mailto` links outside the app.
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Next, start phase 3: render Markdown and switch to source (D1, D2).
+Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 started with the reading view. Next: follow relative links and anchors, and show local images (D3, D4). Clean every SVG in the same change, because one could show a file from outside the project.

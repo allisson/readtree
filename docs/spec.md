@@ -132,6 +132,10 @@ Rules for the project search (C8):
 | D3 | Follow relative links and anchors | The target file opens in a tab of the same project. `#section` and `other.md#section` scroll to the heading |
 | D4 | Show local images | Only images inside the project folder are loaded |
 
+- **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. The text is at most 760 px wide, in the middle, and follows the text size and the line height of the settings. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block.
+- Find in file goes to the source, because the reading view has no search. **[Proposed]**
+- A document over 1 MB shows only its source, with a notice, because laying it out would freeze the window at each new width. **[Proposed]** On December 25, 2026, one of 958 KB took 0.9 s to show, 0.3 to 0.5 s for each new width, and the app took about 370 MB of memory. One of 34 KB took 0.07 s.
+- An image that did not load shows its alternative text.
 - External links open outside the app, after a click, and only with the `http`, `https` and `mailto` schemes. Any other scheme does not open, and the address stays visible.
 - Remote images start blocked, with the address visible. A "Load images" button loads the ones in that document. Until the click, the app makes no request.
 - **Rules for loading them [Proposed]:** the choice lasts while the tab is open and is not saved. Only `https` addresses load, including after a redirect. The request carries no cookies and does not say which document asked. Size and time have a limit, and nothing is written to disk. Whoever hosts the image sees the IP address of the person, and the button says so.
@@ -361,7 +365,7 @@ On macOS, Ctrl becomes Cmd, except when switching tabs.
 | Ctrl+, | Settings |
 | Cmd+Q | Quit, only on macOS |
 
-Tab goes through every button and panel. The divider of the side panel comes before the Files and Search tabs, and the left and right arrows move it. The row of file tabs is one stop, and the arrows move inside it. The button that closes a tab is only for the mouse, because Ctrl+W does the same.
+Tab goes through every button and panel. The divider of the side panel comes before the Files and Search tabs, and the left and right arrows move it. The row of file tabs is one stop, and the arrows move inside it. So are the Reading and Source buttons, which come before the document. The button that closes a tab is only for the mouse, because Ctrl+W does the same.
 
 In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the focus inside the screen.
 

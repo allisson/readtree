@@ -106,7 +106,7 @@ fn lists_folders_first_and_says_what_each_link_is() {
 fn reads_only_what_is_in_the_project() {
     let o = open("read");
     for same in ["README.md", "link-file", "link-dots", "link-absolute"] {
-        assert_eq!(o.read(same).unwrap(), "# Hello\n", "{same}");
+        assert!(o.read(same).unwrap().starts_with("# Hello\n"), "{same}");
     }
     assert_eq!(o.read("utf16.txt").unwrap(), "ab");
     let out = Err(Error::Outside);

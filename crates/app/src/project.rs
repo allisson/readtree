@@ -1,5 +1,6 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
+use crate::document::{self, Document};
 use crate::window::{CloseProject, NextPanel, PreviousPanel};
 use crate::{language, search::SearchPanel, settings, text};
 use gpui::prelude::*;
@@ -74,6 +75,10 @@ struct FileTab {
     /// It may be a large file: the person agreed to it, or it grew after it opened.
     large: bool,
     shown: Shown,
+    /// Only for Markdown. The editor in `shown` has the same text.
+    document: Option<Document>,
+    /// The person did not choose the source.
+    reading: bool,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
     /// The ones that the editor uses. They may have changed since the file was last on the screen.
@@ -93,12 +98,19 @@ impl FileTab {
             unread: true,
             large: false,
             shown: Shown::Nothing,
+            document: None,
+            reading: true,
             place: None,
             settings,
             long_line: false,
             scroll: None,
             opening: Task::ready(()),
         }
+    }
+
+    /// The document that shows in place of its source.
+    fn document(&self) -> Option<&Document> {
+        self.document.as_ref().filter(|_| self.reading)
     }
 
     fn wraps(&self) -> bool {
@@ -410,7 +422,9 @@ impl ProjectView {
         self.files = Some(files);
     }
 
-    pub fn find_in_file(&mut self, cx: &mut Context<Self>) {
+    /// The reading view has no search, so this goes to the source.
+    pub fn find_in_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_reading(false, window, cx);
         if let Some(state) = self.text() {
             state.update(cx, |state, cx| state.open_search(false, cx));
         }
@@ -453,18 +467,47 @@ impl ProjectView {
         });
     }
 
-    /// The text on the screen.
+    /// The document on the screen.
+    fn document(&self) -> Option<&Document> {
+        self.tabs.get(self.front)?.document()
+    }
+
+    /// The text on the screen, if it is not a document.
     fn text(&self) -> Option<&Entity<EditorState>> {
         match &self.tabs.get(self.front)?.shown {
-            Shown::File(state, _) => Some(state),
+            Shown::File(state, _) if self.document().is_none() => Some(state),
             _ => None,
         }
     }
 
     fn content_focus(&self, cx: &App) -> FocusHandle {
-        match self.text() {
-            Some(state) => state.focus_handle(cx),
-            None => self.content.clone(),
+        match (self.document(), self.text()) {
+            (Some(document), _) => document.focus_handle(cx),
+            (_, Some(state)) => state.focus_handle(cx),
+            _ => self.content.clone(),
+        }
+    }
+
+    /// Changes between the document and its source, in this tab. Each one keeps its place.
+    fn set_reading(&mut self, reading: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .tabs
+            .get(self.front)
+            .is_none_or(|t| t.reading == reading)
+        {
+            return;
+        }
+        self.keep_scroll(cx);
+        self.tabs[self.front].reading = reading;
+        self.settle(window, cx);
+        cx.notify();
+    }
+
+    fn keep_scroll(&mut self, cx: &App) {
+        // After closing a tab, this one may be another that already kept its own.
+        let scroll = self.text().map(|state| state.read(cx).scroll_offset());
+        if let Some(tab) = self.tabs.get_mut(self.front) {
+            tab.scroll = tab.scroll.or(scroll);
         }
     }
 
@@ -475,19 +518,17 @@ impl ProjectView {
     /// Applies the settings to the file on the screen, which keeps the same text at the top. They may have
     /// changed here, or with another tab, another project or the settings on the screen.
     pub fn use_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let new = self.core.settings();
-        let Some(tab) = self.tabs.get_mut(self.front) else {
+        let Some(state) = self.text().cloned() else {
             return;
         };
+        let new = self.core.settings();
+        let tab = &mut self.tabs[self.front];
         let wrapped = tab.wraps();
         let old = std::mem::replace(&mut tab.settings, new.clone());
         let (wrap, scroll) = (tab.wraps(), tab.scroll.take());
         if old == new && scroll.is_none() {
             return;
         }
-        let Some(state) = self.text().cloned() else {
-            return;
-        };
         let top = state.update(cx, |state, cx| {
             let mut scroll = scroll.unwrap_or_else(|| state.scroll_offset());
             let top = Top::of(state, scroll.y, settings::line_height(&old));
@@ -660,11 +701,7 @@ impl ProjectView {
     /// Shows a tab. The keyboard goes with it if it was in the file, and stays in the side panel if not.
     fn bring(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let reading = self.content.contains_focused(window, cx);
-        // After closing a tab, this one may be another that already kept its own.
-        let scroll = self.text().map(|state| state.read(cx).scroll_offset());
-        if let Some(old) = self.tabs.get_mut(self.front) {
-            old.scroll = old.scroll.or(scroll);
-        }
+        self.keep_scroll(cx);
         self.front = ix;
         self.tabs_scroll.scroll_to_item(ix);
         if reading {
@@ -684,10 +721,9 @@ impl ProjectView {
             self.read_tab(self.front, None, false, window, cx);
         }
         self.use_settings(window, cx);
-        let Some(state) = self.text().cloned() else {
-            return;
-        };
-        if let Some(place) = self.tabs[self.front].place.take() {
+        if let Some(state) = self.text().cloned()
+            && let Some(place) = self.tabs[self.front].place.take()
+        {
             go_to_place(state, place, window);
         }
         if self.content.is_focused(window) {
@@ -733,6 +769,10 @@ impl ProjectView {
         });
         // Or bringing it would read it too.
         self.tabs[ix].unread = false;
+        if place.is_some() {
+            // It is a line of the source.
+            self.tabs[ix].reading = false;
+        }
         self.bring(ix, window, cx);
         self.read_tab(ix, place, focus, window, cx);
     }
@@ -794,6 +834,12 @@ impl ProjectView {
         let wrapped = tab.wraps();
         if let Ok(text) = &read {
             tab.long_line = text.split('\n').any(|line| line.len() > MAX_LINE_BYTES);
+            match &mut tab.document {
+                _ if !document::is_markdown(&path.name()) => {}
+                _ if text.len() > document::MAX_BYTES => tab.document = None,
+                Some(document) => document.set_text(text, cx),
+                None => tab.document = Some(Document::new(text, cx)),
+            }
         }
         let wrap = tab.wraps();
         match (&mut tab.shown, read) {
@@ -959,19 +1005,35 @@ impl ProjectView {
                     let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
                     Alert::warning("last-content", text).banner()
                 }))
-                .when(settings.wrap_lines && tab.long_line, |file| {
-                    file.child(Alert::info("not-wrapped", text::NOT_WRAPPED).banner())
-                })
-                .child(
-                    div().flex_1().min_h_0().child(
-                        Editor::new(state)
-                            .readonly(true)
-                            .appearance(false)
-                            .line_height(settings::line_height(&settings))
+                .map(|file| match tab.document() {
+                    Some(document) => file.child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
                             .font_features(settings::font_features(&settings))
-                            .h(relative(1.)),
+                            .child(document.view(&settings, cx)),
                     ),
-                ),
+                    None => file
+                        .when(
+                            tab.document.is_none() && document::is_markdown(&name),
+                            |file| {
+                                file.child(Alert::info("only-source", text::ONLY_SOURCE).banner())
+                            },
+                        )
+                        .when(settings.wrap_lines && tab.long_line, |file| {
+                            file.child(Alert::info("not-wrapped", text::NOT_WRAPPED).banner())
+                        })
+                        .child(
+                            div().flex_1().min_h_0().child(
+                                Editor::new(state)
+                                    .readonly(true)
+                                    .appearance(false)
+                                    .line_height(settings::line_height(&settings))
+                                    .font_features(settings::font_features(&settings))
+                                    .h(relative(1.)),
+                            ),
+                        ),
+                }),
         }
     }
 }
@@ -1132,18 +1194,36 @@ impl Render for ProjectView {
             false => gpui::transparent_black(),
         };
         let tree_ring = ring(self.tree.focus_handle(cx).is_focused(window));
-        let text = self.text();
-        let file_ring = ring(text.is_some_and(|t| t.focus_handle(cx).is_focused(window)));
+        let has_file = self.document().is_some() || self.text().is_some();
+        let file_ring = ring(has_file && self.content_focus(cx).is_focused(window));
         let divider_ring = ring(self.divider.is_focused(window));
-        let path = self.tabs.get(self.front).map(|t| t.path.to_string());
+        let bar = self.tabs.get(self.front).map(|tab| {
+            let path = div().flex_1().min_w_0().truncate();
+            h_flex()
+                .px_3()
+                .min_h(px(36.))
+                .gap_2()
+                .text_sm()
+                .border_b_1()
+                .border_color(border)
+                .child(path.child(tab.path.to_string()))
+                .children(tab.document.as_ref().map(|_| {
+                    TabBar::new("reading")
+                        .segmented()
+                        .small()
+                        .selected_index(usize::from(!tab.reading))
+                        .children([text::READING, text::SOURCE].map(|name| Tab::new().label(name)))
+                        .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                            this.set_reading(*ix == 0, window, cx);
+                            this.focus_content(window, cx);
+                        }))
+                }))
+        });
         let content = v_flex()
             .size_full()
             .track_focus(&self.content)
             .when(!self.tabs.is_empty(), |c| c.child(self.tab_bar(cx)))
-            .children(path.map(|p| {
-                let bar = div().px_3().py_1p5().text_sm().truncate();
-                bar.border_b_1().border_color(border).child(p)
-            }))
+            .children(bar)
             .child(
                 div()
                     .key_context("Reading")
