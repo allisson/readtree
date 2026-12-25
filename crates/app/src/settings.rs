@@ -1,14 +1,15 @@
 //! The settings screen (docs/spec.md, section 4.5), and what the settings of the code mean in pixels and fonts.
 
 use crate::text;
-use crate::window::Main;
+use crate::window::{self, Main};
 use gpui::prelude::*;
 use gpui::{
-    AnyWindowHandle, App, Entity, Focusable as _, FontFeatures, Pixels, SharedString,
+    Action, AnyWindowHandle, App, Entity, Focusable as _, FontFeatures, Pixels, SharedString,
     StyleRefinement, WeakEntity, Window, div, font, px,
 };
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::setting::{
     NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
     Settings as SettingsView, SettingsState,
@@ -103,6 +104,18 @@ impl Link {
             },
         )
     }
+
+    fn switch(
+        &self,
+        get: fn(&Settings) -> bool,
+        set: fn(&mut Settings, bool),
+    ) -> SettingField<bool> {
+        let (read, write) = (self.clone(), self.clone());
+        SettingField::switch(
+            move |_| get(&read.core.settings()),
+            move |on, cx| write.change(cx, move |s| set(s, on)),
+        )
+    }
 }
 
 pub fn screen(
@@ -121,6 +134,10 @@ pub fn screen(
     let pages = [
         page(text::GENERAL, general(&link), &link),
         page(text::APPEARANCE, appearance(&link, typed_font, cx), &link),
+        page(text::READING, reading(&link), &link),
+        SettingPage::new(text::SHORTCUTS)
+            .resettable(false)
+            .group(SettingGroup::new().items(shortcuts(window))),
     ];
     let last = pages.len() - 1;
     let sections = state.focus_handle(cx);
@@ -230,11 +247,7 @@ fn appearance(link: &Link, typed_font: &Entity<InputState>, cx: &App) -> Vec<Set
         move |_| read.core.settings().text_size.into(),
         move |size, cx| write.change(cx, move |s| s.text_size = size as u8),
     );
-    let (read, write) = (link.clone(), link.clone());
-    let ligatures = SettingField::switch(
-        move |_| read.core.settings().ligatures,
-        move |on, cx| write.change(cx, move |s| s.ligatures = on),
-    );
+    let ligatures = link.switch(|s| s.ligatures, |s, on| s.ligatures = on);
     let found = code_font(&settings, cx).is_some();
     let sizes_hint = text::text_size_hint(*TEXT_SIZES.start(), *TEXT_SIZES.end());
     vec![
@@ -246,6 +259,59 @@ fn appearance(link: &Link, typed_font: &Entity<InputState>, cx: &App) -> Vec<Set
         SettingItem::new(text::LIGATURES, ligatures).description(text::LIGATURES_HINT),
         SettingItem::render(move |_, _, cx| preview(&settings, cx)),
     ]
+}
+
+fn reading(link: &Link) -> Vec<SettingItem> {
+    let wrap = link.switch(|s| s.wrap_lines, |s, on| s.wrap_lines = on);
+    let numbers = link.switch(|s| s.line_numbers, |s, on| s.line_numbers = on);
+    let width = link.choice(
+        &[(2, "2"), (4, "4"), (8, "8")],
+        |s| s.tab_width,
+        |s, width| s.tab_width = width,
+    );
+    vec![
+        SettingItem::new(text::WRAP_LINES, wrap).description(text::WRAP_LINES_HINT),
+        SettingItem::new(text::LINE_NUMBERS, numbers),
+        SettingItem::new(text::TAB_WIDTH, width).description(text::TAB_WIDTH_HINT),
+    ]
+}
+
+/// The keys come from what `main.rs` binds, so the list always tells the truth.
+fn shortcuts(window: &Window) -> Vec<SettingItem> {
+    let actions: [(&str, &[&dyn Action]); 11] = [
+        (text::GO_TO_FILE, &[&window::GoToFile]),
+        (text::FIND_IN_FILE, &[&window::FindInFile]),
+        (text::SEARCH_PROJECT, &[&window::SearchProject]),
+        (
+            text::GO_TO_PROJECT,
+            &[&window::GoToProject(0), &window::GoToProject(8)],
+        ),
+        (text::NEXT_TAB, &[&window::NextTab]),
+        (text::PREVIOUS_TAB, &[&window::PreviousTab]),
+        (text::CLOSE_TAB, &[&window::CloseTab]),
+        (text::TOGGLE_SIDE, &[&window::ToggleSide]),
+        (text::OPEN_PROJECT, &[&window::OpenProject]),
+        (text::SETTINGS, &[&window::ToggleSettings]),
+        // Only macOS has it.
+        (text::QUIT, &[&window::Quit]),
+    ];
+    let row = |(name, actions): (&'static str, &[&dyn Action])| {
+        let find = |action: &&dyn Action| Kbd::global_binding_for_action(*action, window);
+        let keys: Vec<_> = actions.iter().filter_map(find).collect();
+        (!keys.is_empty()).then(|| {
+            let field = SettingField::render(move |_, _, _| {
+                let mut row = h_flex().gap_1p5();
+                for (ix, key) in keys.iter().enumerate() {
+                    row = row
+                        .when(ix > 0, |r| r.child(div().text_sm().child(text::TO)))
+                        .child(key.clone());
+                }
+                row
+            });
+            SettingItem::new(name, field)
+        })
+    };
+    actions.into_iter().filter_map(row).collect()
 }
 
 fn preview(settings: &Settings, cx: &App) -> gpui::Div {

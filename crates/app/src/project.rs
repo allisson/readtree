@@ -10,14 +10,18 @@ use gpui::{
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
+use gpui_kit::component::input::{
+    BufferPoint, DisplayPoint, Editor, EditorState, RopeExt as _, TabSize,
+};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use readtree_core::{Changes, Core, Entry, Error, Files, Kind, Opened, ProjectId, RelPath, Watch};
+use readtree_core::{
+    Changes, Core, Entry, Error, Files, Kind, Opened, ProjectId, RelPath, Settings, Watch,
+};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -25,6 +29,10 @@ use std::time::Duration;
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
 const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
+
+/// The editor shows no colors in a line with more bytes, and a file that has one does not wrap: with
+/// 3 MB in one line, resizing the window froze.
+const MAX_LINE_BYTES: usize = 10_000;
 
 /// A program often changes many files at once. This waits for the others before it reads again.
 const SETTLE: Duration = Duration::from_millis(100);
@@ -68,8 +76,10 @@ struct FileTab {
     shown: Shown,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
-    /// The height of a line when the file was last on the screen.
-    line_height: Pixels,
+    /// The ones that the editor uses. They may have changed since the file was last on the screen.
+    settings: Settings,
+    /// The file has a line over [`MAX_LINE_BYTES`].
+    long_line: bool,
     /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
@@ -77,17 +87,22 @@ struct FileTab {
 }
 
 impl FileTab {
-    fn new(path: RelPath, line_height: Pixels) -> Self {
+    fn new(path: RelPath, settings: Settings) -> Self {
         Self {
             path,
             unread: true,
             large: false,
             shown: Shown::Nothing,
             place: None,
-            line_height,
+            settings,
+            long_line: false,
             scroll: None,
             opening: Task::ready(()),
         }
+    }
+
+    fn wraps(&self) -> bool {
+        self.settings.wrap_lines && !self.long_line
     }
 }
 
@@ -165,8 +180,8 @@ impl ProjectView {
             expanded: true,
             children: None,
         };
-        let line_height = settings::line_height(&core.settings());
-        let tab = |path| FileTab::new(path, line_height);
+        let settings = core.settings();
+        let tab = |path| FileTab::new(path, settings.clone());
         let mut view = Self {
             core,
             id,
@@ -457,31 +472,46 @@ impl ProjectView {
         self.content_focus(cx).focus(window, cx);
     }
 
-    /// Keeps the same line at the top after the height of the lines changes, here or with another tab, another
-    /// project or the settings on the screen.
-    pub fn fit_line_height(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let new = settings::line_height(&self.core.settings());
+    /// Applies the settings to the file on the screen, which keeps the same text at the top. They may have
+    /// changed here, or with another tab, another project or the settings on the screen.
+    pub fn use_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let new = self.core.settings();
         let Some(tab) = self.tabs.get_mut(self.front) else {
             return;
         };
-        let old = std::mem::replace(&mut tab.line_height, new);
-        let scroll = tab.scroll.take();
+        let wrapped = tab.wraps();
+        let old = std::mem::replace(&mut tab.settings, new.clone());
+        let (wrap, scroll) = (tab.wraps(), tab.scroll.take());
         if old == new && scroll.is_none() {
             return;
         }
-        if let Some(state) = self.text() {
-            let mut scroll = scroll.unwrap_or_else(|| state.read(cx).scroll_offset());
-            scroll.y *= new / old;
-            let (state, core) = (state.clone(), self.core.clone());
-            state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
-            // Near the end, the first call stops at the old height of the text.
-            after_drawing(window, move |_, cx| {
-                // After another change, only the last one is right.
-                if settings::line_height(&core.settings()) == new {
-                    state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
-                }
-            });
-        }
+        let Some(state) = self.text().cloned() else {
+            return;
+        };
+        let top = state.update(cx, |state, cx| {
+            let mut scroll = scroll.unwrap_or_else(|| state.scroll_offset());
+            let top = Top::of(state, scroll.y, settings::line_height(&old));
+            if wrap != wrapped {
+                state.set_soft_wrap(wrap, window, cx);
+                scroll.x = px(0.);
+            }
+            state.set_line_number(new.line_numbers, window, cx);
+            state.set_tab_size(tab_size(&new), cx);
+            scroll.y = px(top.scroll(state, &new) as f32);
+            state.set_scroll_offset(scroll, cx);
+            top
+        });
+        let core = self.core.clone();
+        // Only drawing finds the new height of the text and where its lines wrap.
+        after_drawing(window, move |_, cx| {
+            // After another change, only the last one is right.
+            if core.settings() == new {
+                state.update(cx, |state, cx| {
+                    let by = top.scroll(state, &new) - state.scroll_y_f64();
+                    state.scroll_by_y_f64(by, cx);
+                });
+            }
+        });
     }
 
     fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPanel> {
@@ -644,7 +674,7 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// What waits for a file to be on the screen: reading it, the height of its lines, its place and the keyboard.
+    /// What waits for a file to be on the screen: reading it, the settings, its place and the keyboard.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.active {
             return;
@@ -653,7 +683,7 @@ impl ProjectView {
         if found && self.tabs.get(self.front).is_some_and(|t| t.unread) {
             self.read_tab(self.front, None, false, window, cx);
         }
-        self.fit_line_height(window, cx);
+        self.use_settings(window, cx);
         let Some(state) = self.text().cloned() else {
             return;
         };
@@ -698,8 +728,7 @@ impl ProjectView {
     ) {
         let open = self.tabs.iter().position(|t| t.path == path);
         let ix = open.unwrap_or_else(|| {
-            let line_height = settings::line_height(&self.core.settings());
-            self.tabs.push(FileTab::new(path, line_height));
+            self.tabs.push(FileTab::new(path, self.core.settings()));
             self.tabs.len() - 1
         });
         // Or bringing it would read it too.
@@ -762,13 +791,32 @@ impl ProjectView {
         };
         cx.notify();
         tab.large |= read.is_ok();
+        let wrapped = tab.wraps();
+        if let Ok(text) = &read {
+            tab.long_line = text.split('\n').any(|line| line.len() > MAX_LINE_BYTES);
+        }
+        let wrap = tab.wraps();
         match (&mut tab.shown, read) {
             (Shown::File(state, problem), Ok(text)) => {
-                state.update(cx, |state, cx| replace_text(state, text, window, cx));
+                state.update(cx, |state, cx| {
+                    // Before a long line comes, or it would wrap.
+                    if wrap != wrapped {
+                        let mut scroll = tab.scroll.unwrap_or_else(|| state.scroll_offset());
+                        let top = Top::of(state, scroll.y, settings::line_height(&tab.settings));
+                        state.set_soft_wrap(wrap, window, cx);
+                        scroll.y = px(top.scroll(state, &tab.settings) as f32);
+                        // `settle` goes there.
+                        tab.scroll = Some(scroll);
+                    }
+                    replace_text(state, text, window, cx)
+                });
                 *problem = None;
             }
             (Shown::File(_, problem), Err(e)) => *problem = Some(e),
             (shown, Ok(text)) => {
+                tab.settings = self.core.settings();
+                let settings = &tab.settings;
+                let wrap = settings.wrap_lines && !tab.long_line;
                 let state = cx.new(|cx| {
                     let colors = text.len() <= MAX_COLORED_BYTES;
                     let language = match colors {
@@ -777,8 +825,9 @@ impl ProjectView {
                     };
                     EditorState::new(window, cx)
                         .language(language)
-                        .line_number(true)
-                        .soft_wrap(false)
+                        .line_number(settings.line_numbers)
+                        .soft_wrap(wrap)
+                        .tab_size(tab_size(settings))
                         .searchable(true)
                         .default_value(text)
                 });
@@ -910,6 +959,9 @@ impl ProjectView {
                     let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
                     Alert::warning("last-content", text).banner()
                 }))
+                .when(settings.wrap_lines && tab.long_line, |file| {
+                    file.child(Alert::info("not-wrapped", text::NOT_WRAPPED).banner())
+                })
                 .child(
                     div().flex_1().min_h_0().child(
                         Editor::new(state)
@@ -942,6 +994,37 @@ pub fn message(
                 .text_color(cx.theme().muted_foreground)
                 .child(body.into()),
         )
+}
+
+fn tab_size(settings: &Settings) -> TabSize {
+    TabSize {
+        tab_size: settings.tab_width.into(),
+        hard_tabs: false,
+    }
+}
+
+/// The text at the top of the page. It stays there when a line takes another height or more rows.
+struct Top {
+    at: BufferPoint,
+    /// How much of its row is above the page, from 0 to 1.
+    hidden: f64,
+}
+
+impl Top {
+    fn of(state: &EditorState, scroll: Pixels, line_height: Pixels) -> Self {
+        let rows = f64::from(-scroll / line_height).max(0.);
+        let row = DisplayPoint::new(rows as usize, 0);
+        Self {
+            at: state.display_map().display_pos_to_buffer_pos(row),
+            hidden: rows.fract(),
+        }
+    }
+
+    fn scroll(&self, state: &EditorState, settings: &Settings) -> f64 {
+        let row = state.display_map().buffer_pos_to_display_pos(self.at).row;
+        let line_height = f64::from(settings::line_height(settings));
+        -(row as f64 + self.hidden) * line_height
+    }
 }
 
 /// Puts the new text without moving the page, and leaves the cursor in the same line and column.

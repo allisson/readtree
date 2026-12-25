@@ -93,7 +93,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Open folders from the terminal, reusing the open window (P7).
 - [x] Limit disk watching to the active project.
 - [x] Create the settings screen with the General and Appearance sections, including the installed version, line height, ligatures, the code font and the font not found notice (S1, S5, S6).
-- [ ] Add the Reading section, with line wrapping, line numbers and tab width, and the list of shortcuts. Wrapping stays off for files with very long lines, with a notice.
+- [x] Add the Reading section, with line wrapping, line numbers and tab width, and the list of shortcuts. Wrapping stays off for files with very long lines, with a notice.
 
 **Exit when:** with three projects and ten tabs, switching and memory stay within the targets.
 
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. It searches the whole project and opens a result at its line. It shows colors for every language in the initial list, and line numbers. A bar at the top has the text size and the theme, which follows the system until someone chooses one. The side panel can be hidden. Next, save the settings in the user's configuration folder (S2).
+Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Next, start phase 3: render Markdown and switch to source (D1, D2).

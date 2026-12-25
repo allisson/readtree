@@ -26,6 +26,9 @@ pub enum Theme {
     Dark,
 }
 
+/// How many spaces a tab may take.
+const TAB_WIDTHS: [u8; 3] = [2, 4, 8];
+
 /// Each name is the one in the file.
 const THEMES: [(&str, Theme); 3] = [
     ("system", Theme::System),
@@ -63,6 +66,10 @@ pub struct Settings {
     pub resume: bool,
     /// As the person typed it. Empty is the font of the system.
     pub code_font: String,
+    pub wrap_lines: bool,
+    pub line_numbers: bool,
+    /// In spaces: 2, 4 or 8.
+    pub tab_width: u8,
 }
 
 impl Default for Settings {
@@ -74,6 +81,9 @@ impl Default for Settings {
             ligatures: true,
             resume: true,
             code_font: String::new(),
+            wrap_lines: false,
+            line_numbers: true,
+            tab_width: 4,
         }
     }
 }
@@ -94,6 +104,13 @@ impl Settings {
                 "ligatures" => set(&mut settings.ligatures, &ON_OFF, value),
                 "when-opened" => set(&mut settings.resume, &STARTS, value),
                 "code-font" => settings.code_font = value.into(),
+                "wrap-lines" => set(&mut settings.wrap_lines, &ON_OFF, value),
+                "line-numbers" => set(&mut settings.line_numbers, &ON_OFF, value),
+                "tab-width" => {
+                    if let Some(width) = value.parse().ok().filter(|w| TAB_WIDTHS.contains(w)) {
+                        settings.tab_width = width;
+                    }
+                }
                 "text-size" => {
                     if let Some(size) = value.parse().ok().filter(|s| TEXT_SIZES.contains(s)) {
                         settings.text_size = size;
@@ -110,13 +127,16 @@ impl Settings {
         let code_font = self.code_font.replace(['\n', '\r'], " ");
         format!(
             "theme = {}\ntext-size = {}\nline-height = {}\nligatures = {}\nwhen-opened = {}\n\
-             code-font = {}\n",
+             code-font = {}\nwrap-lines = {}\nline-numbers = {}\ntab-width = {}\n",
             name_of(&THEMES, self.theme),
             self.text_size,
             name_of(&LINE_HEIGHTS, self.line_height),
             name_of(&ON_OFF, self.ligatures),
             name_of(&STARTS, self.resume),
             code_font.trim(),
+            name_of(&ON_OFF, self.wrap_lines),
+            name_of(&ON_OFF, self.line_numbers),
+            self.tab_width,
         )
     }
 }
@@ -244,7 +264,8 @@ mod tests {
             (Theme::Light, 13)
         );
         assert_eq!(read("theme = blue\ntext-size = 20"), (Theme::System, 20));
-        let odd = "line-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n";
+        let odd = "line-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n\
+                   wrap-lines = 1\nline-numbers = none\ntab-width = 3";
         let expected = Settings {
             code_font: "A = B".into(),
             ..Default::default()
@@ -272,6 +293,9 @@ mod tests {
             settings.ligatures = text_size % 2 == 0;
             settings.resume = text_size % 4 < 2;
             settings.code_font = format!("Font {text_size}");
+            settings.wrap_lines = text_size % 4 == 1;
+            settings.line_numbers = text_size % 3 == 1;
+            settings.tab_width = TAB_WIDTHS[usize::from(text_size % 3)];
             save(&file, settings.clone()).unwrap();
             assert_eq!(load(&file), settings);
         }

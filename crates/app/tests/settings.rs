@@ -1,4 +1,4 @@
-//! Uses the settings screen in the real window (docs/spec.md, S1, S2, S5 and S6).
+//! Uses the settings screen in the real window (docs/spec.md, S1, S2, S5, S6 and section 6).
 //!
 //! `cargo test --features driver --test settings`.
 
@@ -11,6 +11,7 @@ use common::{TempDir, snapshot};
 use driver::{APP, App, KEY, set_home};
 use serde_json::Value;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 const EDITOR: &str = "find role:multilinetextinput";
@@ -19,6 +20,23 @@ const FOLD: &str = "find role:button label:Fold";
 
 fn at(e: &Value, side: &str) -> f64 {
     e["bounds"][side].as_f64().unwrap()
+}
+
+fn start(home: &TempDir, folders: &[&Path]) -> App {
+    let mut command = Command::new(APP);
+    command.args(folders);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 500");
+    app.tell("resize 1000 700");
+    app
+}
+
+fn choose(app: &mut App, button: &str, option: &str) {
+    app.tell(&format!("click role:button label:'{button}'"));
+    let option = format!("role:menuitem label:'{option}'");
+    app.until(&format!("find {option}"), |e| !e.is_null());
+    app.tell(&format!("click {option}"));
 }
 
 #[test]
@@ -39,25 +57,11 @@ fn the_settings_apply_at_once_and_stay() {
     } else {
         "readtree/settings.txt"
     });
-    let start = |folders: &[&std::path::Path]| {
-        let mut command = Command::new(APP);
-        command.args(folders);
-        set_home(&mut command, &home.0);
-        let mut app = App::start(command);
-        app.tell("wait 500");
-        app.tell("resize 1000 700");
-        app
-    };
+    let start = |folders: &[&Path]| start(&home, folders);
     let quit = |mut app: App| {
         app.tell("quit");
         assert!(app.child.wait().unwrap().success());
         fs::read_to_string(&file).unwrap()
-    };
-    let choose = |app: &mut App, button: &str, option: &str| {
-        app.tell(&format!("click role:button label:'{button}'"));
-        let option = format!("role:menuitem label:'{option}'");
-        app.until(&format!("find {option}"), |e| !e.is_null());
-        app.tell(&format!("click {option}"));
     };
     let settings = format!("key {KEY}-,");
     let appearance = "find role:switch label:Ligatures";
@@ -141,7 +145,8 @@ fn the_settings_apply_at_once_and_stay() {
     assert_eq!(
         quit(app),
         "theme = system\ntext-size = 14\nline-height = relaxed\nligatures = off\n\
-         when-opened = empty\ncode-font = No Such = Font\n"
+         when-opened = empty\ncode-font = No Such = Font\n\
+         wrap-lines = off\nline-numbers = on\ntab-width = 4\n"
     );
 
     // It starts empty, and the project is a recent one. The other choices are the same.
@@ -170,7 +175,117 @@ fn the_settings_apply_at_once_and_stay() {
     assert_eq!(
         quit(app),
         "theme = system\ntext-size = 14\nline-height = normal\nligatures = on\n\
-         when-opened = resume\ncode-font = \n"
+         when-opened = resume\ncode-font = \n\
+         wrap-lines = off\nline-numbers = on\ntab-width = 4\n"
     );
     assert_eq!(before, snapshot(&dir.0));
+}
+
+#[test]
+fn the_reading_settings_keep_the_text_at_the_top() {
+    let dir = TempDir::new("reading");
+    let home = TempDir::new("reading-home");
+    // Each of these takes many rows when it wraps, above the function and below it.
+    let long = format!("const A: &str = \"{}\";\n", "word ".repeat(100));
+    let function = "\tfn f() {\n1;\n}\n";
+    // The row of tabs also wraps, in more rows when they are wider.
+    let functions = format!("{function}{}//\n{function}", "\t".repeat(30));
+    let code = format!("{}{functions}{}", long.repeat(200), long.repeat(200));
+    let huge = format!("{function}//{}\n", "a ".repeat(5_000));
+    let file = dir.0.join("code.rs");
+    fs::write(&file, &code).unwrap();
+    fs::write(dir.0.join("huge.rs"), &huge).unwrap();
+
+    let mut app = start(&home, &[&dir.0]);
+    for (name, text) in [("huge.rs", &huge), ("code.rs", &code)] {
+        let row = format!("role:treeitem label:{name}");
+        app.until(&format!("find {row}"), |e| !e.is_null());
+        app.tell(&format!("click {row}"));
+        app.until(EDITOR, |e| e["value"] == text.as_str());
+    }
+    app.tell("wait 300");
+    // The function is the first line of the page, at 200 lines of 21 pixels.
+    app.tell("scroll role:multilinetextinput 0 -4200");
+    let before = app.until(FOLD, |e| !e.is_null());
+    let change = |app: &mut App, change: &dyn Fn(&mut App)| {
+        app.tell(&format!("key {KEY}-,"));
+        app.until("find role:treeitem label:Reading", |e| !e.is_null());
+        app.tell("click role:treeitem label:Reading");
+        app.until("find role:switch label:'Line numbers'", |e| !e.is_null());
+        change(app);
+        app.tell("wait 200");
+        app.tell("key escape");
+        app.until(EDITOR, |e| !e.is_null());
+        app.tell("wait 300");
+    };
+    let same_place = |app: &mut App, why: &str| {
+        let now = app.until(FOLD, |e| !e.is_null());
+        let moved = at(&now, "y") - at(&before, "y");
+        assert!(moved.abs() < 2., "{why}: {moved}");
+    };
+    let wrap = |app: &mut App| {
+        app.tell("click role:switch label:'Wrap long lines'");
+    };
+    let height = |app: &mut App| at(&app.until(EDITOR, |e| !e.is_null()), "height");
+    let full = height(&mut app);
+    change(&mut app, &wrap);
+    same_place(&mut app, "wrapped");
+    // Another size of the text and of the window changes where every line wraps.
+    app.tell("click role:button label:A+");
+    app.tell("wait 300");
+    same_place(&mut app, "larger text");
+    app.tell("click role:button label:A−");
+    app.tell("resize 800 700");
+    app.tell("wait 300");
+    same_place(&mut app, "narrow window");
+    app.tell("resize 1000 700");
+    app.tell("wait 300");
+    let between = |app: &mut App| {
+        let buttons = app.tell(FOLD);
+        at(&buttons["elements"][1], "y") - at(&buttons["elements"][0], "y")
+    };
+    let narrow_tabs = between(&mut app);
+    change(&mut app, &|app| {
+        choose(app, "Tab width: 4", "8");
+        app.tell("click role:switch label:'Line numbers'");
+    });
+    same_place(&mut app, "tabs and numbers");
+    assert!(between(&mut app) > narrow_tabs + 20.);
+    if let Some(picture) = std::env::var_os("SETTINGS_PICTURE") {
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    // Without the column of the numbers, the button that folds is more to the left.
+    let now = app.until(FOLD, |e| !e.is_null());
+    assert!(at(&now, "x") < at(&before, "x") - 10.);
+
+    // A notice takes some space of the file with a huge line, even when the line comes later.
+    app.tell("click role:tab label:huge.rs");
+    app.until(EDITOR, |e| e["value"] == huge.as_str());
+    app.tell("wait 300");
+    assert!(height(&mut app) < full - 20.);
+    app.tell("click role:tab label:code.rs");
+    app.until(EDITOR, |e| e["value"] == code.as_str());
+    app.tell("wait 300");
+    assert_eq!(height(&mut app), full);
+    same_place(&mut app, "back from another tab");
+    // Without wrapping, the row of tabs is only one.
+    let wrapped = between(&mut app);
+    fs::write(&file, format!("{code}{huge}")).unwrap();
+    app.until(EDITOR, |e| at(e, "height") < full - 20.);
+    app.tell("wait 300");
+    assert_eq!(between(&mut app), 84.);
+    fs::write(&file, &code).unwrap();
+    app.until(EDITOR, |e| at(e, "height") == full);
+    app.tell("wait 300");
+    assert_eq!(between(&mut app), wrapped);
+    same_place(&mut app, "after the long line");
+
+    // The list of shortcuts comes last.
+    app.tell(&format!("key {KEY}-,"));
+    app.until("find role:treeitem label:Shortcuts", |e| !e.is_null());
+    app.tell("wait 200");
+    app.tell("key end");
+    app.until("find role:button label:'Restore defaults'", |e| e.is_null());
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
 }
