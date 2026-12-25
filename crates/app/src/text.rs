@@ -25,6 +25,7 @@ pub const READ_ONLY: &str = "Read-only";
 pub const GO_TO_FILE: &str = "Go to file";
 pub const NO_FILE_FOUND: &str = "No file found";
 pub const FILES: &str = "Files";
+pub const CHANGES: &str = "Changes";
 pub const SEARCH: &str = "Search";
 pub const SEARCH_TERM: &str = "Search the project";
 pub const MATCH_CASE: &str = "Match case";
@@ -117,6 +118,17 @@ pub fn head(head: &Result<Head, Error>) -> String {
         Ok(Head::NoCommits(name)) => format!("{name}, no commits yet"),
         Ok(Head::Detached(hash)) => format!("Detached at {hash}"),
         Err(_) => "The Git branch could not be read".into(),
+    }
+}
+
+/// What the Changes panel says without a list. The head is the one of the repository, if there is one.
+pub fn changes(head: Option<&Result<Head, Error>>) -> &'static str {
+    match head {
+        None => "This folder is not a Git repository. You can still read its files as usual.",
+        Some(Ok(_)) => "This version does not list the changes of a repository yet.",
+        Some(Err(_)) => {
+            "The Git repository could not be read. You can still read its files as usual."
+        }
     }
 }
 

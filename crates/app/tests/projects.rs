@@ -153,6 +153,55 @@ fn the_footer_follows_the_branch() {
 }
 
 #[test]
+fn the_changes_panel_explains_a_folder_without_git() {
+    let dir = TempDir::new("changes");
+    let home = TempDir::new("changes-home");
+    let [plain, other] = ["plain", "other"].map(|name| dir.0.join(name));
+    for folder in [&plain, &other] {
+        fs::create_dir(folder).unwrap();
+        fs::write(folder.join("file.txt"), "text").unwrap();
+    }
+    let mut command = Command::new(APP);
+    command.args([&other, &plain]);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:treeitem label:file.txt");
+    let editor = "find role:multilinetextinput";
+    app.until(editor, |e| e["value"] == "text");
+    app.tell("click role:tab label:Changes");
+    let says = |app: &mut App, start: &str| {
+        app.until("find role:group", |e| {
+            e["label"].as_str().is_some_and(|l| l.starts_with(start))
+        });
+    };
+    says(&mut app, "This folder is not a Git repository.");
+    app.until("find role:tree", Value::is_null);
+    // Reading still works.
+    assert_eq!(app.tell(editor)["elements"][0]["value"], "text");
+    if let Ok(picture) = std::env::var("CHANGES_PICTURE") {
+        app.tell(&format!("screenshot {picture}"));
+    }
+
+    // Each project keeps its own panel, and shortcuts work after coming back to it.
+    app.tell("click role:button label:other");
+    app.until("find role:tree", |e| !e.is_null());
+    app.tell("click role:button label:plain");
+    says(&mut app, "This folder is not a Git repository.");
+    // The keyboard was in a tab that no longer exists, and finds another place after it is drawn.
+    app.tell("wait 300");
+    app.tell(&format!("key {KEY}-shift-f"));
+    app.until("find role:textinput", |e| e["focused"] == true);
+
+    // The folder becomes a repository, and then one that cannot be read.
+    app.tell("click role:tab label:Changes");
+    git(&plain, &["init", "-q", "-b", "main"]);
+    says(&mut app, "This version does not list");
+    fs::write(plain.join(".git/HEAD"), "ref: refs/heads/.invalid\n").unwrap();
+    says(&mut app, "The Git repository could not be read.");
+}
+
+#[test]
 fn go_to_file_reaches_every_project() {
     let dir = TempDir::new("go-to");
     let home = TempDir::new("go-to-home");
@@ -319,7 +368,7 @@ fn the_next_time_starts_where_it_stopped() {
     app.until(editor, |e| e["value"] == "b.txt");
     assert_eq!(
         labels(&mut app, "tab"),
-        ["a.txt", "b.txt", "c.txt", "Files", "Search"]
+        ["a.txt", "b.txt", "c.txt", "Files", "Changes", "Search"]
     );
     app.tell("click role:tab label:c.txt");
     app.until(editor, |e| e["value"] == "c.txt");
