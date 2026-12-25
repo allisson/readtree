@@ -15,6 +15,7 @@ use readtree_core::{Changes, Core, ProjectId, RelPath, Settings};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 /// A larger one shows only its source. With 1 MB, each new width of the window takes about 0.4 s to lay
 /// out, and the document takes 300 MB of memory.
@@ -108,16 +109,7 @@ impl Document {
         state.update(cx, |state, cx| {
             let _ = state.reveal_range(shown.start..shown.start, cx);
         });
-        after_drawing(window, move |_, cx| {
-            state.update(cx, |state, cx| {
-                let at = state.bounds_for_source_offset(start, CaretAffinity::Downstream);
-                if let Some(at) = at {
-                    let top = list.viewport_bounds().top() + px(8.);
-                    list.scroll_by(at.top() - top);
-                    cx.notify();
-                }
-            });
-        });
+        put_at_top(state, start, Instant::now(), window);
     }
 
     /// `on_link` gets the address of a link that the person follows.
@@ -222,4 +214,19 @@ impl Document {
             .child(margin("right-margin"))
             .into_any_element()
     }
+}
+
+/// Puts the text at `start` of the source at the top of the page. GPUI Kit may need more than one frame to
+/// show it, and stops trying after one second.
+fn put_at_top(state: Entity<TextViewState>, start: usize, since: Instant, window: &mut Window) {
+    after_drawing(window, move |window, cx| {
+        let now = state.read(cx);
+        let list = now.list_state().clone();
+        if let Some(at) = now.bounds_for_source_offset(start, CaretAffinity::Downstream) {
+            list.scroll_by(at.top() - list.viewport_bounds().top() - px(8.));
+            state.update(cx, |_, cx| cx.notify());
+        } else if since.elapsed() < Duration::from_secs(1) {
+            put_at_top(state, start, since, window);
+        }
+    });
 }

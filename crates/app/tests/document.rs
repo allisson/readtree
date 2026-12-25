@@ -169,7 +169,8 @@ fn a_document_follows_links_and_shows_images() {
     app.tell("wait 500");
     app.tell("resize 1000 600");
     let tabs = |app: &mut App| app.tell("find role:tab")["count"].as_u64().unwrap();
-    let (_, end) = until_page(&mut app, |now, end| now == 0. && end > 3_000.);
+    // The text alone is about 5500 high, and the image comes later.
+    let (_, end) = until_page(&mut app, |now, end| now == 0. && end > 7_000.);
     assert!(end < 15_000., "the image from outside shows: {end}");
     if let Some(picture) = std::env::var_os("DOCUMENT_PICTURE") {
         app.tell(&format!("screenshot '{}'", picture.display()));
