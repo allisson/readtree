@@ -87,7 +87,7 @@ Project search comes last because it depends on reading files and on opening the
 
 - [x] Create the project sidebar. The number of changed files comes with Git, in phase 4, and the settings button with the settings screen.
 - [x] Open, switch and close projects in the same window (P1, P2, P4).
-- [ ] Keep tabs, scroll position, expanded folders and search term per project (P2).
+- [x] Keep tabs, scroll position, expanded folders and search term per project (P2).
 - [ ] Go to a file in every open project (C5).
 - [ ] Restore the session and list recent projects (P5, P6).
 - [ ] Open folders from the terminal, reusing the open window (P7).

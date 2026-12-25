@@ -44,6 +44,15 @@ pub fn cannot_open(name: Option<&str>) -> String {
     }
 }
 
+pub fn close_file(name: &str) -> String {
+    format!("Close {name}")
+}
+
+/// Tells apart two open files with the same name.
+pub fn file_in(name: &str, folder: &str) -> String {
+    format!("{name} ({folder})")
+}
+
 pub fn large_file(name: &str) -> String {
     format!("Large file: {name}")
 }

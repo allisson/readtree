@@ -25,6 +25,9 @@ actions!(
         FindInFile,
         SearchProject,
         ToggleSide,
+        CloseTab,
+        NextTab,
+        PreviousTab,
         NextPanel,
         PreviousPanel
     ]
@@ -449,6 +452,15 @@ impl Render for Main {
             }))
             .on_action(cx.listener(|this, _: &ToggleSide, window, cx| {
                 this.in_project(cx, |project, cx| project.toggle_side(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                this.in_project(cx, |project, cx| project.close_front_tab(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                this.in_project(cx, |project, cx| project.go_to_tab(1, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                this.in_project(cx, |project, cx| project.go_to_tab(-1, window, cx))
             }))
             .child(self.top_bar(window, cx))
             .child(

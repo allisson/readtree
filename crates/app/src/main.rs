@@ -53,6 +53,10 @@ fn main() {
             KeyBinding::new(main_key!("f"), window::FindInFile, None),
             KeyBinding::new(main_key!("shift-f"), window::SearchProject, None),
             KeyBinding::new(main_key!("b"), window::ToggleSide, None),
+            KeyBinding::new(main_key!("w"), window::CloseTab, None),
+            // On macOS too, where Cmd+Tab goes to another app.
+            KeyBinding::new("ctrl-tab", window::NextTab, None),
+            KeyBinding::new("ctrl-shift-tab", window::PreviousTab, None),
             // The tree handles this action, but GPUI Kit binds no key to it.
             KeyBinding::new("enter", Confirm { secondary: false }, Some("Tree")),
             // The editor would keep both to indent, and the keyboard could not leave it.

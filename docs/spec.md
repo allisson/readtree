@@ -61,6 +61,15 @@ Rules for several projects (P1, P2, P4) **[Proposed]**:
 - Closing a project shows the next one in the sidebar, or the previous one when it was the last. There is no confirmation, because nothing is lost on the disk.
 - A folder that does not open shows why, and the open projects stay in the sidebar.
 
+Rules for file tabs (P2) **[Proposed]**:
+
+- Every file opens in its own tab, after the last one. A file that is already open goes to its tab.
+- Each tab keeps its scroll position, its cursor and its search in the file. All the tabs of the project on the screen follow the disk (C9).
+- Two open files with the same name also show the name of their folder. The full path shows on hover, and above the file.
+- Closing a tab shows the next one, or the previous one when it was the last.
+- Ctrl+Tab goes around at the end and takes the keyboard to the file. Closing a tab leaves the keyboard in the side panel if it was there.
+- When the tabs do not fit, the row scrolls to the current one.
+
 Rules for the command (P7):
 
 - It accepts one or more folders. With no argument, it only opens the app.
@@ -336,7 +345,7 @@ On macOS, Ctrl becomes Cmd, except when switching tabs.
 | Ctrl+, | Settings |
 | Cmd+Q | Quit, only on macOS |
 
-Tab goes through every button and panel. The divider of the side panel comes before the Files and Search tabs, and the left and right arrows move it.
+Tab goes through every button and panel. The divider of the side panel comes before the Files and Search tabs, and the left and right arrows move it. The row of file tabs is one stop, and the arrows move inside it. The button that closes a tab is only for the mouse, because Ctrl+W does the same.
 
 In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the focus inside the screen.
 
