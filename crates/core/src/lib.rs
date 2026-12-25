@@ -18,6 +18,7 @@ mod settings;
 mod watch;
 
 pub use find::Files;
+pub use git::Head;
 pub use handover::Given;
 pub use image::{Image, ImageKind};
 pub use nesting::is_too_complex;
@@ -151,6 +152,11 @@ impl Core {
     pub fn list(&self, id: ProjectId, folder: &RelPath) -> Result<Vec<Entry>, Error> {
         let (root, named) = self.roots(id);
         read::list(&root, &named, folder)
+    }
+
+    /// The branch or the commit of the repository that has the project. `None` without Git.
+    pub fn head(&self, id: ProjectId) -> Result<Option<Head>, Error> {
+        git::head(&self.roots(id).0)
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops

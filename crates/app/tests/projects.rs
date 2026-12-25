@@ -6,7 +6,7 @@
 mod common;
 mod driver;
 
-use common::{TempDir, build, snapshot};
+use common::{TempDir, build, git, snapshot};
 use driver::{APP, App, KEY, set_home};
 use serde_json::Value;
 use std::fs;
@@ -100,6 +100,56 @@ fn each_project_keeps_its_place() {
     app.until("find role:button label:'Close project'", Value::is_null);
     assert_eq!(app.tell("find role:tree")["count"], 0);
     assert_eq!(before, snapshot(&dir.0));
+}
+
+#[test]
+fn the_footer_follows_the_branch() {
+    let dir = TempDir::new("branch");
+    let home = TempDir::new("branch-home");
+    let [plain, repo, tree] = ["plain", "repo", "tree"].map(|name| dir.0.join(name));
+    fs::create_dir(&plain).unwrap();
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    let mut command = Command::new(APP);
+    command.args([&plain, &repo]);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    let branch = "find role:status";
+    app.until(branch, |e| e["label"] == "main, no commits yet");
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&repo, &["switch", "-q", "-c", "other"]);
+    app.until(branch, |e| e["label"] == "other");
+    git(&repo, &["switch", "-q", "--detach"]);
+    let hash = String::from_utf8(git(&repo, &["rev-parse", "HEAD"])).unwrap();
+    let detached = format!("Detached at {}", &hash[..7]);
+    app.until(branch, |e| e["label"] == detached.as_str());
+    fs::write(repo.join(".git/HEAD"), "ref: refs/heads/.invalid\n").unwrap();
+    app.until(branch, |e| e["label"] == "The Git branch could not be read");
+    git(&repo, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    app.until(branch, |e| e["label"] == "main");
+    // Without Git there is no branch, and the settings are not about a project.
+    app.tell(&format!("key {KEY}-1"));
+    app.until(branch, Value::is_null);
+    app.tell(&format!("key {KEY}-2"));
+    app.until(branch, |e| e["label"] == "main");
+    app.tell(&format!("key {KEY}-,"));
+    app.until(branch, Value::is_null);
+    app.tell("quit");
+    app.child.wait().unwrap();
+
+    // The `.git` of a worktree is outside it, so the branch updates with the next change in the project.
+    let path = tree.to_str().unwrap();
+    git(&repo, &["worktree", "add", "-q", "-b", "in-tree", path]);
+    let mut command = Command::new(APP);
+    command.arg(&tree);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.until(branch, |e| e["label"] == "in-tree");
+    app.tell("wait 1000");
+    git(&tree, &["switch", "-q", "-c", "next"]);
+    fs::write(tree.join("file.txt"), "x").unwrap();
+    app.until(branch, |e| e["label"] == "next");
 }
 
 #[test]

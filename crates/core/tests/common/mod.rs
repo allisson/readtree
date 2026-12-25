@@ -207,9 +207,10 @@ pub fn build(base: &Path) -> PathBuf {
     for (name, target, folder) in [
         ("rules-link", ".gitignore", false),
         ("git-link", ".git", true),
+        ("git-head", ".git/HEAD", false),
     ] {
         let dir = project.join("src/traps").join(name);
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(dir.join(target).parent().unwrap()).unwrap();
         link(&share, &dir.join(target), folder);
     }
     #[cfg(unix)]
