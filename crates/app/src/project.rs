@@ -2,12 +2,13 @@
 
 use crate::document::{self, Document};
 use crate::window::{CloseProject, NextPanel, PreviousPanel};
-use crate::{language, search::SearchPanel, settings, text};
+use crate::{language, outside, search::SearchPanel, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Point, ScrollHandle,
-    SharedString, Subscription, Task, Window, div, px, relative,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Point, Role,
+    ScrollHandle, SharedString, Subscription, Task, Window, div, px, relative,
 };
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -83,6 +84,8 @@ struct FileTab {
     place: Option<Place>,
     /// The same, in the document.
     section: Option<String>,
+    /// The address of the last link, when it did not open.
+    not_opened: Option<String>,
     /// The ones that the editor uses. They may have changed since the file was last on the screen.
     settings: Settings,
     /// The file has a line over [`MAX_LINE_BYTES`].
@@ -104,6 +107,7 @@ impl FileTab {
             reading: true,
             place: None,
             section: None,
+            not_opened: None,
             settings,
             long_line: false,
             scroll: None,
@@ -788,18 +792,20 @@ impl ProjectView {
         self.read_tab(ix, place, focus, window, cx);
     }
 
-    /// Follows a link of the document on the screen, to a file of the project or to a section.
+    /// Follows a link of the document on the screen, to a file of the project, a section or the web.
     fn follow(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.front) else {
+        let Some(tab) = self.tabs.get_mut(self.front) else {
             return;
         };
-        // An address outside the project does nothing yet.
-        let Ok((file, section)) = tab.path.follow(address) else {
+        tab.not_opened = None;
+        cx.notify();
+        let inside = tab.path.follow(address).ok();
+        let Some((file, section)) = inside.filter(|(file, _)| *file != RelPath::root()) else {
+            if !outside::open(address, cx) {
+                tab.not_opened = Some(address.into());
+            }
             return;
         };
-        if file == RelPath::root() {
-            return;
-        }
         if file != tab.path {
             self.open_file(file, None, true, window, cx);
         }
@@ -1048,13 +1054,29 @@ impl ProjectView {
                     Alert::warning("last-content", text).banner()
                 }))
                 .map(|file| match tab.document() {
-                    Some(document) => file.child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .font_features(settings::font_features(&settings))
-                            .child(document.view(&settings, on_link, cx)),
-                    ),
+                    Some(document) => file
+                        .children(tab.not_opened.as_ref().map(|address| {
+                            let close = cx.listener(|this, _, window, cx| {
+                                this.tabs[this.front].not_opened = None;
+                                this.focus_content(window, cx);
+                                cx.notify();
+                            });
+                            let text = text::not_opened(address);
+                            // The driver of the tests does not see the alert.
+                            div()
+                                .id("not-opened")
+                                .test_support()
+                                .role(Role::Group)
+                                .aria_label(text.clone())
+                                .child(Alert::warning("alert", text).banner().on_close(close))
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .font_features(settings::font_features(&settings))
+                                .child(document.view(&settings, on_link, cx)),
+                        ),
                     None => file
                         .when(
                             tab.document.is_none() && document::is_markdown(&name),

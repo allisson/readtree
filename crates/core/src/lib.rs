@@ -18,7 +18,7 @@ mod watch;
 pub use find::Files;
 pub use handover::Given;
 pub use image::{Image, ImageKind};
-pub use path::RelPath;
+pub use path::{RelPath, web_address};
 pub use read::{Entry, Kind};
 pub use search::{Found, Hit, Progress, Search};
 pub use session::{Opened, Session};

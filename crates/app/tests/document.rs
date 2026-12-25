@@ -134,6 +134,19 @@ fn a_document_shows_formatted_or_as_its_source() {
     assert!(app.child.wait().unwrap().success());
 }
 
+/// The app finds this one before the browser. It writes each address it gets in the file it returns.
+#[cfg(target_os = "linux")]
+fn fake_browser(command: &mut Command, home: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (program, opened) = (home.join("xdg-open"), home.join("opened"));
+    let script = format!("#!/bin/sh\necho \"$1\" >> '{}'\n", opened.display());
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    command.env("PATH", format!("{}:{path}", home.display()));
+    opened
+}
+
 #[test]
 fn a_document_follows_links_and_shows_images() {
     let dir = TempDir::new("links");
@@ -152,7 +165,8 @@ fn a_document_follows_links_and_shows_images() {
     let fill = "Text.\n\n".repeat(60);
     let start = format!(
         "# Start\n\n[to-part](#part-1) [to-other](docs/other.md#last-part) \
-         [to-code](docs/code.rs) [to-outside](../outside.svg) [to-web](https://example.com)\n\n\
+         [to-code](docs/code.rs) [to-outside](../outside.svg) <a href='file:///etc/hosts'>to-page</a> \
+         [to-web](HTTPS://example.com/é)\n\n\
          ![one](docs/tall%20image.svg) ![two](../outside.svg) ![three](missing.png)\n\n\
          ![four](https://example.com/a.svg)\n\n{fill}## Part\n\n{fill}## Part\n\n{fill}"
     );
@@ -165,6 +179,8 @@ fn a_document_follows_links_and_shows_images() {
     let mut command = Command::new(APP);
     command.arg(project.join("start.md"));
     set_home(&mut command, &home.0);
+    #[cfg(target_os = "linux")]
+    let opened = fake_browser(&mut command, &home.0);
     let mut app = App::start(command);
     app.tell("wait 500");
     app.tell("resize 1000 600");
@@ -182,14 +198,38 @@ fn a_document_follows_links_and_shows_images() {
         until_page(app, |_, _| true);
         app.tell(&format!("key home{} enter", " tab".repeat(link)));
     };
-    let [part, other, code, outside, web] = [1, 2, 3, 4, 5];
-    // Addresses outside the project do nothing.
+    let [part, other, code, outside, page] = [1, 2, 3, 4, 5];
+    // These do not open, and their address shows.
     let count = tabs(&mut app);
-    for link in [outside, web] {
+    for (link, address) in [(outside, "../outside.svg"), (page, "file:///etc/hosts")] {
         follow(&mut app, "start.md", link);
-        app.tell("wait 300");
+        let notice = format!("This link does not open: {address}");
+        app.until("find role:group", |e| e["label"] == notice.as_str());
         assert_eq!(tabs(&mut app), count);
         until_page(&mut app, |now, _| now == 0.);
+    }
+    if let Some(picture) = std::env::var_os("NOTICE_PICTURE") {
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell("click role:button label:Close");
+    app.until("find role:group", Value::is_null);
+    // The keyboard goes back to the document.
+    app.tell("key down");
+    until_page(&mut app, |now, _| now > 0.);
+    // On the other systems this would open the browser of who runs the test.
+    #[cfg(target_os = "linux")]
+    {
+        assert!(!opened.exists(), "something opened before the click");
+        follow(&mut app, "start.md", page + 1);
+        for _ in 0..50 {
+            app.tell("wait 100");
+            if opened.exists() {
+                break;
+            }
+        }
+        let opened = fs::read_to_string(&opened).unwrap();
+        assert_eq!(opened, "https://example.com/%C3%A9\n");
+        assert_eq!(app.tell("find role:group")["count"], 0);
     }
     // The second of two sections with the same name.
     follow(&mut app, "start.md", part);

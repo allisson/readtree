@@ -24,8 +24,12 @@ const FORBIDDEN: &[&str] = &[
     "prompt_for_new_path",
     "open_picked",
 ];
-/// `picker.rs` gets the folder that the person chose, and hands it to the core.
-const IN_PICKER: &[&str] = &["prompt_for_paths", "open_picked"];
+/// The only uses, each one exactly once. `picker.rs` gets the folder that the person chose, and hands it to
+/// the core. `outside.rs` opens a link that the person followed, after the core checks it.
+const ALLOWED: &[(&str, &[&str])] = &[
+    ("src/picker.rs", &["prompt_for_paths", "open_picked"]),
+    ("src/outside.rs", &["open_url"]),
+];
 
 /// The forbidden words in the code. Comments and texts count too: rename them.
 fn found(source: &str) -> Vec<&str> {
@@ -45,12 +49,9 @@ fn the_interface_uses_only_the_core() {
                 continue;
             }
             let source = fs::read_to_string(&path).unwrap();
-            let mut words = found(&source);
-            if path.ends_with("src/picker.rs") {
-                assert_eq!(words, IN_PICKER, "each one exactly once in picker.rs");
-                words.clear();
-            }
-            assert!(words.is_empty(), "{} uses {words:?}", path.display());
+            let allowed = ALLOWED.iter().find(|(file, _)| path.ends_with(file));
+            let allowed = allowed.map_or(&[][..], |(_, words)| words);
+            assert_eq!(found(&source), allowed, "{}", path.display());
             files += 1;
         }
     }
