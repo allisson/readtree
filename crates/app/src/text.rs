@@ -8,8 +8,6 @@ pub const NO_PROJECT_HINT: &str = "Open a folder to read its code. Nothing in it
 pub const OPEN_PROJECT: &str = "Open project";
 pub const NO_FILE: &str = "No open file";
 pub const NO_FILE_HINT: &str = "Choose a file in the tree.";
-pub const CANNOT_OPEN: &str = "Could not open";
-pub const LARGE_FILE: &str = "Large file:";
 pub const OPEN_ANYWAY: &str = "Open anyway";
 pub const LAST_CONTENT: &str = "This is the last content read.";
 pub const NOT_WATCHED: &str = "The system does not report every change here. The app updates when you come back to its window.";
@@ -34,6 +32,18 @@ pub const NOT_SAVED: &str = "The settings could not be saved.";
 pub const LINK: &str = "link";
 pub const LINK_OUTSIDE: &str = "link outside the project";
 pub const LINK_BROKEN: &str = "broken link";
+
+/// `None` is the project itself.
+pub fn cannot_open(name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("Could not open {name}"),
+        None => "Could not open the project".into(),
+    }
+}
+
+pub fn large_file(name: &str) -> String {
+    format!("Large file: {name}")
+}
 
 pub fn error(e: &Error) -> String {
     match e {

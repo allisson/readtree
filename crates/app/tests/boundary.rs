@@ -71,6 +71,56 @@ fn finds_every_way_of_writing_it() {
     assert!(found("let offset = network + self.fsx;").is_empty());
 }
 
+/// Functions of the interface that show a text, or give it to a screen reader.
+const SHOWS_TEXT: &[&str] = &[
+    "label",
+    "aria_label",
+    "tooltip",
+    "tooltip_with_action",
+    "placeholder",
+    "child",
+    "message",
+    "title",
+];
+
+/// The calls that show a text written right there, or joined there from pieces that contain words.
+fn loose_texts(source: &str) -> Vec<&str> {
+    let mut loose = vec![];
+    for name in SHOWS_TEXT {
+        for (at, _) in source.match_indices(&format!("{name}(")) {
+            let argument = source[at + name.len() + 1..].trim_start();
+            let argument = argument.strip_prefix("format!(").unwrap_or(argument);
+            let Some(text) = argument.trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let text = text.split('"').next().unwrap();
+            // What is between braces is a value, not a word.
+            let words = text.split('{').map(|p| p.rsplit('}').next().unwrap());
+            if words.flat_map(str::chars).any(char::is_alphabetic) {
+                loose.push(text);
+            }
+        }
+    }
+    loose
+}
+
+/// So that a translation has one file to change (docs/spec.md, S3).
+#[test]
+fn every_text_is_in_one_file() {
+    assert_eq!(loose_texts(r#"x.label("Open").child(y)"#), ["Open"]);
+    assert_eq!(
+        loose_texts("message(\n  format!(\"No {name}\"), y)"),
+        ["No {name}"]
+    );
+    assert!(loose_texts(r#"x.child(format!("{a}:{b}")).label(text::OPEN)"#).is_empty());
+    for item in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap() {
+        let path = item.unwrap().path();
+        let loose = fs::read_to_string(&path).unwrap();
+        let loose = loose_texts(&loose);
+        assert!(loose.is_empty(), "{} shows {loose:?}", path.display());
+    }
+}
+
 /// Any other crate could read the disk for the interface, so a new one is a decision to review here.
 #[test]
 fn the_interface_has_no_other_dependency() {
