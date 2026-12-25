@@ -112,6 +112,13 @@ The Markdown view comes from GPUI Kit (spec, section 9).
 
 **Exit when:** the READMEs of ten well-known projects are readable, and no malicious test runs code or reads outside the folder.
 
+**Result:** met on macOS, in the dark theme, with the READMEs of bat, ripgrep, Oh My Zsh, public-apis, Tauri, VS Code, FastAPI, axios, Neovim and Redis, before and after "Load images". The text, tables, lists, code and images are readable. Of the two longest, public-apis and axios, only parts were read. These small differences from GitHub come from GPUI Kit and stay for now:
+
+- A note such as `> [!NOTE]` shows as a quote that starts with the text `[!NOTE]`.
+- A name of an emoji, such as `:wink:`, shows as text.
+- A line break inside inline code breaks the line.
+- After an image in a narrow table cell, a word can break in the middle.
+
 ## Phase 4: Git changes (0.4)
 
 The riskiest phase. Get the list right first, then make the diff look good.
@@ -179,4 +186,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 has the reading view with its settings, the links and the local images. Next: load remote images after a click.
+Phases 1 and 2 are built. What is left of them is to use the app for a week to read a real project, and fix what that shows. Phase 3 is built and its exit is met. Next: phase 4.
