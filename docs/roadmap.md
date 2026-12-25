@@ -65,7 +65,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Create the test that proves the app makes no network calls on its own, including the ones Windows makes for it when a path names another computer (spec, section 5).
 - [x] Validate every path in the core and apply the symbolic link rules, with tests that include a cycle (spec, sections 4.2 and 5).
 - [x] Let only the core add projects, and accept only project identifiers and relative paths from the interface (spec, section 5).
-- [ ] Make each screen work from the keyboard, with visible focus and support for reduced motion, from the start and in every phase.
+- [x] Make each screen work from the keyboard, with visible focus and support for reduced motion, from the start and in every phase.
 - [x] Open a folder and browse the tree (P1 with one project, C1), with or without Git (P3, reading only).
 - [x] Show code with colors and line numbers (C2, C3).
 - [x] Find in the file and go to a file by name (C4, C5).

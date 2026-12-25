@@ -227,7 +227,7 @@ The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` a
 - **Large diffs [Proposed]:** over 5,000 changed lines, show the summary and open the diff only after confirmation.
 - **Watching the disk:** only the active project is watched. The others update when they become active again. If the system refuses to watch the whole folder, such as when Linux reaches its watch limit, the app says so and updates when the window gets focus.
 
-**Accessibility:** everything works from the keyboard, with visible focus, a minimum text contrast of 4.5:1 and support for the reduced motion option. The type of change never depends on color alone. Screen reader support is not guaranteed.
+**Accessibility:** everything works from the keyboard, with visible focus, a minimum text contrast of 4.5:1 and support for the reduced motion option of the system. On macOS and Windows, a change of this option applies when the window becomes active again. The type of change never depends on color alone. Screen reader support is not guaranteed.
 
 ## 7. Architecture
 
@@ -326,6 +326,9 @@ On macOS, Ctrl becomes Cmd, except when switching tabs.
 | Ctrl+B | Show or hide side panel |
 | Ctrl+O | Open project |
 | Ctrl+, | Settings |
+| Cmd+Q | Quit, only on macOS |
+
+Tab goes through every button and panel. The divider of the side panel comes before the Files and Search tabs, and the left and right arrows move it.
 
 In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the focus inside the screen.
 

@@ -233,8 +233,11 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
     // After the editor comes the fold button of the current line, then the five buttons of the top bar, the
-    // tabs of the side panel and the tree.
-    for keys in ["key shift-tab", "key tab tab tab tab tab tab tab tab tab"] {
+    // divider, the tabs of the side panel and the tree.
+    for keys in [
+        "key shift-tab",
+        "key tab tab tab tab tab tab tab tab tab tab",
+    ] {
         app.tell(keys);
         assert_eq!(
             app.tell("find role:tree")["elements"][0]["focused"],
@@ -247,6 +250,16 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     } else {
         "ctrl"
     };
+    // The arrows move the divider, which comes before the tabs, and stop at the smallest width.
+    let width = |e: &Value| e["bounds"]["width"].as_f64().unwrap();
+    let normal = width(&app.tell("find role:tree")["elements"][0]);
+    app.tell("key shift-tab shift-tab right");
+    app.until("find role:tree", |e| width(e) == normal + 20.);
+    app.tell("key left left left left left left left left left left");
+    app.until("find role:tree", |e| (150. ..=160.).contains(&width(e)));
+    app.tell("key right right right right right right tab tab");
+    let tree = app.until("find role:tree", |e| width(e) >= normal - 1.);
+    assert_eq!(tree["focused"], true);
     // Hiding the side panel moves the keyboard to the file, or the second shortcut would not work.
     app.tell(&format!("key {key}-b"));
     app.until("find role:tree", Value::is_null);
@@ -446,6 +459,21 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     with_home(&mut command);
     let mut app = App::start(command);
     app.until(&format!("find {second}"), |e| !e.is_null());
-    app.tell("quit");
-    app.child.wait().unwrap();
+    if cfg!(target_os = "macos") {
+        // It closes before it answers.
+        writeln!(app.stdin, "key cmd-q").unwrap();
+    } else {
+        app.tell("quit");
+    }
+    assert!(app.child.wait().unwrap().success());
+
+    // After a folder that does not open, the keyboard reaches the button to choose another one.
+    let mut command = Command::new(APP);
+    command.arg(project.join("missing"));
+    with_home(&mut command);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("key tab tab tab tab");
+    let open = app.until("find role:button label:'Open project'", |e| !e.is_null());
+    assert_eq!(open["focused"], true);
 }

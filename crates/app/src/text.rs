@@ -3,6 +3,7 @@
 use readtree_core::{Error, MAX_FILE_BYTES, Progress};
 
 pub const APP: &str = "Readtree";
+pub const QUIT: &str = "Quit Readtree";
 pub const NO_PROJECT: &str = "No open project";
 pub const NO_PROJECT_HINT: &str = "Open a folder to read its code. Nothing in it is changed.";
 pub const OPEN_PROJECT: &str = "Open project";
@@ -21,6 +22,7 @@ pub const SEARCH_TERM: &str = "Search the project";
 pub const MATCH_CASE: &str = "Match case";
 pub const MATCH_CASE_LABEL: &str = "Aa";
 pub const TOGGLE_SIDE: &str = "Show or hide side panel";
+pub const DIVIDER: &str = "Width of the side panel";
 pub const SMALLER_TEXT: &str = "Decrease text size";
 pub const SMALLER_TEXT_LABEL: &str = "A−";
 pub const LARGER_TEXT: &str = "Increase text size";
