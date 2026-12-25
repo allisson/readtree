@@ -178,9 +178,10 @@ Options other than language, font and theme are **[Proposed]**.
 - The typed name stays saved even if the font is uninstalled, and applies again when the font is back.
 - Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
 - The text size changes the code and the documents, and not the rest of the interface. The same line stays at the top of the page.
-- The theme button in the top bar switches to light or dark and stops following the system. To follow it again, use the settings screen.
+- The theme button in the top bar goes through the three choices. From the system theme, the first click always changes the colors, and the third goes back to following the system.
 - In v1, shortcuts are listed for reference and cannot be changed.
-- Settings live in a text file in the user's configuration folder. An invalid value falls back to the default without blocking startup.
+- Settings live in a text file in the user's configuration folder, with one `name = value` in each line. An invalid value falls back to the default without blocking startup. The app reads the file only when it opens, and writes all of it after each change. If it cannot, the footer says so.
+- The file is `readtree/settings.txt`, inside `~/Library/Application Support` on macOS, `%APPDATA%` on Windows, and `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 
 ## 5. Read-only guarantee
 

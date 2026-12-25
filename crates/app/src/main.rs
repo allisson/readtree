@@ -16,6 +16,7 @@ use std::sync::Arc;
 fn main() {
     let core = Arc::new(Core::default());
     let opened = core.open_from_command_line();
+    core.load_settings();
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
@@ -38,6 +39,15 @@ fn main() {
             KeyBinding::new("shift-tab", window::PreviousPanel, Some("Reading > Input")),
         ]);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
+        // The last change may still be waiting to be saved.
+        cx.on_app_quit({
+            let core = core.clone();
+            move |_| {
+                let _ = core.save_settings();
+                async {}
+            }
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

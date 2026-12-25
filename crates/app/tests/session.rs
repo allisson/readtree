@@ -174,9 +174,22 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let project = build(&dir.0);
     let logs = TempDir::new("session-log");
     let before = snapshot(&dir.0);
+    // The settings go to a new folder, and not to the ones of who runs the test.
+    let home = TempDir::new("session-home");
+    let with_home = |command: &mut Command| {
+        for name in ["HOME", "XDG_CONFIG_HOME", "APPDATA"] {
+            command.env(name, &home.0);
+        }
+    };
+    let settings = home.0.join(if cfg!(target_os = "macos") {
+        "Library/Application Support/readtree/settings.txt"
+    } else {
+        "readtree/settings.txt"
+    });
 
     let (mut command, watch) = Watch::over(APP, &logs.0.join("connections.txt"));
     command.arg(&project);
+    with_home(&mut command);
     let mut app = App::start(command);
     app.tell("wait 1000");
     // The size of a small screen, so that every computer shows the same rows.
@@ -255,17 +268,24 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until(fold, |e| !e.is_null() && left(e) < left(&normal));
     app.tell("click role:button label:A+");
     app.until(fold, |e| left(e) == left(&normal));
-    // The first theme is the one of the system, which may be any of the two.
+    // The first theme is the one of the system, which may be any of the two. The third click goes back to it.
     let light = "role:button label:'Use light theme'";
     let dark = "role:button label:'Use dark theme'";
+    let system = "role:button label:'Use system theme'";
     let is_dark = app.tell(&format!("find {light}"))["count"] == 1;
-    for (now, other) in if is_dark {
-        [(light, dark), (dark, light)]
+    let (first, second, chosen) = if is_dark {
+        (light, dark, "light")
     } else {
-        [(dark, light), (light, dark)]
-    } {
+        (dark, light, "dark")
+    };
+    for (now, next) in [
+        (first, second),
+        (second, system),
+        (system, first),
+        (first, second),
+    ] {
         app.tell(&format!("click {now}"));
-        app.until(&format!("find {other}"), |e| !e.is_null());
+        app.until(&format!("find {next}"), |e| !e.is_null());
     }
     // From the tree, go to a file by its name. The keyboard goes with it.
     app.tell("click role:treeitem label:main.rs");
@@ -408,11 +428,24 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let long = time_to_resize(&mut app);
     assert!(long < small * 3, "{long:?}, and {small:?} for a small file");
     let before = snapshot(&dir.0);
+    // The app closes right after a change, and still saves it.
+    app.tell("click role:button label:A+");
     app.tell("quit");
     let status = app.child.wait().unwrap();
     assert!(status.success(), "{status}");
+    let saved = fs::read_to_string(&settings).unwrap();
+    assert_eq!(saved, format!("theme = {chosen}\ntext-size = 15\n"));
 
     assert_eq!(watch.seen(), Vec::<String>::new(), "connections");
     watch.check_that_it_works();
     assert_eq!(before, snapshot(&dir.0));
+
+    // The theme is the same when the app opens again. An invalid value does not stop it.
+    fs::write(&settings, saved.replace("15", "big")).unwrap();
+    let mut command = Command::new(APP);
+    with_home(&mut command);
+    let mut app = App::start(command);
+    app.until(&format!("find {second}"), |e| !e.is_null());
+    app.tell("quit");
+    app.child.wait().unwrap();
 }

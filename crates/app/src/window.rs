@@ -17,7 +17,10 @@ use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree}
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, Theme, ThemeMode, h_flex, v_flex,
 };
-use readtree_core::{Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Watch};
+use readtree_core::{
+    Changes, Core, Entry, Error, Kind, ProjectId, RelPath, Settings, TEXT_SIZES, Theme as Choice,
+    Watch,
+};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -38,10 +41,6 @@ actions!(
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
 const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
-
-/// The size of the code (docs/spec.md, section 4.5).
-const TEXT_SIZE: Pixels = px(14.);
-const TEXT_SIZES: [Pixels; 2] = [px(13.), px(20.)];
 
 /// A program often changes many files at once. This waits for the others before it reads again.
 const SETTLE: Duration = Duration::from_millis(100);
@@ -91,8 +90,8 @@ pub struct Main {
     /// The side panel shows the search, and not the files.
     searching: bool,
     side_hidden: bool,
-    /// Until someone chooses a theme.
-    system_theme: bool,
+    /// Why the last change of the settings was not saved.
+    not_saved: Option<Error>,
     focus: FocusHandle,
     _subscriptions: [Subscription; 3],
 }
@@ -116,12 +115,15 @@ impl Main {
                     watch.refresh();
                 }
             });
-            Theme::sync_system_appearance(Some(window), cx);
-            Theme::update(cx, |theme| theme.mono_font_size = TEXT_SIZE);
+            let settings = core.settings();
+            apply_theme(settings.theme, window, cx);
+            Theme::update(cx, |theme| {
+                theme.mono_font_size = px(settings.text_size.into());
+            });
             let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
-                if this.system_theme {
-                    Theme::sync_system_appearance(Some(window), cx);
-                }
+                // With another choice this changes nothing, except what the button offers next.
+                apply_theme(this.core.settings().theme, window, cx);
+                cx.notify();
             });
             let mut main = Self {
                 core,
@@ -138,7 +140,7 @@ impl Main {
                 search: None,
                 searching: false,
                 side_hidden: false,
-                system_theme: true,
+                not_saved: None,
                 focus: cx.focus_handle(),
                 _subscriptions: [events, active, appearance],
             };
@@ -324,9 +326,30 @@ impl Main {
         content.focus(window, cx);
     }
 
-    fn change_text_size(&mut self, by: Pixels, window: &mut Window, cx: &mut Context<Self>) {
-        let old = cx.theme().mono_font_size;
-        let new = (old + by).clamp(TEXT_SIZES[0], TEXT_SIZES[1]);
+    /// Uses the settings from now on, and saves them.
+    fn change_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
+        self.core.set_settings(settings);
+        let core = self.core.clone();
+        let save = cx.background_spawn(async move { core.save_settings() });
+        cx.spawn(async move |this, cx| {
+            let saved = save.await;
+            let _ = this.update(cx, |this, cx| {
+                this.not_saved = saved.err();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn change_text_size(&mut self, by: i8, window: &mut Window, cx: &mut Context<Self>) {
+        let mut settings = self.core.settings();
+        let size = settings.text_size.saturating_add_signed(by);
+        if !TEXT_SIZES.contains(&size) {
+            return;
+        }
+        settings.text_size = size;
+        self.change_settings(settings, cx);
+        let (old, new) = (cx.theme().mono_font_size, px(size.into()));
         Theme::update(cx, |theme| theme.mono_font_size = new);
         if let Shown::File(_, state, _) = &self.shown {
             // The same line stays at the top. The editor rounds the height of a line, 1.5 times the size.
@@ -345,13 +368,15 @@ impl Main {
         }
     }
 
-    fn switch_theme(&mut self, cx: &mut Context<Self>) {
-        self.system_theme = false;
-        let mode = match cx.theme().is_dark() {
-            true => ThemeMode::Light,
-            false => ThemeMode::Dark,
-        };
-        Theme::change(mode, None, cx);
+    fn switch_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut settings = self.core.settings();
+        settings.theme = next_theme(
+            settings.theme,
+            ThemeMode::from(window.appearance()).is_dark(),
+        );
+        apply_theme(settings.theme, window, cx);
+        self.change_settings(settings, cx);
+        cx.notify();
     }
 
     fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPanel> {
@@ -632,11 +657,19 @@ impl Main {
             )
     }
 
-    fn top_bar(&self, cx: &Context<Self>) -> gpui::Div {
+    fn top_bar(&self, window: &Window, cx: &Context<Self>) -> gpui::Div {
         let button = |id, icon| Button::new(id).ghost().small().icon(icon);
-        let (theme_icon, theme) = match cx.theme().is_dark() {
-            true => (IconName::Sun, text::USE_LIGHT),
-            false => (IconName::Moon, text::USE_DARK),
+        let theme = self.core.settings().theme;
+        let theme_icon = match theme {
+            Choice::System => IconName::Palette,
+            Choice::Light => IconName::Sun,
+            Choice::Dark => IconName::Moon,
+        };
+        let system_dark = ThemeMode::from(window.appearance()).is_dark();
+        let next = match next_theme(theme, system_dark) {
+            Choice::System => text::USE_SYSTEM,
+            Choice::Light => text::USE_LIGHT,
+            Choice::Dark => text::USE_DARK,
         };
         let resize =
             |by| cx.listener(move |this, _, window, cx| this.change_text_size(by, window, cx));
@@ -672,7 +705,7 @@ impl Main {
                     .small()
                     .label(text::SMALLER_TEXT_LABEL)
                     .tooltip(text::SMALLER_TEXT)
-                    .on_click(resize(px(-1.))),
+                    .on_click(resize(-1)),
             )
             .child(
                 Button::new("larger-text")
@@ -680,12 +713,12 @@ impl Main {
                     .small()
                     .label(text::LARGER_TEXT_LABEL)
                     .tooltip(text::LARGER_TEXT)
-                    .on_click(resize(px(1.))),
+                    .on_click(resize(1)),
             )
             .child(
                 button("theme", theme_icon)
-                    .tooltip(theme)
-                    .on_click(cx.listener(|this, _, _, cx| this.switch_theme(cx))),
+                    .tooltip(next)
+                    .on_click(cx.listener(|this, _, window, cx| this.switch_theme(window, cx))),
             )
     }
 
@@ -727,6 +760,23 @@ impl Main {
                     ),
                 ),
         }
+    }
+}
+
+fn apply_theme(theme: Choice, window: &mut Window, cx: &mut App) {
+    match theme {
+        Choice::System => Theme::sync_system_appearance(Some(window), cx),
+        Choice::Light => Theme::change(ThemeMode::Light, Some(window), cx),
+        Choice::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
+    }
+}
+
+/// From the system theme, the first click always changes the colors, and the third comes back to it.
+fn next_theme(now: Choice, system_dark: bool) -> Choice {
+    match (now, system_dark) {
+        (Choice::System, true) | (Choice::Dark, false) => Choice::Light,
+        (Choice::System, false) | (Choice::Light, true) => Choice::Dark,
+        (Choice::Light, false) | (Choice::Dark, true) => Choice::System,
     }
 }
 
@@ -902,6 +952,10 @@ impl Render for Main {
             ),
         };
         let partial = self.watch.as_ref().is_some_and(|w| w.is_partial());
+        let notice = match &self.not_saved {
+            Some(e) => Some(format!("{} {}", text::NOT_SAVED, text::error(e)).into()),
+            None => partial.then(|| SharedString::from(text::NOT_WATCHED)),
+        };
         let name = self.nodes.first().map(|n| n.entry.name.clone());
         v_flex()
             .size_full()
@@ -913,7 +967,7 @@ impl Render for Main {
             .on_action(cx.listener(Self::on_find_in_file))
             .on_action(cx.listener(Self::on_search_project))
             .on_action(cx.listener(Self::on_toggle_side))
-            .child(self.top_bar(cx))
+            .child(self.top_bar(window, cx))
             .child(div().flex_1().min_h_0().child(body))
             .child(
                 h_flex()
@@ -925,7 +979,7 @@ impl Render for Main {
                     .border_color(border)
                     .text_color(cx.theme().muted_foreground)
                     .child(name.unwrap_or_default())
-                    .children(partial.then(|| div().px_3().truncate().child(text::NOT_WATCHED)))
+                    .children(notice.map(|n| div().px_3().truncate().child(n)))
                     .child(text::READ_ONLY),
             )
     }

@@ -1,4 +1,5 @@
-//! Everything Readtree reads from the disk goes through this crate. It has no function that writes.
+//! Everything Readtree reads from the disk goes through this crate. It writes only its own settings, in
+//! `settings.rs`.
 //!
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
@@ -8,16 +9,18 @@ mod git;
 mod path;
 mod read;
 mod search;
+mod settings;
 mod watch;
 
 pub use find::Files;
 pub use path::RelPath;
 pub use read::{Entry, Kind};
 pub use search::{Found, Hit, Progress, Search};
+pub use settings::{Settings, TEXT_SIZES, Theme};
 pub use watch::{Changes, Watch};
 
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 use std::{fmt, io};
 
 /// A file over this size opens only after the person agrees (docs/spec.md, section 6).
@@ -74,10 +77,13 @@ struct Project {
     named: PathBuf,
 }
 
-/// The open projects.
+/// The open projects and the settings.
 #[derive(Default)]
 pub struct Core {
     projects: RwLock<Vec<Project>>,
+    settings: Mutex<Settings>,
+    /// The ones in the file. Locked while it is written.
+    saved: Mutex<Settings>,
 }
 
 impl Core {
