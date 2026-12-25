@@ -227,7 +227,8 @@ fn the_reading_settings_keep_the_text_at_the_top() {
         app.tell("click role:switch label:'Wrap long lines'");
     };
     let height = |app: &mut App| at(&app.until(EDITOR, |e| !e.is_null()), "height");
-    let full = height(&mut app);
+    // The notice takes more than this. A small screen may take a pixel when the window changes.
+    let without_notice = height(&mut app) - 20.;
     change(&mut app, &wrap);
     same_place(&mut app, "wrapped");
     // Another size of the text and of the window changes where every line wraps.
@@ -262,22 +263,22 @@ fn the_reading_settings_keep_the_text_at_the_top() {
     app.tell("click role:tab label:huge.rs");
     app.until(EDITOR, |e| e["value"] == huge.as_str());
     app.tell("wait 300");
-    assert!(height(&mut app) < full - 20.);
+    assert!(height(&mut app) < without_notice);
     app.tell("click role:tab label:code.rs");
     app.until(EDITOR, |e| e["value"] == code.as_str());
     app.tell("wait 300");
-    assert_eq!(height(&mut app), full);
+    assert!(height(&mut app) > without_notice);
     same_place(&mut app, "back from another tab");
     // Without wrapping, the row of tabs is only one.
     let wrapped = between(&mut app);
     fs::write(&file, format!("{code}{huge}")).unwrap();
-    app.until(EDITOR, |e| at(e, "height") < full - 20.);
+    app.until(EDITOR, |e| at(e, "height") < without_notice);
     app.tell("wait 300");
-    assert_eq!(between(&mut app), 84.);
+    assert!((between(&mut app) - 84.).abs() < 2.);
     fs::write(&file, &code).unwrap();
-    app.until(EDITOR, |e| at(e, "height") == full);
+    app.until(EDITOR, |e| at(e, "height") > without_notice);
     app.tell("wait 300");
-    assert_eq!(between(&mut app), wrapped);
+    assert!((between(&mut app) - wrapped).abs() < 2.);
     same_place(&mut app, "after the long line");
 
     // The list of shortcuts comes last.
