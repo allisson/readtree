@@ -7,6 +7,7 @@ pub const QUIT: &str = "Quit Readtree";
 pub const NO_PROJECT: &str = "No open project";
 pub const NO_PROJECT_HINT: &str = "Open a folder to read its code. Nothing in it is changed.";
 pub const OPEN_PROJECT: &str = "Open project";
+pub const CLOSE_PROJECT: &str = "Close project";
 pub const NO_FILE: &str = "No open file";
 pub const NO_FILE_HINT: &str = "Choose a file in the tree.";
 pub const OPEN_ANYWAY: &str = "Open anyway";

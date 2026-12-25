@@ -85,13 +85,13 @@ Project search comes last because it depends on reading files and on opening the
 
 ## Phase 2: several projects (0.2)
 
-- [ ] Create the project sidebar.
-- [ ] Open, switch and close projects in the same window (P1, P2, P4).
+- [x] Create the project sidebar. The number of changed files comes with Git, in phase 4, and the settings button with the settings screen.
+- [x] Open, switch and close projects in the same window (P1, P2, P4).
 - [ ] Keep tabs, scroll position, expanded folders and search term per project (P2).
 - [ ] Go to a file in every open project (C5).
 - [ ] Restore the session and list recent projects (P5, P6).
 - [ ] Open folders from the terminal, reusing the open window (P7).
-- [ ] Limit disk watching to the active project.
+- [x] Limit disk watching to the active project.
 - [ ] Create the settings screen with the General and Appearance sections, including the installed version, line height, ligatures, the code font and the font not found notice (S1, S5, S6).
 - [ ] Add the Reading section, with line wrapping, line numbers and tab width, and the list of shortcuts. Wrapping stays off for files with very long lines, with a notice.
 

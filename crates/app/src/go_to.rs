@@ -1,6 +1,6 @@
 //! Go to a file by its name (docs/spec.md, C5).
 
-use crate::{text, window::Main};
+use crate::{project::ProjectView, text};
 use gpui::prelude::*;
 use gpui::{Context, Entity, WeakEntity, Window, div, px};
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
@@ -13,29 +13,32 @@ const MAX_SHOWN: usize = 50;
 
 /// One per project, so the last list shows while it reads a new one.
 pub struct GoTo {
-    main: WeakEntity<Main>,
+    view: WeakEntity<ProjectView>,
     core: Arc<Core>,
     project: ProjectId,
     files: Option<Result<Files, Error>>,
     found: Vec<RelPath>,
     state: Entity<CommandState>,
+    /// Reading the list stops without it.
+    wanted: Arc<()>,
 }
 
 impl GoTo {
     pub fn new(
-        main: WeakEntity<Main>,
+        view: WeakEntity<ProjectView>,
         core: Arc<Core>,
         project: ProjectId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            main,
+            view,
             core,
             project,
             files: None,
             found: vec![],
             state: cx.new(|cx| CommandState::new(window, cx)),
+            wanted: Arc::new(()),
         }
     }
 
@@ -58,9 +61,10 @@ impl GoTo {
         state.update(cx, |state, cx| state.focus(window, cx));
 
         let (core, project) = (self.core.clone(), self.project);
+        let wanted = Arc::downgrade(&self.wanted);
         let files = cx
             .background_executor()
-            .spawn(async move { core.files(project) });
+            .spawn(async move { core.files(project, &wanted) });
         cx.spawn_in(window, async move |this, cx| {
             let files = files.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -90,8 +94,8 @@ impl GoTo {
         };
         window.close_dialog(cx);
         let _ = self
-            .main
-            .update(cx, |main, cx| main.open_file(path, None, true, window, cx));
+            .view
+            .update(cx, |view, cx| view.open_file(path, None, true, window, cx));
     }
 }
 

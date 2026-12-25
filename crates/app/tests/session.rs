@@ -7,71 +7,17 @@
 
 #[path = "../../core/tests/common/mod.rs"]
 mod common;
+mod driver;
 
 use common::{TempDir, build, snapshot};
+use driver::{APP, App, KEY, set_home};
 use serde_json::Value;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-
-const APP: &str = env!("CARGO_BIN_EXE_readtree");
-
-struct App {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-}
-
-impl App {
-    fn start(mut command: Command) -> Self {
-        command.env("GPUI_KIT_DRIVER", "stdin");
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = BufReader::new(child.stdout.take().unwrap());
-        Self {
-            child,
-            stdin,
-            stdout,
-        }
-    }
-    fn ask(&mut self, line: &str) -> Value {
-        writeln!(self.stdin, "{line}").unwrap();
-        let mut reply = String::new();
-        self.stdout.read_line(&mut reply).unwrap();
-        serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{line}: {e}: {reply:?}"))
-    }
-    fn tell(&mut self, line: &str) -> Value {
-        let reply = self.ask(line);
-        assert_eq!(reply["ok"], true, "{line}: {reply}");
-        reply
-    }
-    /// Asks again until the first element, or null without one, passes `check`, and returns it.
-    fn until(&mut self, line: &str, check: impl Fn(&Value) -> bool) -> Value {
-        let mut reply = Value::Null;
-        for _ in 0..100 {
-            reply = self.tell(line);
-            let first = reply["elements"].get(0).cloned().unwrap_or_default();
-            if check(&first) {
-                return first;
-            }
-            self.tell("wait 100");
-        }
-        panic!("{line}: {reply}");
-    }
-}
-impl Drop for App {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 /// Writes a line to a file for each connection it sees.
 struct Watch {
@@ -174,13 +120,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let project = build(&dir.0);
     let logs = TempDir::new("session-log");
     let before = snapshot(&dir.0);
-    // The settings go to a new folder, and not to the ones of who runs the test.
     let home = TempDir::new("session-home");
-    let with_home = |command: &mut Command| {
-        for name in ["HOME", "XDG_CONFIG_HOME", "APPDATA"] {
-            command.env(name, &home.0);
-        }
-    };
+    let with_home = |command: &mut Command| set_home(command, &home.0);
     let settings = home.0.join(if cfg!(target_os = "macos") {
         "Library/Application Support/readtree/settings.txt"
     } else {
@@ -232,11 +173,11 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         editor["elements"][0]["value"],
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
-    // After the editor comes the fold button of the current line, then the five buttons of the top bar, the
-    // divider, the tabs of the side panel and the tree.
+    // After the editor comes the fold button of the current line, then the six buttons of the top bar, the
+    // two of the sidebar, the divider, the tabs of the side panel and the tree.
     for keys in [
         "key shift-tab",
-        "key tab tab tab tab tab tab tab tab tab tab",
+        "key tab tab tab tab tab tab tab tab tab tab tab tab tab",
     ] {
         app.tell(keys);
         assert_eq!(
@@ -245,11 +186,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             "{keys}"
         );
     }
-    let key = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
+    let key = KEY;
     // The arrows move the divider, which comes before the tabs, and stop at the smallest width.
     let width = |e: &Value| e["bounds"]["width"].as_f64().unwrap();
     let normal = width(&app.tell("find role:tree")["elements"][0]);
@@ -473,7 +410,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     with_home(&mut command);
     let mut app = App::start(command);
     app.tell("wait 1000");
-    app.tell("key tab tab tab tab");
-    let open = app.until("find role:button label:'Open project'", |e| !e.is_null());
-    assert_eq!(open["focused"], true);
+    app.tell("key tab tab tab tab tab");
+    // The first one is in the sidebar.
+    let open = app.tell("find role:button label:'Open project'");
+    assert_eq!(open["elements"][1]["focused"], true, "{open}");
 }

@@ -11,6 +11,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Weak};
 
 fn write(dir: &Path, name: &str, text: &str) {
     let file = dir.join(name);
@@ -44,9 +45,13 @@ fn marked(folder: &Path) -> [BTreeSet<String>; 3] {
             files.insert(path);
         }
     }
-    let all = core.files(id).unwrap();
+    let wanted = Arc::new(());
+    let all = core.files(id, &Arc::downgrade(&wanted)).unwrap();
     let found: Vec<_> = all.find("", usize::MAX);
     assert_eq!(found.len(), to_find.len(), "{}", folder.display());
+    // A list that nobody wants anymore stops right away.
+    let unwanted = core.files(id, &Weak::new()).unwrap();
+    assert!(unwanted.find("", 1).is_empty());
     assert_eq!(to_find, found.iter().map(|p| p.to_string()).collect());
     [files, ignored, folders]
 }

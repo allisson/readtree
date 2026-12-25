@@ -1,8 +1,8 @@
 //! Search the project (docs/spec.md, C8): the term and the results, in the side panel.
 
 use crate::{
+    project::{Place, ProjectView},
     text,
-    window::{Main, Place},
 };
 use gpui::prelude::*;
 use gpui::{
@@ -22,7 +22,7 @@ const GATHER: Duration = Duration::from_millis(30);
 
 /// One per project, so each keeps its own term.
 pub struct SearchPanel {
-    main: WeakEntity<Main>,
+    view: WeakEntity<ProjectView>,
     core: Arc<Core>,
     project: ProjectId,
     term: Entity<InputState>,
@@ -43,7 +43,7 @@ struct Results {
 
 impl SearchPanel {
     pub fn new(
-        main: WeakEntity<Main>,
+        view: WeakEntity<ProjectView>,
         core: Arc<Core>,
         project: ProjectId,
         window: &mut Window,
@@ -71,7 +71,7 @@ impl SearchPanel {
             }
         });
         Self {
-            main,
+            view,
             core,
             project,
             term,
@@ -153,8 +153,8 @@ impl SearchPanel {
             match_case: self.match_case,
         };
         // The keyboard stays in the list, to open the next one, like in the tree.
-        let _ = self.main.update(cx, |main, cx| {
-            main.open_file(path, Some(place), false, window, cx)
+        let _ = self.view.update(cx, |view, cx| {
+            view.open_file(path, Some(place), false, window, cx)
         });
     }
 }
