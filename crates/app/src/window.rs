@@ -56,7 +56,8 @@ enum Shown {
     Nothing,
     /// With an error, the file could not be read again and this is its last content.
     File(RelPath, Entity<EditorState>, Option<Error>),
-    Problem(SharedString, Error),
+    /// The name of the file, or `None` when it is the project that did not open.
+    Problem(Option<SharedString>, Error),
 }
 
 /// Where a result of the project search is in its file.
@@ -165,7 +166,7 @@ impl Main {
         let id = match opened {
             Ok(id) => id,
             Err(e) => {
-                self.shown = Shown::Problem(text::OPEN_PROJECT.into(), e);
+                self.shown = Shown::Problem(None, e);
                 return;
             }
         };
@@ -604,7 +605,7 @@ impl Main {
                 show_first_match(&state, cx);
                 Shown::File(path, state, None)
             }
-            Err(e) => Shown::Problem(name.into(), e),
+            Err(e) => Shown::Problem(Some(name.into()), e),
         };
     }
 
@@ -735,15 +736,15 @@ impl Main {
                 )
             }
             Shown::Nothing => Self::message(text::NO_FILE, text::NO_FILE_HINT, cx),
-            Shown::Problem(name, e @ Error::Large(_)) => {
-                Self::message(format!("{} {name}", text::LARGE_FILE), text::error(e), cx).child(
+            Shown::Problem(Some(name), e @ Error::Large(_)) => {
+                Self::message(text::large_file(name), text::error(e), cx).child(
                     Button::new("open-anyway")
                         .label(text::OPEN_ANYWAY)
                         .on_click(cx.listener(|this, _, window, cx| this.open_anyway(window, cx))),
                 )
             }
             Shown::Problem(name, e) => {
-                Self::message(format!("{} {name}", text::CANNOT_OPEN), text::error(e), cx)
+                Self::message(text::cannot_open(name.as_deref()), text::error(e), cx)
             }
             Shown::File(_, state, problem) => v_flex()
                 .size_full()
