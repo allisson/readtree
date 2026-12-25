@@ -109,7 +109,26 @@ impl Document {
         state.update(cx, |state, cx| {
             let _ = state.reveal_range(shown.start..shown.start, cx);
         });
-        put_at_top(state, start, Instant::now(), window);
+        self.clone().put_at_top(start, Instant::now(), window);
+    }
+
+    /// Puts the text at `start` of the source at the top of the page. GPUI Kit may need more than one frame
+    /// to show it, and stops trying after one second.
+    fn put_at_top(self, start: usize, since: Instant, window: &mut Window) {
+        after_drawing(window, move |window, cx| {
+            let state = self.state.read(cx);
+            let list = state.list_state().clone();
+            if let Some(at) = state.bounds_for_source_offset(start, CaretAffinity::Downstream) {
+                list.scroll_by(at.top() - list.viewport_bounds().top() - px(8.));
+                // The file may be read again at the same time, and its text would take the page back.
+                if self.top.take().is_some() {
+                    self.top.set(Some(list.logical_scroll_top()));
+                }
+                self.state.update(cx, |_, cx| cx.notify());
+            } else if since.elapsed() < Duration::from_secs(1) {
+                self.put_at_top(start, since, window);
+            }
+        });
     }
 
     /// `on_link` gets the address of a link that the person follows.
@@ -214,19 +233,4 @@ impl Document {
             .child(margin("right-margin"))
             .into_any_element()
     }
-}
-
-/// Puts the text at `start` of the source at the top of the page. GPUI Kit may need more than one frame to
-/// show it, and stops trying after one second.
-fn put_at_top(state: Entity<TextViewState>, start: usize, since: Instant, window: &mut Window) {
-    after_drawing(window, move |window, cx| {
-        let now = state.read(cx);
-        let list = now.list_state().clone();
-        if let Some(at) = now.bounds_for_source_offset(start, CaretAffinity::Downstream) {
-            list.scroll_by(at.top() - list.viewport_bounds().top() - px(8.));
-            state.update(cx, |_, cx| cx.notify());
-        } else if since.elapsed() < Duration::from_secs(1) {
-            put_at_top(state, start, since, window);
-        }
-    });
 }
