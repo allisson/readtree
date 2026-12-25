@@ -34,7 +34,7 @@ cargo test --workspace --all-features --locked
 ```
 
 - For a change in the core only, `cargo test -p readtree-core` is fast and opens no window.
-- `crates/app/tests/session.rs` uses the real window from the keyboard, in about 15 seconds. It proves that nothing in the project changed and that nothing reached the network. Use a new feature there too.
+- `crates/app/tests/session.rs` uses the real window from the keyboard, in about 40 seconds. It proves that nothing in the project changed and that nothing reached the network. Use a new feature there too.
 - With `SESSION_PICTURE=/path/to/picture.png`, that test saves a picture of the window. Look at it after a visual change.
 - A new way for a project to cause harm goes in `crates/core/tests/common/mod.rs`, the project full of traps that the tests share.
 - What Git ignores is compared with the real `git` in `crates/core/tests/ignore.rs`. Tests may run `git`, the app may not.

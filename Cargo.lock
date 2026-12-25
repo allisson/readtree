@@ -6903,6 +6903,7 @@ version = "0.0.0"
 dependencies = [
  "gix",
  "imagesize",
+ "markdown",
  "notify",
  "regex",
  "rustls",

@@ -7,7 +7,7 @@
 mod common;
 mod driver;
 
-use common::{TempDir, snapshot};
+use common::{TempDir, hostile_documents, snapshot};
 use driver::{APP, App, KEY, set_home};
 use serde_json::Value;
 use std::fs;
@@ -482,6 +482,100 @@ fn a_document_follows_its_settings() {
         app.tell("wait 300");
         app.tell(&format!("screenshot '{}'", picture.display()));
     }
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+}
+
+#[test]
+fn hostile_documents_run_nothing_and_do_not_end_the_app() {
+    let dir = TempDir::new("hostile");
+    let home = TempDir::new("hostile-home");
+    let project = common::build(&dir.0);
+    let links = [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "FILE:///etc/hosts",
+        "../outside/secret.txt",
+        "%2e%2e/outside/secret.txt",
+        "//192.0.2.1/share/a.md",
+        r"\\192.0.2.1\share\a.md",
+        "C:/Windows/win.ini",
+        "ms-settings:about",
+        "https:",
+    ];
+    let link = |address: &str| format!("- [open](<{}>)\n", address.replace('\\', r"\\"));
+    // With a page to move, the test knows when the links are there.
+    let list = links.map(link).concat() + "\n" + &"Text.\n\n".repeat(60);
+    // As deep as a document may be, in each of the ways.
+    let deep = format!(
+        "{}a\n\n{}a\n\n{}a\n\n{}\n",
+        "> ".repeat(23),
+        "- ".repeat(11),
+        "<div>".repeat(23),
+        "*a **b ".repeat(5) + &"c** d* ".repeat(5),
+    );
+    fs::write(project.join("links.md"), &list).unwrap();
+    fs::write(
+        project.join("scripts.md"),
+        format!(
+            "{}\n{deep}",
+            fs::read_to_string(project.join("README.md")).unwrap()
+        ),
+    )
+    .unwrap();
+    let documents = hostile_documents();
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(project.join("scripts.md"));
+    set_home(&mut command, &home.0);
+    #[cfg(target_os = "linux")]
+    let opened = fake_browser(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 500");
+    app.tell("resize 1000 900");
+    until_page(&mut app, |now, _| now == 0.);
+    if let Some(picture) = std::env::var_os("HOSTILE_PICTURE") {
+        app.tell("wait 500");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell("key end");
+    until_page(&mut app, |now, end| now == end);
+
+    let open = |app: &mut App, name: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.until("find role:listboxoption", |e| !e.is_null());
+        app.tell(&format!("type '{name}'"));
+        app.until("find role:listboxoption", |e| {
+            e["label"]
+                .as_str()
+                .is_some_and(|label| label.rsplit('/').next() == Some(name))
+        });
+        app.tell("key enter");
+    };
+    open(&mut app, "links.md");
+    app.until("find role:tab label:links.md", |e| !e.is_null());
+    // Right after the dialog closes, a key may still go somewhere else in the window.
+    app.tell("wait 500");
+    let tabs = app.tell("find role:tab")["count"].clone();
+    for (ix, address) in links.iter().enumerate() {
+        app.tell("click role:tab label:links.md");
+        until_page(&mut app, |_, end| end > 0.);
+        app.tell(&format!("key home{} enter", " tab".repeat(ix + 1)));
+        let notice = format!("This link does not open: {address}");
+        app.until("find role:group", |e| e["label"] == notice.as_str());
+        let found = app.tell("find role:tab");
+        assert_eq!(found["count"], tabs, "{address}: {found}");
+    }
+    for (name, text) in &documents {
+        open(&mut app, name);
+        app.until(EDITOR, |e| e["value"] == text.as_str());
+        assert_eq!(app.tell(DOCUMENT)["count"], 0, "{name}");
+        assert_eq!(app.tell(&format!("find {READING}"))["count"], 0, "{name}");
+    }
+    assert_eq!(before, snapshot(&dir.0));
+    #[cfg(target_os = "linux")]
+    assert!(!opened.exists());
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
 }

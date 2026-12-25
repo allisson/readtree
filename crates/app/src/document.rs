@@ -3,16 +3,18 @@
 use crate::images::Images;
 use crate::project::after_drawing;
 use crate::{heading, language, settings, text};
+use gpui::FutureExt as _;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Entity, FocusHandle, ImageSource, KeyDownEvent,
-    ListOffset, MouseButton, Role, ScrollEvent, SharedString, Window, canvas, div, px, relative,
+    AnyElement, App, BackgroundExecutor, ClickEvent, ElementId, Entity, FocusHandle, ImageSource,
+    KeyDownEvent, ListOffset, MouseButton, Role, ScrollEvent, SharedString, Window, canvas, div,
+    px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::text::{CaretAffinity, MarkdownExtensions, TextView, TextViewState};
 use gpui_kit::component::tooltip::Tooltip;
-use readtree_core::{Changes, Core, ProjectId, RelPath, Settings, web_address};
+use readtree_core::{Changes, Core, ProjectId, RelPath, Settings, is_too_complex, web_address};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -20,7 +22,10 @@ use std::time::{Duration, Instant};
 
 /// A larger one shows only its source. With 1 MB, each new width of the window takes about 0.4 s to lay
 /// out, and the document takes 300 MB of memory.
-pub const MAX_BYTES: usize = 1024 * 1024;
+const MAX_BYTES: usize = 1024 * 1024;
+
+/// One that takes longer to check shows only its source.
+const CHECK_TIME: Duration = Duration::from_secs(5);
 
 /// Longer lines of text are harder to read.
 const MAX_WIDTH: f32 = 760.;
@@ -43,6 +48,18 @@ pub struct Document {
 
 pub fn is_markdown(file: &str) -> bool {
     language::of(file) == "markdown"
+}
+
+/// Whether `text` can show formatted. A hostile file could end the app.
+pub async fn can_show(file: &RelPath, text: &str, background: &BackgroundExecutor) -> bool {
+    if !is_markdown(&file.name()) || text.len() > MAX_BYTES {
+        return false;
+    }
+    let text = text.to_string();
+    // shortcut: after this time the check goes on for nothing, stop it when the parser lets it.
+    let check = background.spawn(async move { !is_too_complex(&text) });
+    let check = check.with_timeout(CHECK_TIME, background);
+    check.await.unwrap_or(false)
 }
 
 impl Document {

@@ -78,7 +78,7 @@ fn lists_folders_first_and_says_what_each_link_is() {
     let o = open("list");
     let entries = o.list("").unwrap();
     let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names[..3], ["empty", "src", ".hidden"]);
+    assert_eq!(names[..4], ["empty", "src", "untrusted", ".hidden"]);
     assert!(!names.contains(&".git"));
     let kinds: BTreeMap<_, _> = entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
     for (name, kind) in [

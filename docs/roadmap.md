@@ -108,7 +108,7 @@ The Markdown view comes from GPUI Kit (spec, section 9).
 - [x] Block remote images until the person clicks "Load images", and download them in the core with the limits of the spec.
 - [x] Prove that opening a document makes no request, and that the click requests only the images of that document.
 - [x] Remove file references from every SVG before showing it.
-- [ ] Test with malicious Markdown files: scripts, paths outside the project, SVG files that point outside and strange links.
+- [x] Test with malicious Markdown files: scripts, paths outside the project, SVG files that point outside, strange links, and blocks so deep that they would end the app.
 
 **Exit when:** the READMEs of ten well-known projects are readable, and no malicious test runs code or reads outside the folder.
 

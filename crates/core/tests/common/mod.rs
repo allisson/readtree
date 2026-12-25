@@ -50,6 +50,25 @@ pub fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
     out.stdout
 }
 
+/// Markdown that would end or freeze the app if it showed formatted.
+pub fn hostile_documents() -> [(&'static str, String); 9] {
+    let deep = |start: &str| start.repeat(400) + "x\n";
+    let steps = |step: &str| (0..60).map(|n| "  ".repeat(n) + step).collect::<String>();
+    [
+        ("quotes.md", deep("> ")),
+        ("lists.md", deep("- ")),
+        ("more-lists.md", steps("- a\n")),
+        // The parser puts each one inside the one before.
+        ("open-code.md", deep("- ```\n")),
+        ("tags.md", deep("<div>")),
+        ("tables.md", deep("<table><tr><td>")),
+        // A closing tag that a browser does not see.
+        ("hidden-tags.md", deep("<div><a title='</a></div>'>")),
+        ("bold.md", "*a **b ".repeat(200) + &"c** d* ".repeat(200)),
+        ("long-line.md", "word ".repeat(50_000)),
+    ]
+}
+
 /// `project` is what the tests open. `outside` is next to it, and must never be read.
 pub fn build(base: &Path) -> PathBuf {
     let project = base.join("project");
@@ -75,7 +94,15 @@ pub fn build(base: &Path) -> PathBuf {
         "traps.svg",
     ];
     let images: String = addresses.map(|a| format!("![{a}]({a})\n")).concat();
-    write("README.md", format!("# Hello\n\n{images}").as_bytes());
+    let html = "<script src='https://example.com/a.js'>fetch('https://example.com')</script>\n\n\
+                <iframe src='https://example.com'></iframe><object data='../outside/drawing.svg'></object>\n\n\
+                <link rel='stylesheet' href='https://example.com/a.css'><style>@import '//example.com';</style>\n\n\
+                <base href='https://example.com/'><img src='x.png' onerror='alert(1)' width='1e9' height='-5'>\n\n\
+                <meta http-equiv='refresh' content='0;url=https://example.com'><svg onload='alert(1)'></svg>\n";
+    write(
+        "README.md",
+        format!("# Hello\n\n{images}\n{html}").as_bytes(),
+    );
     // It is inside the project, and names files that are not.
     let secret = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
                   <path fill='#123456' d='M0 0h9v9z'/></svg>";
@@ -93,6 +120,10 @@ pub fn build(base: &Path) -> PathBuf {
         "traps.svg",
         format!("{traps}{}</svg>", names.concat()).as_bytes(),
     );
+    fs::create_dir(project.join("untrusted")).unwrap();
+    for (name, text) in hostile_documents() {
+        write(&format!("untrusted/{name}"), text.as_bytes());
+    }
     write("src/main.rs", b"fn main() {\n    println!(\"hi\");\n}\n");
     write("src/deep/er/last.txt", b"last\n");
     write("binary.bin", b"a\0b");
