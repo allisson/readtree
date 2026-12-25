@@ -6,6 +6,7 @@ mod language;
 mod picker;
 mod project;
 mod search;
+mod settings;
 mod text;
 mod window;
 
@@ -58,6 +59,8 @@ fn main() {
             KeyBinding::new(main_key!("shift-f"), window::SearchProject, None),
             KeyBinding::new(main_key!("b"), window::ToggleSide, None),
             KeyBinding::new(main_key!("w"), window::CloseTab, None),
+            KeyBinding::new(main_key!(","), window::ToggleSettings, None),
+            KeyBinding::new("escape", window::ToggleSettings, Some("Settings")),
             // On macOS too, where Cmd+Tab goes to another app.
             KeyBinding::new("ctrl-tab", window::NextTab, None),
             KeyBinding::new("ctrl-shift-tab", window::PreviousTab, None),

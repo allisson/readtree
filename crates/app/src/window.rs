@@ -1,16 +1,19 @@
 //! The window: the projects in the sidebar, the top bar and the footer.
 
 use crate::go_to::GoTo;
-use crate::project::{ProjectView, message};
-use crate::{picker, text};
+use crate::project::{ProjectView, after_drawing, message};
+use crate::{picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Subscription, Window, actions, deferred, div, px,
-    rgb,
+    Action, App, Context, Entity, FocusHandle, Focusable as _, Subscription, Window, actions,
+    deferred, div, px, rgb,
 };
+use gpui_kit::base::TypographyTokens;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::resizable::ResizableState;
+use gpui_kit::component::setting::SettingsState;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Placement, Selectable as _, Sizable as _, Theme, ThemeMode,
     WindowExt as _, h_flex, v_flex,
@@ -35,7 +38,8 @@ actions!(
         NextTab,
         PreviousTab,
         NextPanel,
-        PreviousPanel
+        PreviousPanel,
+        ToggleSettings
     ]
 );
 
@@ -55,11 +59,16 @@ pub struct Main {
     /// Why the last folder did not open.
     problem: Option<Error>,
     go_to: Entity<GoTo>,
+    /// The settings are on the screen, in place of the project.
+    in_settings: bool,
+    settings: Entity<SettingsState>,
+    /// The field of the code font.
+    typed_font: Entity<InputState>,
     panels: Entity<ResizableState>,
     /// Why the last change of the settings or of the session was not saved.
     not_saved: Option<Error>,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Main {
@@ -80,15 +89,19 @@ impl Main {
                     }
                 }
             });
-            let settings = core.settings();
-            apply_theme(settings.theme, window, cx);
-            Theme::update(cx, |theme| {
-                theme.mono_font_size = px(settings.text_size.into());
-            });
+            apply_settings(&core.settings(), window, cx);
             let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
                 // With another choice this changes nothing, except what the button offers next.
-                apply_theme(this.core.settings().theme, window, cx);
+                apply_settings(&this.core.settings(), window, cx);
                 cx.notify();
+            });
+            let font = core.settings().code_font;
+            let typed_font = cx.new(|cx| InputState::new(window, cx).default_value(font));
+            let typing = cx.subscribe_in(&typed_font, window, |this, input, event, window, cx| {
+                if let InputEvent::Change = event {
+                    let name = input.read(cx).value();
+                    this.change_settings(|s| s.code_font = name.into(), window, cx);
+                }
             });
             let this = cx.weak_entity();
             let mut main = Self {
@@ -97,10 +110,13 @@ impl Main {
                 projects: vec![],
                 active: None,
                 problem: None,
+                in_settings: false,
+                settings: cx.new(|cx| SettingsState::new(window, cx)),
+                typed_font,
                 panels: cx.new(|_| ResizableState::default()),
                 not_saved: None,
                 focus: cx.focus_handle(),
-                _subscriptions: [active, appearance],
+                _subscriptions: [active, appearance, typing],
             };
             main.focus.focus(window, cx);
             for project in session.projects {
@@ -195,15 +211,43 @@ impl Main {
 
     /// Brings a project to the screen, or why a folder did not open.
     fn show(&mut self, what: Result<usize, Error>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active.is_some() && self.active == what.as_ref().ok().copied() {
+        let same = self.active.is_some() && self.active == what.as_ref().ok().copied();
+        if same && !self.in_settings {
             return;
         }
-        if let Some(old) = self.active() {
-            old.clone().update(cx, |old, cx| old.leave(window, cx));
+        // The settings already took it from the screen.
+        if !std::mem::take(&mut self.in_settings) {
+            self.leave(window, cx);
         }
         self.active = what.as_ref().ok().copied();
         self.problem = what.err();
         self.enter(window, cx);
+    }
+
+    /// The settings take the place of the project, which comes back as it was.
+    fn toggle_settings(&mut self, _: &ToggleSettings, window: &mut Window, cx: &mut Context<Self>) {
+        self.in_settings = !self.in_settings;
+        if !self.in_settings {
+            return self.enter(window, cx);
+        }
+        self.leave(window, cx);
+        self.focus.focus(window, cx);
+        let this = cx.weak_entity();
+        // The list of sections takes the keyboard only after it is drawn once.
+        after_drawing(window, move |window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                if this.in_settings && this.focus.is_focused(window) {
+                    this.settings.focus_handle(cx).focus(window, cx);
+                }
+            });
+        });
+        cx.notify();
+    }
+
+    fn leave(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(old) = self.active() {
+            old.clone().update(cx, |old, cx| old.leave(window, cx));
+        }
     }
 
     fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,21 +371,45 @@ impl Main {
         self.enter(window, cx);
     }
 
+    /// The project on the screen.
+    fn shown(&self) -> Option<&Entity<ProjectView>> {
+        self.active().filter(|_| !self.in_settings)
+    }
+
     /// Runs `f` in the project on the screen.
     fn in_project(
         &self,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut ProjectView, &mut Context<ProjectView>),
     ) {
-        if let Some(project) = self.active().filter(|p| !p.read(cx).is_missing()) {
+        if let Some(project) = self.shown().filter(|p| !p.read(cx).is_missing()) {
             project.clone().update(cx, f);
         }
     }
 
-    /// Uses the settings from now on, and saves them.
-    fn change_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
-        self.core.set_settings(settings);
+    pub fn change_settings(
+        &mut self,
+        change: impl FnOnce(&mut Settings),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.core.change_settings(change) {
+            self.use_settings(window, cx);
+        }
+    }
+
+    /// Uses the settings after a change, in every project, and saves them.
+    pub fn use_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        apply_settings(&self.core.settings(), window, cx);
         self.save(cx);
+        // After restoring the defaults.
+        let font = self.core.settings().code_font;
+        if self.typed_font.read(cx).value() != font {
+            self.typed_font
+                .update(cx, |input, cx| input.set_value(font, window, cx));
+        }
+        self.in_project(cx, |project, cx| project.fit_line_height(window, cx));
+        cx.notify();
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -358,26 +426,16 @@ impl Main {
     }
 
     fn change_text_size(&mut self, by: i8, window: &mut Window, cx: &mut Context<Self>) {
-        let mut settings = self.core.settings();
-        let size = settings.text_size.saturating_add_signed(by);
-        if !TEXT_SIZES.contains(&size) {
-            return;
+        let size = self.core.settings().text_size.saturating_add_signed(by);
+        if TEXT_SIZES.contains(&size) {
+            self.change_settings(|settings| settings.text_size = size, window, cx);
         }
-        settings.text_size = size;
-        self.change_settings(settings, cx);
-        Theme::update(cx, |theme| theme.mono_font_size = px(size.into()));
-        self.in_project(cx, |project, cx| project.fit_text_size(window, cx));
     }
 
     fn switch_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut settings = self.core.settings();
-        settings.theme = next_theme(
-            settings.theme,
-            ThemeMode::from(window.appearance()).is_dark(),
-        );
-        apply_theme(settings.theme, window, cx);
-        self.change_settings(settings, cx);
-        cx.notify();
+        let system_dark = ThemeMode::from(window.appearance()).is_dark();
+        let change = |s: &mut Settings| s.theme = next_theme(s.theme, system_dark);
+        self.change_settings(change, window, cx);
     }
 
     fn top_bar(&self, window: &Window, cx: &Context<Self>) -> gpui::Div {
@@ -396,8 +454,11 @@ impl Main {
         };
         let resize =
             |by| cx.listener(move |this, _, window, cx| this.change_text_size(by, window, cx));
-        let name = self.active().map(|p| p.read(cx).name());
-        let has_project = self.active.is_some();
+        let name = match self.in_settings {
+            true => Some(text::SETTINGS.into()),
+            false => self.active().map(|p| p.read(cx).name()),
+        };
+        let has_project = self.shown().is_some();
         h_flex()
             .gap_1()
             .px_2()
@@ -419,6 +480,15 @@ impl Main {
                         .on_click(
                             cx.listener(|this, _, window, cx| this.close_project(window, cx)),
                         ),
+                )
+            })
+            .when(self.in_settings, |bar| {
+                bar.child(
+                    button("close-settings", IconName::Close)
+                        .tooltip_with_action(text::CLOSE_SETTINGS, &ToggleSettings, None)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(ToggleSettings), cx)
+                        }),
                 )
             })
             .child(div().flex_1())
@@ -455,7 +525,7 @@ impl Main {
             )
     }
 
-    /// One button for each project, and one to open another.
+    /// One button for each project, one to open another, and the settings at the bottom.
     fn sidebar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let project = |(ix, project): (usize, &Entity<ProjectView>)| {
             let project = project.read(cx);
@@ -465,7 +535,7 @@ impl Main {
                 true => text::unavailable(&project.name()).into(),
                 false => project.name(),
             };
-            let active = self.active == Some(ix);
+            let active = self.active == Some(ix) && !self.in_settings;
             // The tooltip shows only with the mouse.
             let focused = project.button.is_focused(window) && window.last_input_was_keyboard();
             let name_on_focus = focused.then(|| {
@@ -524,17 +594,15 @@ impl Main {
                 })
                 .children(name_on_focus)
         };
-        v_flex()
+        let projects = v_flex()
             .id("projects")
-            .flex_none()
-            .w(px(64.))
-            .h_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .py_2()
             .gap_1()
             .items_center()
             .overflow_y_scroll()
-            .border_r_1()
-            .border_color(cx.theme().border)
             .children(self.projects.iter().enumerate().map(project))
             .child(
                 Button::new("add-project")
@@ -544,7 +612,25 @@ impl Main {
                     .tooltip_placement(Placement::Right)
                     .tooltip_with_action(text::OPEN_PROJECT, &OpenProject, None)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
-            )
+            );
+        let settings = Button::new("settings")
+            .ghost()
+            .with_size(px(44.))
+            .icon(Icon::new(IconName::Settings).size_5())
+            .selected(self.in_settings)
+            .toggled(self.in_settings)
+            .tooltip_placement(Placement::Right)
+            .tooltip_with_action(text::SETTINGS, &ToggleSettings, None)
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSettings), cx));
+        v_flex()
+            .flex_none()
+            .w(px(64.))
+            .h_full()
+            .items_center()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .child(projects)
+            .child(div().flex_none().py_2().child(settings))
     }
 
     /// What shows without a project.
@@ -604,6 +690,16 @@ fn initial(name: &str) -> String {
     first.map_or(String::new(), |c| c.to_uppercase().collect())
 }
 
+fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) {
+    apply_theme(settings.theme, window, cx);
+    let code_font = settings::code_font(settings, cx);
+    Theme::update(cx, |theme| {
+        theme.mono_font_size = px(settings.text_size.into());
+        // GPUI Kit changes its own for another one if the system does not have it.
+        theme.mono_font_family = code_font.unwrap_or(TypographyTokens::default().mono);
+    });
+}
+
 fn apply_theme(theme: Choice, window: &mut Window, cx: &mut App) {
     match theme {
         Choice::System => Theme::sync_system_appearance(Some(window), cx),
@@ -624,15 +720,20 @@ impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let border = cx.theme().border;
         let body = match self.active() {
+            _ if self.in_settings => {
+                let (state, main) = (&self.settings, cx.weak_entity());
+                settings::screen(state, &self.typed_font, &self.core, main, window, cx)
+                    .into_any_element()
+            }
             Some(project) => project.clone().into_any_element(),
             None => self.welcome(cx).into_any_element(),
         };
-        let partial = self.active().is_some_and(|p| p.read(cx).is_partial());
+        let partial = self.shown().is_some_and(|p| p.read(cx).is_partial());
         let notice = match &self.not_saved {
             Some(e) => Some(format!("{} {}", text::NOT_SAVED, text::error(e)).into()),
             None => partial.then(|| gpui::SharedString::from(text::NOT_WATCHED)),
         };
-        let name = self.active().map(|p| p.read(cx).name());
+        let name = self.shown().map(|p| p.read(cx).name());
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -644,6 +745,7 @@ impl Render for Main {
             )
             .on_action(cx.listener(Self::on_go_to_project))
             .on_action(cx.listener(Self::on_go_to_file))
+            .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(|this, _: &FindInFile, _, cx| {
                 this.in_project(cx, |project, cx| project.find_in_file(cx))
             }))

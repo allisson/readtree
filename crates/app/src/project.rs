@@ -1,7 +1,7 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
 use crate::window::{CloseProject, NextPanel, PreviousPanel};
-use crate::{language, search::SearchPanel, text};
+use crate::{language, search::SearchPanel, settings, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Point, ScrollHandle,
@@ -68,8 +68,8 @@ struct FileTab {
     shown: Shown,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
-    /// The text size when the file was last on the screen.
-    text_size: Pixels,
+    /// The height of a line when the file was last on the screen.
+    line_height: Pixels,
     /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
@@ -77,14 +77,14 @@ struct FileTab {
 }
 
 impl FileTab {
-    fn new(path: RelPath, cx: &App) -> Self {
+    fn new(path: RelPath, line_height: Pixels) -> Self {
         Self {
             path,
             unread: true,
             large: false,
             shown: Shown::Nothing,
             place: None,
-            text_size: cx.theme().mono_font_size,
+            line_height,
             scroll: None,
             opening: Task::ready(()),
         }
@@ -165,6 +165,8 @@ impl ProjectView {
             expanded: true,
             children: None,
         };
+        let line_height = settings::line_height(&core.settings());
+        let tab = |path| FileTab::new(path, line_height);
         let mut view = Self {
             core,
             id,
@@ -173,7 +175,7 @@ impl ProjectView {
             folder: Folder::Unknown,
             nodes: vec![root],
             tree,
-            tabs: tabs.into_iter().map(|t| FileTab::new(t, cx)).collect(),
+            tabs: tabs.into_iter().map(tab).collect(),
             front,
             tabs_scroll: ScrollHandle::new(),
             content: cx.focus_handle(),
@@ -455,28 +457,27 @@ impl ProjectView {
         self.content_focus(cx).focus(window, cx);
     }
 
-    /// Keeps the same line at the top after the text size changes, here or with another tab or project on the screen.
-    pub fn fit_text_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let new = cx.theme().mono_font_size;
+    /// Keeps the same line at the top after the height of the lines changes, here or with another tab, another
+    /// project or the settings on the screen.
+    pub fn fit_line_height(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let new = settings::line_height(&self.core.settings());
         let Some(tab) = self.tabs.get_mut(self.front) else {
             return;
         };
-        let old = std::mem::replace(&mut tab.text_size, new);
+        let old = std::mem::replace(&mut tab.line_height, new);
         let scroll = tab.scroll.take();
         if old == new && scroll.is_none() {
             return;
         }
         if let Some(state) = self.text() {
-            // The editor rounds the height of a line, 1.5 times the size.
-            let height = |size: Pixels| (size * 1.5).round();
             let mut scroll = scroll.unwrap_or_else(|| state.read(cx).scroll_offset());
-            scroll.y *= height(new) / height(old);
-            let state = state.clone();
+            scroll.y *= new / old;
+            let (state, core) = (state.clone(), self.core.clone());
             state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
             // Near the end, the first call stops at the old height of the text.
             after_drawing(window, move |_, cx| {
                 // After another change, only the last one is right.
-                if cx.theme().mono_font_size == new {
+                if settings::line_height(&core.settings()) == new {
                     state.update(cx, |state, cx| state.set_scroll_offset(scroll, cx));
                 }
             });
@@ -643,7 +644,7 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// What waits for a file to be on the screen: reading it, the text size, its place and the keyboard.
+    /// What waits for a file to be on the screen: reading it, the height of its lines, its place and the keyboard.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.active {
             return;
@@ -652,7 +653,7 @@ impl ProjectView {
         if found && self.tabs.get(self.front).is_some_and(|t| t.unread) {
             self.read_tab(self.front, None, false, window, cx);
         }
-        self.fit_text_size(window, cx);
+        self.fit_line_height(window, cx);
         let Some(state) = self.text().cloned() else {
             return;
         };
@@ -697,7 +698,8 @@ impl ProjectView {
     ) {
         let open = self.tabs.iter().position(|t| t.path == path);
         let ix = open.unwrap_or_else(|| {
-            self.tabs.push(FileTab::new(path, cx));
+            let line_height = settings::line_height(&self.core.settings());
+            self.tabs.push(FileTab::new(path, line_height));
             self.tabs.len() - 1
         });
         // Or bringing it would read it too.
@@ -891,7 +893,7 @@ impl ProjectView {
         let Some(tab) = self.tabs.get(self.front) else {
             return message(text::NO_FILE, text::NO_FILE_HINT, cx);
         };
-        let name = tab.path.name();
+        let (name, settings) = (tab.path.name(), self.core.settings());
         match &tab.shown {
             Shown::Nothing => div(),
             Shown::Problem(e @ Error::Large(_)) => {
@@ -913,6 +915,8 @@ impl ProjectView {
                         Editor::new(state)
                             .readonly(true)
                             .appearance(false)
+                            .line_height(settings::line_height(&settings))
+                            .font_features(settings::font_features(&settings))
                             .h(relative(1.)),
                     ),
                 ),
@@ -998,7 +1002,7 @@ fn go_to_place(state: Entity<EditorState>, place: Place, window: &mut Window) {
     });
 }
 
-fn after_drawing(window: &mut Window, f: impl FnOnce(&mut Window, &mut App) + 'static) {
+pub fn after_drawing(window: &mut Window, f: impl FnOnce(&mut Window, &mut App) + 'static) {
     // A function for the next frame runs before it is drawn.
     window.on_next_frame(|window, _| {
         window.on_next_frame(f);
@@ -1071,6 +1075,7 @@ impl Render for ProjectView {
         let side = match self.searching {
             true => div()
                 .size_full()
+                .font_features(settings::font_features(&self.core.settings()))
                 .child(self.search_panel(window, cx))
                 .into_any_element(),
             false => div()

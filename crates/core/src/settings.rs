@@ -33,11 +33,36 @@ const THEMES: [(&str, Theme); 3] = [
     ("dark", Theme::Dark),
 ];
 
+/// The space between the lines of the code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineHeight {
+    Compact,
+    Normal,
+    Relaxed,
+}
+
+const LINE_HEIGHTS: [(&str, LineHeight); 3] = [
+    ("compact", LineHeight::Compact),
+    ("normal", LineHeight::Normal),
+    ("relaxed", LineHeight::Relaxed),
+];
+
+const ON_OFF: [(&str, bool); 2] = [("on", true), ("off", false)];
+
+/// If it opens the projects of the last time.
+const STARTS: [(&str, bool); 2] = [("resume", true), ("empty", false)];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub theme: Theme,
     /// One of [`TEXT_SIZES`].
     pub text_size: u8,
+    pub line_height: LineHeight,
+    pub ligatures: bool,
+    /// The app opens with the projects of the last time.
+    pub resume: bool,
+    /// As the person typed it. Empty is the font of the system.
+    pub code_font: String,
 }
 
 impl Default for Settings {
@@ -45,6 +70,10 @@ impl Default for Settings {
         Self {
             theme: Theme::System,
             text_size: 14,
+            line_height: LineHeight::Normal,
+            ligatures: true,
+            resume: true,
+            code_font: String::new(),
         }
     }
 }
@@ -60,11 +89,11 @@ impl Settings {
             };
             let value = value.trim();
             match name.trim() {
-                "theme" => {
-                    if let Some((_, theme)) = THEMES.iter().find(|(name, _)| *name == value) {
-                        settings.theme = *theme;
-                    }
-                }
+                "theme" => set(&mut settings.theme, &THEMES, value),
+                "line-height" => set(&mut settings.line_height, &LINE_HEIGHTS, value),
+                "ligatures" => set(&mut settings.ligatures, &ON_OFF, value),
+                "when-opened" => set(&mut settings.resume, &STARTS, value),
+                "code-font" => settings.code_font = value.into(),
                 "text-size" => {
                     if let Some(size) = value.parse().ok().filter(|s| TEXT_SIZES.contains(s)) {
                         settings.text_size = size;
@@ -76,11 +105,32 @@ impl Settings {
         settings
     }
 
-    fn to_text(self) -> String {
-        let theme = THEMES.iter().find(|(_, theme)| *theme == self.theme);
-        let theme = theme.expect("every theme has a name").0;
-        format!("theme = {theme}\ntext-size = {}\n", self.text_size)
+    fn to_text(&self) -> String {
+        // Another line would be another setting.
+        let code_font = self.code_font.replace(['\n', '\r'], " ");
+        format!(
+            "theme = {}\ntext-size = {}\nline-height = {}\nligatures = {}\nwhen-opened = {}\n\
+             code-font = {}\n",
+            name_of(&THEMES, self.theme),
+            self.text_size,
+            name_of(&LINE_HEIGHTS, self.line_height),
+            name_of(&ON_OFF, self.ligatures),
+            name_of(&STARTS, self.resume),
+            code_font.trim(),
+        )
     }
+}
+
+/// Without a value of that name, `setting` keeps the one it has.
+fn set<T: Copy>(setting: &mut T, values: &[(&str, T)], name: &str) {
+    if let Some((_, value)) = values.iter().find(|(n, _)| *n == name) {
+        *setting = *value;
+    }
+}
+
+fn name_of<T: PartialEq>(values: &[(&'static str, T)], value: T) -> &'static str {
+    let found = values.iter().find(|(_, v)| *v == value);
+    found.expect("every value has a name").0
 }
 
 impl Core {
@@ -88,18 +138,21 @@ impl Core {
     pub fn load_settings(&self) -> Settings {
         let text = app_file(FILE).and_then(|f| read_text(&f));
         let settings = text.map(|t| Settings::parse(&t)).unwrap_or_default();
-        *self.settings.lock().unwrap() = settings;
-        *self.saved.lock().unwrap() = settings;
+        *self.settings.lock().unwrap() = settings.clone();
+        *self.saved.lock().unwrap() = settings.clone();
         settings
     }
 
     pub fn settings(&self) -> Settings {
-        *self.settings.lock().unwrap()
+        self.settings.lock().unwrap().clone()
     }
 
-    /// Changes them only in memory. [`Core::save`] writes them.
-    pub fn set_settings(&self, settings: Settings) {
-        *self.settings.lock().unwrap() = settings;
+    /// Changes them only in memory, and says if anything is different. [`Core::save`] writes them.
+    pub fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> bool {
+        let mut settings = self.settings.lock().unwrap();
+        let old = settings.clone();
+        change(&mut settings);
+        *settings != old
     }
 
     /// Writes the settings and the session, each one only if it changed. Calls may overlap: the last one
@@ -191,6 +244,12 @@ mod tests {
             (Theme::Light, 13)
         );
         assert_eq!(read("theme = blue\ntext-size = 20"), (Theme::System, 20));
+        let odd = "line-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n";
+        let expected = Settings {
+            code_font: "A = B".into(),
+            ..Default::default()
+        };
+        assert_eq!(Settings::parse(odd), expected);
         for size in ["12", "21", "-1", "300", "14.5", "", "big"] {
             let text = format!("text-size = {size}\nother = 1\n???\ntheme = dark");
             assert_eq!(read(&text), (Theme::Dark, 14), "{size}");
@@ -205,13 +264,23 @@ mod tests {
         let save = |file: &Path, settings: Settings| write_text(file, &settings.to_text());
         let file = dir.join("new/readtree/settings.txt");
         assert_eq!(load(&file), Settings::default());
-        for (_, theme) in THEMES {
-            for text_size in TEXT_SIZES {
-                let settings = Settings { theme, text_size };
-                save(&file, settings).unwrap();
-                assert_eq!(load(&file), settings);
-            }
+        let mut settings = Settings::default();
+        for text_size in TEXT_SIZES {
+            settings.theme = THEMES[usize::from(text_size % 3)].1;
+            settings.line_height = LINE_HEIGHTS[usize::from(text_size % 3)].1;
+            settings.text_size = text_size;
+            settings.ligatures = text_size % 2 == 0;
+            settings.resume = text_size % 4 < 2;
+            settings.code_font = format!("Font {text_size}");
+            save(&file, settings.clone()).unwrap();
+            assert_eq!(load(&file), settings);
         }
+        // A name never becomes another setting.
+        settings.code_font = " Fira\nCode\r\ntheme = light ".into();
+        settings.theme = Theme::Dark;
+        save(&file, settings.clone()).unwrap();
+        settings.code_font = "Fira Code  theme = light".into();
+        assert_eq!(load(&file), settings);
         let names = || fs::read_dir(file.parent().unwrap()).unwrap().count();
         assert_eq!(names(), 1, "only the settings are left");
 
@@ -231,9 +300,9 @@ mod tests {
             std::os::unix::fs::symlink(&real, &link).unwrap();
             let settings = Settings {
                 theme: Theme::Dark,
-                text_size: 16,
+                ..Default::default()
             };
-            save(&link, settings).unwrap();
+            save(&link, settings.clone()).unwrap();
             assert!(link.is_symlink());
             assert_eq!(load(&real), settings);
         }

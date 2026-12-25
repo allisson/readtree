@@ -203,10 +203,14 @@ Options other than language, font and theme are **[Proposed]**.
 | Diff | Format | Unified, side by side | Unified |
 | Diff | Lines around each change | 3, 10, whole file | 3 |
 
+- The settings take the place of the project on the screen, and the project comes back as it was. Ctrl+, and the button in the sidebar open and close them, and Esc closes them. Going to a project also does. In the list of sections, the arrows open each one. **[Proposed]**
+- Restoring the defaults reaches every section and does not ask first. **[Proposed]**
+- To start empty, the projects of the last time become recent ones, without their tabs. **[Proposed]**
 - The app does not include or download fonts. The interface always uses the system font.
-- The typed name stays saved even if the font is uninstalled, and applies again when the font is back.
+- The typed name stays saved even if the font is uninstalled, and applies again when the font is back. The app may only notice it after it opens again.
 - Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
-- The text size changes the code and the documents, and not the rest of the interface. The same line stays at the top of the page.
+- A line is 1.3, 1.5 or 1.75 times the size of the text: compact, normal and relaxed. **[Proposed]**
+- The text size changes the code and the documents, and not the rest of the interface. After a change of the size or of the line height, the same line stays at the top of the page.
 - The theme button in the top bar goes through the three choices. From the system theme, the first click always changes the colors, and the third goes back to following the system.
 - In v1, shortcuts are listed for reference and cannot be changed.
 - Settings live in a text file in the user's configuration folder, with one `name = value` in each line. An invalid value falls back to the default without blocking startup. The app reads the file only when it opens, and writes all of it after each change. If it cannot, the footer says so.

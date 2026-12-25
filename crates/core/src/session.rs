@@ -39,11 +39,14 @@ pub struct Session {
 
 impl Core {
     /// Reads the last session. It does not look for the folders, which may be gone or slow to answer:
-    /// [`Core::check`] does that.
+    /// [`Core::check`] does that. It depends on the settings: to start empty, what was open becomes recent.
     pub fn load_session(&self) -> Session {
         let text = app_file(FILE).and_then(|f| read_text(&f));
         self.parse_session(&text.unwrap_or_default());
         *self.saved_session.lock().unwrap() = self.session_text();
+        if !self.settings().resume {
+            self.set_session(Session::default());
+        }
         self.session.lock().unwrap().0.clone()
     }
 
