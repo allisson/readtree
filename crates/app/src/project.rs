@@ -61,6 +61,23 @@ enum Folder {
     },
 }
 
+/// What the side panel shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Files,
+    Changes,
+    Search,
+}
+
+impl Side {
+    /// In the order of the tabs.
+    const ALL: [(Self, &str); 3] = [
+        (Self::Files, text::FILES),
+        (Self::Changes, text::CHANGES),
+        (Self::Search, text::SEARCH),
+    ];
+}
+
 enum Shown {
     /// Still opening.
     Nothing,
@@ -168,8 +185,7 @@ pub struct ProjectView {
     /// The disk may have changed since `files`.
     pub files_old: bool,
     search: Option<Entity<SearchPanel>>,
-    /// The side panel shows the search, and not the files.
-    searching: bool,
+    side: Side,
     side_hidden: bool,
     /// Every project has the same width.
     panels: Entity<ResizableState>,
@@ -226,7 +242,7 @@ impl ProjectView {
             files: None,
             files_old: true,
             search: None,
-            searching: false,
+            side: Side::Files,
             side_hidden: false,
             panels,
             divider: cx.focus_handle().tab_stop(true),
@@ -331,8 +347,22 @@ impl ProjectView {
 
     fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.last_focus.take() {
-            Some(last) => last.focus(window, cx),
+            Some(last) => {
+                last.focus(window, cx);
+                let this = cx.weak_entity();
+                // GPUI Kit makes a tab or a button again when it comes back, so its old place is gone.
+                after_drawing(window, move |window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        let gone = !this.focus.contains_focused(window, cx);
+                        if this.active && gone && last.is_focused(window) {
+                            this.take_keyboard(window, cx);
+                        }
+                    });
+                });
+            }
             None if self.side_hidden => self.focus_content(window, cx),
+            // The tree is not on the screen, and shortcuts do not work from there.
+            None if self.side != Side::Files => self.focus.focus(window, cx),
             None => self.tree.update(cx, |tree, cx| tree.focus(window, cx)),
         }
     }
@@ -479,7 +509,7 @@ impl ProjectView {
     }
 
     pub fn search_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.searching = true;
+        self.side = Side::Search;
         self.side_hidden = false;
         let panel = self.search_panel(window, cx);
         panel.update(cx, |panel, cx| panel.focus(window, cx));
@@ -1065,6 +1095,23 @@ impl ProjectView {
         message(title, body, cx).child(buttons)
     }
 
+    fn changes(&self, cx: &Context<Self>) -> gpui::Div {
+        // Before that, nobody knows if there is a repository.
+        let found = matches!(self.folder, Folder::Found);
+        let text = found.then(|| text::changes(self.head.as_ref()));
+        v_flex().size_full().children(text.map(|text| {
+            div()
+                .id("changes")
+                .test_support()
+                .role(Role::Group)
+                .aria_label(text)
+                .p_3()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+        }))
+    }
+
     fn content(&self, cx: &Context<Self>) -> gpui::Div {
         let Some(tab) = self.tabs.get(self.front) else {
             return message(text::NO_FILE, text::NO_FILE_HINT, cx);
@@ -1386,13 +1433,14 @@ impl Render for ProjectView {
                     .border_color(file_ring)
                     .child(self.content(cx)),
             );
-        let side = match self.searching {
-            true => div()
+        let side = match self.side {
+            Side::Search => div()
                 .size_full()
                 .font_features(settings::font_features(&self.core.settings()))
                 .child(self.search_panel(window, cx))
                 .into_any_element(),
-            false => div()
+            Side::Changes => self.changes(cx).into_any_element(),
+            Side::Files => div()
                 .id("files")
                 .aria_label(text::FILES)
                 .size_full()
@@ -1410,10 +1458,10 @@ impl Render for ProjectView {
         };
         let tabs = TabBar::new("side")
             .segmented()
-            .selected_index(usize::from(self.searching))
-            .children([text::FILES, text::SEARCH].map(|name| Tab::new().label(name)))
+            .selected_index(self.side as usize)
+            .children(Side::ALL.map(|(_, name)| Tab::new().label(name)))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.searching = *ix == 1;
+                this.side = Side::ALL[*ix].0;
                 cx.notify();
             }));
         div().size_full().track_focus(&self.focus).child(

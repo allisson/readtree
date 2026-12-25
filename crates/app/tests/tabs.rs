@@ -13,12 +13,13 @@ use serde_json::Value;
 use std::fs;
 use std::process::Command;
 
-/// The names of the open files, without the two tabs of the side panel.
+/// The names of the open files, without the tabs of the side panel.
 fn names(app: &mut App) -> Vec<String> {
     let tabs = app.tell("find role:tab");
     let label = |e: &Value| e["label"].as_str().unwrap().to_string();
     let all = tabs["elements"].as_array().unwrap().iter().map(label);
-    all.filter(|l| l != "Files" && l != "Search").collect()
+    all.filter(|l| !["Files", "Changes", "Search"].contains(&l.as_str()))
+        .collect()
 }
 
 #[test]

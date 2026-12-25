@@ -124,9 +124,9 @@ The Markdown view comes from GPUI Kit (spec, section 9).
 The riskiest phase. Get the list right first, then make the diff look good.
 
 - [x] Recognize the repository and show the branch, including detached HEAD, subfolders and worktrees (G1, G2).
-- [ ] Create the Changes panel, with the explanation for folders without Git (P3).
+- [x] Create the Changes panel, with the explanation for folders without Git (P3).
 - [ ] Create test repositories for each case in the spec: conflict, rename, submodule, subfolder, worktree, permission and type change, CRLF (also set in the system configuration), LFS, external filters, `working-tree-encoding`, partial clone, sparse checkout, untracked repository inside the project, SHA-256, reftable, another owner, binary file, unsupported encoding and no commits.
-- [ ] List changes in conflict, unstaged and staged (G3, G4).
+- [ ] List changes in conflict, unstaged and staged (G3, G4). For now, the panel says that this version does not list them.
 - [ ] Show the number of changed files on each project icon.
 - [ ] Open a file in conflict as text, with the notice and the conflict lines marked.
 - [ ] Show the unified diff, then the side-by-side one (G5).

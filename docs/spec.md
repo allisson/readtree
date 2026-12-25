@@ -164,6 +164,8 @@ Untracked files show in the "Unstaged" group, with the type U.
 
 The footer shows the branch, `main, no commits yet` without commits, and `Detached at` with the first 7 characters of the hash in a detached HEAD. Without Git it shows nothing, and if the core cannot read the branch, it says so. The branch updates with each change in the project and when the window becomes active. **[Proposed]**
 
+Without Git, Changes says that the folder is not a repository and that its files can still be read. If the core cannot read the repository, it says so. Both follow the disk, like the branch. **[Proposed]**
+
 Cases v1 must handle:
 
 - **Subfolder of a repository:** Changes lists only what is inside the opened folder and says that the repository is larger. **[Proposed]**
