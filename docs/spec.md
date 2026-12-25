@@ -210,9 +210,9 @@ Options other than language, font and theme are **[Proposed]**.
 - The typed name stays saved even if the font is uninstalled, and applies again when the font is back. The app may only notice it after it opens again.
 - Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
 - A line is 1.3, 1.5 or 1.75 times the size of the text: compact, normal and relaxed. **[Proposed]**
-- The text size changes the code and the documents, and not the rest of the interface. After a change of the size or of the line height, the same line stays at the top of the page.
+- The text size changes the code and the documents, and not the rest of the interface. After a change of the size, the line height, the wrapping or the width of the tabs, the same text stays at the top of the page.
 - The theme button in the top bar goes through the three choices. From the system theme, the first click always changes the colors, and the third goes back to following the system.
-- In v1, shortcuts are listed for reference and cannot be changed.
+- In v1, shortcuts are listed for reference, in the last section, and cannot be changed. The list shows the keys that the app really uses on that system.
 - Settings live in a text file in the user's configuration folder, with one `name = value` in each line. An invalid value falls back to the default without blocking startup. The app reads the file only when it opens, and writes all of it after each change. If it cannot, the footer says so.
 - The file is `readtree/settings.txt`, inside `~/Library/Application Support` on macOS, `%APPDATA%` on Windows, and `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 
@@ -256,7 +256,7 @@ The numbers are **proposed targets**. Phase 0 measured part of them on a throwaw
 The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` and the term `HashMap`: 65,717 files, 204 MB, 4,839 matching lines. Measure with a cold and a warm disk cache. The targets apply to the warm one. **[Proposed]** On December 24, 2026, the core measured up to 6.3 ms to the first results, up to 7.8 ms for each key in go to file, and about 2 s for a full search.
 
 - **Large files [Proposed]:** over 5 MB, open without colors. Over 50 MB, warn before opening, with a button to open it anyway. Over 500 MB, say that it is too large and do not open it, because a file on the screen takes about six times its size in memory. A file that is already open and grows past 50 MB does not ask again. A binary file over 50 MB says that it is binary, if its first 8 KB show it.
-- **Very long lines [Proposed]:** a minified file can be under 5 MB and still have a single huge line. It must open without freezing the interface. The editor shows no colors in lines over 10,000 characters. When the person turns wrapping on in the settings, it stays off for such a file, with a notice, because with wrapping on, resizing the window froze with a 3 MB line.
+- **Very long lines [Proposed]:** a minified file can be under 5 MB and still have a single huge line. It must open without freezing the interface. The editor shows no colors in lines over 10,000 bytes, and this is also what counts as a very long line. When the person turns wrapping on in the settings, it stays off for such a file, with a notice, even if the line comes after the file opened, because with wrapping on, resizing the window froze with a 3 MB line.
 - **Large diffs [Proposed]:** over 5,000 changed lines, show the summary and open the diff only after confirmation.
 - **Watching the disk:** only the active project is watched. The others update when they become active again. If the system refuses to watch the whole folder, such as when Linux reaches its watch limit, the app says so and updates when the window gets focus.
 

@@ -70,6 +70,23 @@ pub const PREVIEW_CODE: [&str; 4] = [
     "    if step >= last && last != 0 { last } else { step + 1 }",
     "}",
 ];
+pub const READING: &str = "Reading";
+pub const WRAP_LINES: &str = "Wrap long lines";
+pub const WRAP_LINES_HINT: &str = "Avoids scrolling sideways.";
+pub const NOT_WRAPPED: &str =
+    "Wrapping is off in this file. It has a very long line, which also shows without colors.";
+pub const LINE_NUMBERS: &str = "Line numbers";
+pub const TAB_WIDTH: &str = "Tab width";
+pub const TAB_WIDTH_HINT: &str = "In spaces.";
+pub const SHORTCUTS: &str = "Shortcuts";
+pub const FIND_IN_FILE: &str = "Find in file";
+pub const SEARCH_PROJECT: &str = "Search in project";
+pub const GO_TO_PROJECT: &str = "Go to project";
+/// Between the first shortcut and the last one.
+pub const TO: &str = "to";
+pub const NEXT_TAB: &str = "Next tab";
+pub const PREVIOUS_TAB: &str = "Previous tab";
+pub const CLOSE_TAB: &str = "Close tab";
 pub const LINK: &str = "link";
 pub const LINK_OUTSIDE: &str = "link outside the project";
 pub const LINK_BROKEN: &str = "broken link";

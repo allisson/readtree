@@ -408,7 +408,7 @@ impl Main {
             self.typed_font
                 .update(cx, |input, cx| input.set_value(font, window, cx));
         }
-        self.in_project(cx, |project, cx| project.fit_line_height(window, cx));
+        self.in_project(cx, |project, cx| project.use_settings(window, cx));
         cx.notify();
     }
 
