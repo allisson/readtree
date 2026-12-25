@@ -78,7 +78,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Search the whole project, with results by file and cancellation when the term changes (C8).
 - [x] Open the result at the line, with the match highlighted (C8).
 - [x] System, light and dark themes, text size and basic shortcuts (S4).
-- [ ] Save the settings in the user's configuration folder (S2).
+- [x] Save the settings in the user's configuration folder (S2).
 - [ ] Keep the interface text out of the code, to translate later (S3).
 
 **Exit when:** you can use the app for a week to read a real project, project search and go to file stay within the targets, and the read-only test passes on all three systems.
