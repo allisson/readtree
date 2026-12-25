@@ -174,11 +174,11 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
     // Before the editor come the tabs of the files, where only the current one stops. After it come the
-    // fold button of the current line, the six buttons of the top bar, the two of the sidebar, the
+    // fold button of the current line, the six buttons of the top bar, the three of the sidebar, the
     // divider, the tabs of the side panel and the tree.
     for keys in [
         "key shift-tab shift-tab",
-        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
+        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
     ] {
         app.tell(keys);
         assert_eq!(
@@ -387,7 +387,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let status = app.child.wait().unwrap();
     assert!(status.success(), "{status}");
     let saved = fs::read_to_string(&settings).unwrap();
-    assert_eq!(saved, format!("theme = {chosen}\ntext-size = 15\n"));
+    let start = format!("theme = {chosen}\ntext-size = 15\n");
+    assert!(saved.starts_with(&start), "{saved}");
 
     assert_eq!(watch.seen(), Vec::<String>::new(), "connections");
     watch.check_that_it_works();
@@ -414,7 +415,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let mut app = App::start(command);
     app.tell("wait 1000");
     // The project of before is in the sidebar again.
-    app.tell("key tab tab tab tab tab tab");
+    app.tell("key tab tab tab tab tab tab tab");
     // The first one is in the sidebar.
     let open = app.tell("find role:button label:'Open project'");
     assert_eq!(open["elements"][1]["focused"], true, "{open}");

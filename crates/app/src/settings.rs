@@ -1,0 +1,268 @@
+//! The settings screen (docs/spec.md, section 4.5), and what the settings of the code mean in pixels and fonts.
+
+use crate::text;
+use crate::window::Main;
+use gpui::prelude::*;
+use gpui::{
+    AnyWindowHandle, App, Entity, Focusable as _, FontFeatures, Pixels, SharedString,
+    StyleRefinement, WeakEntity, Window, div, font, px,
+};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::setting::{
+    NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
+    Settings as SettingsView, SettingsState,
+};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use readtree_core::{Core, LineHeight, Settings, TEXT_SIZES, Theme};
+use std::sync::Arc;
+
+/// No computer has it, so it shows which font the system uses in place of a missing one.
+const MISSING_FONT: &str = "readtree-font-that-does-not-exist";
+
+pub fn line_height(settings: &Settings) -> Pixels {
+    let lines = match settings.line_height {
+        LineHeight::Compact => 1.3,
+        LineHeight::Normal => 1.5,
+        LineHeight::Relaxed => 1.75,
+    };
+    (px(settings.text_size.into()) * lines).round()
+}
+
+pub fn font_features(settings: &Settings) -> FontFeatures {
+    match settings.ligatures {
+        true => FontFeatures::default(),
+        // Some fonts join the signs in one of them, and some in the other.
+        false => FontFeatures(Arc::new(vec![("calt".into(), 0), ("liga".into(), 0)])),
+    }
+}
+
+/// `None` if the name is empty or this computer does not have it.
+///
+/// shortcut: the system remembers a name that it did not find, so a font installed while the app is open
+/// may only work after opening the app again. Look at the list of fonts, slower, if someone needs it.
+pub fn code_font(settings: &Settings, cx: &App) -> Option<SharedString> {
+    let name = settings.code_font.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let fonts = cx.text_system();
+    let id = fonts.resolve_font(&font(name.to_string()));
+    // The font used for a missing one also has a name that the person may type.
+    let same_name = || {
+        let found = fonts.get_font_for_id(id);
+        found.is_some_and(|f| f.family.eq_ignore_ascii_case(name))
+    };
+    let found = id != fonts.resolve_font(&font(MISSING_FONT)) || same_name();
+    found.then(|| name.to_string().into())
+}
+
+/// Reads and changes the settings from the fields of the screen.
+#[derive(Clone)]
+struct Link {
+    core: Arc<Core>,
+    main: WeakEntity<Main>,
+    window: AnyWindowHandle,
+}
+
+impl Link {
+    fn change(&self, cx: &mut App, change: impl FnOnce(&mut Settings)) {
+        if !self.core.change_settings(change) {
+            return;
+        }
+        let (main, window) = (self.main.clone(), self.window);
+        // The window is busy with the event of the field until this ends.
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                main.update(cx, |main, cx| main.use_settings(window, cx))
+            });
+        });
+    }
+
+    fn choice<T: Copy + PartialEq + 'static>(
+        &self,
+        values: &'static [(T, &str)],
+        get: fn(&Settings) -> T,
+        set: fn(&mut Settings, T),
+    ) -> SettingField<SharedString> {
+        let (read, write) = (self.clone(), self.clone());
+        let options = values
+            .iter()
+            .map(|(_, label)| ((*label).into(), (*label).into()));
+        SettingField::dropdown(
+            options.collect(),
+            move |_| {
+                let now = get(&read.core.settings());
+                let found = values.iter().find(|(value, _)| *value == now);
+                found.map(|(_, label)| *label).unwrap_or_default().into()
+            },
+            move |chosen, cx| {
+                if let Some(&(value, _)) = values.iter().find(|(_, label)| chosen == *label) {
+                    write.change(cx, move |settings| set(settings, value));
+                }
+            },
+        )
+    }
+}
+
+pub fn screen(
+    state: &Entity<SettingsState>,
+    typed_font: &Entity<InputState>,
+    core: &Arc<Core>,
+    main: WeakEntity<Main>,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
+    let link = Link {
+        core: core.clone(),
+        main,
+        window: window.window_handle(),
+    };
+    let pages = [
+        page(text::GENERAL, general(&link), &link),
+        page(text::APPEARANCE, appearance(&link, typed_font, cx), &link),
+    ];
+    let last = pages.len() - 1;
+    let sections = state.focus_handle(cx);
+    let ring = match sections.is_focused(window) && window.last_input_was_keyboard() {
+        true => cx.theme().ring,
+        false => gpui::transparent_black(),
+    };
+    let border = StyleRefinement::default().border_1().border_color(ring);
+    let view = SettingsView::new("settings")
+        .state(state)
+        .searchable(false)
+        .sidebar_style(&border)
+        .pages(pages);
+    let state = state.clone();
+    div()
+        .size_full()
+        .key_context("Settings")
+        // GPUI Kit moves the keyboard to a section and waits for Enter, but cuts off the border that
+        // shows where it is. So the section opens right away.
+        .capture_key_down(move |event, window, cx| {
+            let now = state.read(cx).selected_index().page_ix;
+            let page_ix = match event.keystroke.key.as_str() {
+                _ if !sections.is_focused(window) || event.keystroke.modifiers.modified() => return,
+                "up" => now.saturating_sub(1),
+                "down" => last.min(now + 1),
+                "home" => 0,
+                "end" => last,
+                _ => return,
+            };
+            let index = SelectIndex {
+                page_ix,
+                group_ix: None,
+            };
+            state.update(cx, |state, cx| state.set_selected_index(index, cx));
+        })
+        .child(view)
+}
+
+/// The button of GPUI Kit resets one page. This one resets all of them.
+fn page(title: &'static str, items: Vec<SettingItem>, link: &Link) -> SettingPage {
+    let main = link.main.clone();
+    let restore = SettingItem::render(move |_, _, _| {
+        let main = main.clone();
+        // Or the button would be as wide as the page.
+        h_flex().child(
+            Button::new("restore")
+                .label(text::RESTORE_DEFAULTS)
+                .on_click(move |_, window, cx| {
+                    let default = |settings: &mut Settings| *settings = Settings::default();
+                    let _ = main.update(cx, |main, cx| main.change_settings(default, window, cx));
+                }),
+        )
+    });
+    SettingPage::new(title)
+        .resettable(false)
+        .group(SettingGroup::new().items(items))
+        .group(SettingGroup::new().item(restore))
+}
+
+fn general(link: &Link) -> Vec<SettingItem> {
+    let start = link.choice(
+        &[(true, text::RESUME), (false, text::START_EMPTY)],
+        |s| s.resume,
+        |s, resume| s.resume = resume,
+    );
+    let version = SettingField::render(|_, _, _| env!("CARGO_PKG_VERSION"));
+    vec![
+        SettingItem::new(text::WHEN_OPENED, start).description(text::WHEN_OPENED_HINT),
+        SettingItem::new(text::VERSION, version).description(text::VERSION_HINT),
+    ]
+}
+
+fn appearance(link: &Link, typed_font: &Entity<InputState>, cx: &App) -> Vec<SettingItem> {
+    let settings = link.core.settings();
+    let theme = link.choice(
+        &[
+            (Theme::System, text::SYSTEM),
+            (Theme::Light, text::LIGHT),
+            (Theme::Dark, text::DARK),
+        ],
+        |s| s.theme,
+        |s, theme| s.theme = theme,
+    );
+    let height = link.choice(
+        &[
+            (LineHeight::Compact, text::COMPACT),
+            (LineHeight::Normal, text::NORMAL),
+            (LineHeight::Relaxed, text::RELAXED),
+        ],
+        |s| s.line_height,
+        |s, height| s.line_height = height,
+    );
+    // The text field of `SettingField` loses what is typed if it is drawn again before the change arrives.
+    let typed = typed_font.clone();
+    let code_font_field = SettingField::render(move |_, _, _| {
+        let input = Input::new(&typed).aria_label(text::CODE_FONT);
+        input.w(px(260.)).into_any_element()
+    });
+    let (read, write) = (link.clone(), link.clone());
+    let sizes = NumberFieldOptions {
+        min: (*TEXT_SIZES.start()).into(),
+        max: (*TEXT_SIZES.end()).into(),
+        step: 1.,
+    };
+    let size = SettingField::number_input(
+        sizes,
+        move |_| read.core.settings().text_size.into(),
+        move |size, cx| write.change(cx, move |s| s.text_size = size as u8),
+    );
+    let (read, write) = (link.clone(), link.clone());
+    let ligatures = SettingField::switch(
+        move |_| read.core.settings().ligatures,
+        move |on, cx| write.change(cx, move |s| s.ligatures = on),
+    );
+    let found = code_font(&settings, cx).is_some();
+    let sizes_hint = text::text_size_hint(*TEXT_SIZES.start(), *TEXT_SIZES.end());
+    vec![
+        SettingItem::new(text::THEME, theme),
+        SettingItem::new(text::CODE_FONT, code_font_field)
+            .description(text::code_font(settings.code_font.trim(), found)),
+        SettingItem::new(text::TEXT_SIZE, size).description(sizes_hint),
+        SettingItem::new(text::LINE_HEIGHT, height),
+        SettingItem::new(text::LIGATURES, ligatures).description(text::LIGATURES_HINT),
+        SettingItem::render(move |_, _, cx| preview(&settings, cx)),
+    ]
+}
+
+fn preview(settings: &Settings, cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    let code = div()
+        .p_3()
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius)
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .font_family(theme.mono_font_family.clone())
+        .text_size(theme.mono_font_size)
+        .line_height(line_height(settings))
+        .font_features(font_features(settings));
+    v_flex()
+        .gap_2()
+        .child(div().text_sm().child(text::PREVIEW))
+        .child(code.children(text::PREVIEW_CODE.map(|line| div().child(line))))
+}

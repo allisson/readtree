@@ -20,7 +20,7 @@ pub use path::RelPath;
 pub use read::{Entry, Kind};
 pub use search::{Found, Hit, Progress, Search};
 pub use session::{Opened, Session};
-pub use settings::{Settings, TEXT_SIZES, Theme};
+pub use settings::{LineHeight, Settings, TEXT_SIZES, Theme};
 pub use watch::{Changes, Watch};
 
 use std::fs::File;

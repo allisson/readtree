@@ -39,6 +39,37 @@ pub const USE_LIGHT: &str = "Use light theme";
 pub const USE_DARK: &str = "Use dark theme";
 pub const USE_SYSTEM: &str = "Use system theme";
 pub const NOT_SAVED: &str = "The settings and the open projects could not be saved.";
+pub const SETTINGS: &str = "Settings";
+pub const CLOSE_SETTINGS: &str = "Close settings";
+pub const RESTORE_DEFAULTS: &str = "Restore defaults";
+pub const GENERAL: &str = "General";
+pub const WHEN_OPENED: &str = "When the app opens";
+pub const WHEN_OPENED_HINT: &str =
+    "Starting empty, the projects of the last time are in the recent ones, without their tabs.";
+pub const RESUME: &str = "Resume where I left off";
+pub const START_EMPTY: &str = "Start empty";
+pub const VERSION: &str = "Version";
+pub const VERSION_HINT: &str = "Readtree does not check for updates.";
+pub const APPEARANCE: &str = "Appearance";
+pub const THEME: &str = "Theme";
+pub const SYSTEM: &str = "System";
+pub const LIGHT: &str = "Light";
+pub const DARK: &str = "Dark";
+pub const CODE_FONT: &str = "Code font";
+pub const TEXT_SIZE: &str = "Text size";
+pub const LINE_HEIGHT: &str = "Line height";
+pub const COMPACT: &str = "Compact";
+pub const NORMAL: &str = "Normal";
+pub const RELAXED: &str = "Relaxed";
+pub const LIGATURES: &str = "Ligatures";
+pub const LIGATURES_HINT: &str = "Joins signs such as != and >= in the fonts that support it.";
+pub const PREVIEW: &str = "Preview";
+pub const PREVIEW_CODE: [&str; 4] = [
+    "fn next(step: usize, last: usize) -> usize {",
+    "    // 0O 1lI",
+    "    if step >= last && last != 0 { last } else { step + 1 }",
+    "}",
+];
 pub const LINK: &str = "link";
 pub const LINK_OUTSIDE: &str = "link outside the project";
 pub const LINK_BROKEN: &str = "broken link";
@@ -63,6 +94,24 @@ pub fn folder_was_at(name: &str, folder: &str, again: bool) -> String {
         false => format!("The {name} project was at {folder}."),
     };
     format!("{start} If it is on an external drive, connect it and try again.")
+}
+
+pub fn text_size_hint(min: u8, max: u8) -> String {
+    format!("Of the code and the documents, from {min} to {max} pixels.")
+}
+
+/// About the font that the person typed.
+pub fn code_font(name: &str, found: bool) -> String {
+    match (name, found) {
+        ("", _) => {
+            "Type the name of an installed font. Leave it empty to use the one of the system."
+                .into()
+        }
+        (_, true) => format!("Using {name}."),
+        (_, false) => {
+            format!("{name} was not found on this computer. Using the font of the system.")
+        }
+    }
 }
 
 pub fn close_file(name: &str) -> String {

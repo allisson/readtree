@@ -68,3 +68,7 @@ required-features = ["driver"]
 [[test]]
 name = "terminal"
 required-features = ["driver"]
+
+[[test]]
+name = "settings"
+required-features = ["driver"]
