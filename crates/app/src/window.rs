@@ -3,15 +3,15 @@
 use crate::{go_to::GoTo, language, picker, search::SearchPanel, text};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, Pixels, SharedString, Subscription, Task,
-    Window, actions, div, px, relative,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, SharedString,
+    Subscription, Task, Window, actions, div, px, relative,
 };
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, RopeExt as _};
 use gpui_kit::component::list::ListItem;
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
+use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{
@@ -29,6 +29,7 @@ use std::time::Duration;
 actions!(
     readtree,
     [
+        Quit,
         OpenProject,
         GoToFile,
         FindInFile,
@@ -44,6 +45,9 @@ const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
 
 /// A program often changes many files at once. This waits for the others before it reads again.
 const SETTLE: Duration = Duration::from_millis(100);
+
+/// How much one press of an arrow key moves the divider between the panels.
+const DIVIDER_STEP: Pixels = px(20.);
 
 /// A file or folder already listed. Its place in `Main::nodes` is its id in the tree.
 struct Node {
@@ -91,6 +95,8 @@ pub struct Main {
     /// The side panel shows the search, and not the files.
     searching: bool,
     side_hidden: bool,
+    panels: Entity<ResizableState>,
+    divider: FocusHandle,
     /// Why the last change of the settings was not saved.
     not_saved: Option<Error>,
     focus: FocusHandle,
@@ -109,7 +115,11 @@ impl Main {
             // GPUI Kit leaves the tree out of the Tab order.
             let _ = tree.focus_handle(cx).tab_stop(true);
             let events = cx.subscribe_in(&tree, window, Self::on_tree_event);
-            let active = cx.observe_window_activation(window, |this: &mut Self, window, _| {
+            let active = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+                if window.is_window_active() {
+                    // On macOS and Windows, GPUI Kit reads it only when the app opens.
+                    gpui_kit::base::apply_system_reduce_motion(cx);
+                }
                 if let Some(watch) = this.watch.as_ref().filter(|w| w.is_partial())
                     && window.is_window_active()
                 {
@@ -141,6 +151,8 @@ impl Main {
                 search: None,
                 searching: false,
                 side_hidden: false,
+                panels: cx.new(|_| ResizableState::default()),
+                divider: cx.focus_handle().tab_stop(true),
                 not_saved: None,
                 focus: cx.focus_handle(),
                 _subscriptions: [events, active, appearance],
@@ -167,6 +179,8 @@ impl Main {
             Ok(id) => id,
             Err(e) => {
                 self.shown = Shown::Problem(None, e);
+                // The keyboard may be in the file that was on the screen.
+                self.focus_content(window, cx);
                 return;
             }
         };
@@ -317,6 +331,26 @@ impl Main {
             self.focus_content(window, cx);
         }
         cx.notify();
+    }
+
+    /// With the mouse, GPUI Kit moves the divider. This is for the keyboard.
+    fn on_divider_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let step = match event.keystroke.key.as_str() {
+            "left" => -DIVIDER_STEP,
+            "right" => DIVIDER_STEP,
+            _ => return,
+        };
+        cx.stop_propagation();
+        self.panels.update(cx, |panels, cx| {
+            if let Some(&size) = panels.sizes().first() {
+                panels.resize_panel(0, size + step, window, cx);
+            }
+        });
     }
 
     fn focus_content(&self, window: &mut Window, cx: &mut App) {
@@ -724,16 +758,15 @@ impl Main {
     }
 
     fn content(&self, cx: &Context<Self>) -> gpui::Div {
+        let open_project = || {
+            Button::new("open-project")
+                .primary()
+                .label(text::OPEN_PROJECT)
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx))
+        };
         match &self.shown {
             Shown::Nothing if self.project.is_none() => {
-                Self::message(text::NO_PROJECT, text::NO_PROJECT_HINT, cx).child(
-                    Button::new("open-project")
-                        .primary()
-                        .label(text::OPEN_PROJECT)
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(OpenProject), cx)
-                        }),
-                )
+                Self::message(text::NO_PROJECT, text::NO_PROJECT_HINT, cx).child(open_project())
             }
             Shown::Nothing => Self::message(text::NO_FILE, text::NO_FILE_HINT, cx),
             Shown::Problem(Some(name), e @ Error::Large(_)) => {
@@ -745,6 +778,7 @@ impl Main {
             }
             Shown::Problem(name, e) => {
                 Self::message(text::cannot_open(name.as_deref()), text::error(e), cx)
+                    .when(name.is_none(), |message| message.child(open_project()))
             }
             Shown::File(_, state, problem) => v_flex()
                 .size_full()
@@ -886,6 +920,7 @@ impl Render for Main {
             Shown::File(_, state, _) => state.focus_handle(cx).is_focused(window),
             _ => false,
         });
+        let divider_ring = ring(self.divider.is_focused(window));
         let path = self.file.as_ref().map(|f| f.to_string());
         let content = v_flex()
             .size_full()
@@ -937,6 +972,7 @@ impl Render for Main {
             None => div().size_full().child(content),
             Some(_) => div().size_full().child(
                 h_resizable("panels")
+                    .with_state(&self.panels)
                     .child(
                         resizable_panel()
                             .visible(!self.side_hidden)
@@ -945,6 +981,21 @@ impl Render for Main {
                             .child(
                                 v_flex()
                                     .size_full()
+                                    .relative()
+                                    // It comes first so that one Tab still goes from the tree to the file.
+                                    .child(
+                                        div()
+                                            .id("divider")
+                                            .aria_label(text::DIVIDER)
+                                            .track_focus(&self.divider)
+                                            .on_key_down(cx.listener(Self::on_divider_key))
+                                            .absolute()
+                                            .top_0()
+                                            .right_0()
+                                            .h_full()
+                                            .w(px(3.))
+                                            .bg(divider_ring),
+                                    )
                                     .child(div().p_2().pb_0().child(tabs))
                                     .child(div().flex_1().min_h_0().child(side)),
                             ),

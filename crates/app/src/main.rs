@@ -8,7 +8,9 @@ mod search;
 mod text;
 mod window;
 
-use gpui::{App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+};
 use gpui_kit::base::actions::Confirm;
 use readtree_core::Core;
 use std::sync::Arc;
@@ -38,6 +40,13 @@ fn main() {
             KeyBinding::new("tab", window::NextPanel, Some("Reading > Input")),
             KeyBinding::new("shift-tab", window::PreviousPanel, Some("Reading > Input")),
         ]);
+        cx.on_action(|_: &window::Quit, cx| cx.quit());
+        // The other systems close the window with their own keys. Here a menu has to offer it.
+        if cfg!(target_os = "macos") {
+            cx.bind_keys([KeyBinding::new("cmd-q", window::Quit, None)]);
+            let quit = MenuItem::action(text::QUIT, window::Quit);
+            cx.set_menus([Menu::new(text::APP).items([quit])]);
+        }
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         // The last change may still be waiting to be saved.
         cx.on_app_quit({
