@@ -77,7 +77,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Update the tree and the open file when the disk changes (C9). If the system refuses to watch the folder, say so and update when the window gets focus.
 - [x] Search the whole project, with results by file and cancellation when the term changes (C8).
 - [x] Open the result at the line, with the match highlighted (C8).
-- [ ] System, light and dark themes, text size and basic shortcuts (S4).
+- [x] System, light and dark themes, text size and basic shortcuts (S4).
 - [ ] Save the settings in the user's configuration folder (S2).
 - [ ] Keep the interface text out of the code, to translate later (S3).
 
@@ -179,4 +179,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. It searches the whole project and opens a result at its line. It shows colors for every language in the initial list, and line numbers. Next, the themes, the text size and the basic shortcuts (S4).
+Phase 1 has started: the app opens one folder, shows its tree and shows a file. What Git ignores shows dimmed. It finds text in the file and goes to a file by name. It updates the tree and the open file when the disk changes. It says why a file cannot be read, and asks before it opens a large one. A very long line does not freeze it. It searches the whole project and opens a result at its line. It shows colors for every language in the initial list, and line numbers. A bar at the top has the text size and the theme, which follows the system until someone chooses one. The side panel can be hidden. Next, save the settings in the user's configuration folder (S2).
