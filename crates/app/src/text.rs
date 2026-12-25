@@ -1,6 +1,6 @@
 //! Every text of the interface, in one place, to translate later (docs/spec.md, S3).
 
-use readtree_core::{Error, MAX_FILE_BYTES, Progress};
+use readtree_core::{Error, Head, MAX_FILE_BYTES, Progress};
 
 pub const APP: &str = "Readtree";
 pub const QUIT: &str = "Quit Readtree";
@@ -107,6 +107,16 @@ pub fn cannot_open(name: Option<&str>) -> String {
     match name {
         Some(name) => format!("Could not open {name}"),
         None => "Could not open the project".into(),
+    }
+}
+
+/// Of the repository of the project, in the footer.
+pub fn head(head: &Result<Head, Error>) -> String {
+    match head {
+        Ok(Head::Branch(name)) => name.clone(),
+        Ok(Head::NoCommits(name)) => format!("{name}, no commits yet"),
+        Ok(Head::Detached(hash)) => format!("Detached at {hash}"),
+        Err(_) => "The Git branch could not be read".into(),
     }
 }
 

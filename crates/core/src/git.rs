@@ -1,4 +1,4 @@
-//! What Git ignores (docs/spec.md, sections 4.2 and 5).
+//! The current branch and what Git ignores (docs/spec.md, sections 4.2, 4.4 and 5).
 //!
 //! It reads only the files it needs, instead of opening the repository with `gix`: a `.git` that came with
 //! the project can name another computer in many places, and each path is checked here before it is used.
@@ -15,6 +15,16 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+
+/// Where a repository is now (docs/spec.md, G2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Head {
+    Branch(String),
+    /// A branch without commits, as in a new repository.
+    NoCommits(String),
+    /// A commit, and not a branch. The start of its hash.
+    Detached(String),
+}
 
 struct Repo {
     /// The folder with the `.git` entry.
@@ -212,8 +222,11 @@ fn find(folder: &Path) -> Result<Option<Repo>, Error> {
             };
             target?
         };
-        if !git_dir.join("HEAD").is_file() {
-            continue;
+        // It may be a link to another computer, so asking the system about it is not enough.
+        match local(&git_dir.join("HEAD")) {
+            Ok(head) if head.is_file() => {}
+            Err(Error::Outside) => return Err(Error::Outside),
+            _ => continue,
         }
         let common_dir = match read(&git_dir.join("commondir"))? {
             Some(target) => join_to(&git_dir)(&target)?,
@@ -226,6 +239,49 @@ fn find(folder: &Path) -> Result<Option<Repo>, Error> {
         }));
     }
     Ok(None)
+}
+
+/// Where the repository of `folder` is now. `None` without Git.
+///
+/// shortcut: a reftable repository gives an error, because its `HEAD` file only has a name that is not
+/// valid. Read its tables when the changes of these repositories show on the screen (G3).
+pub(crate) fn head(folder: &Path) -> Result<Option<Head>, Error> {
+    /// Git may show more, when two commits start with the same ones.
+    const SHORT: usize = 7;
+    let Some(repo) = find(folder)? else {
+        return Ok(None);
+    };
+    let head = read(&repo.git_dir.join("HEAD"))?.ok_or(Error::NotFound)?;
+    let head = head.trim();
+    let Some(name) = head.strip_prefix(b"ref:") else {
+        let is_hash = matches!(head.len(), 40 | 64) && head.iter().all(u8::is_ascii_hexdigit);
+        let short = head.get(..SHORT).filter(|_| is_hash);
+        let short = short.ok_or_else(|| Error::Other("HEAD is not valid".into()))?;
+        return Ok(Some(Head::Detached(short.to_str_lossy().into_owned())));
+    };
+    // After this it has no `..`, no drive and no `\`, so it stays in the folder of the repository.
+    let name = gix::validate::reference::name(name.trim().as_bstr())
+        .map_err(|e| Error::Other(e.to_string()))?;
+    let short = name.strip_prefix(b"refs/heads/").unwrap_or(name);
+    let short = short.to_str_lossy().into_owned();
+    Ok(Some(match has_commit(&repo, name)? {
+        true => Head::Branch(short),
+        false => Head::NoCommits(short),
+    }))
+}
+
+/// Git keeps a branch in a file of its own or in a list with the others.
+fn has_commit(repo: &Repo, name: &BStr) -> Result<bool, Error> {
+    let file = gix::path::from_bstr(name).map_err(|_| Error::UnsupportedEncoding)?;
+    match read(&repo.common_dir.join(file)) {
+        // A folder with the name of the branch has other branches.
+        Ok(None) | Err(Error::NotAFile) => {}
+        found => return found.map(|_| true),
+    }
+    let packed = read(&repo.common_dir.join("packed-refs"))?.unwrap_or_default();
+    Ok(packed
+        .lines()
+        .any(|line| line.split_once_str(" ").is_some_and(|(_, n)| n == name)))
 }
 
 /// The folder of the nearest repository, from `folder` up.
@@ -390,5 +446,25 @@ mod tests {
             fs::remove_dir_all(&base).unwrap();
             assert_eq!(result, Err(Error::Outside));
         }
+    }
+
+    #[test]
+    fn a_head_that_is_not_valid_is_refused() {
+        let base = std::env::temp_dir().join(format!("readtree-head-{}", std::process::id()));
+        fs::create_dir_all(base.join(".git")).unwrap();
+        for text in [
+            "",
+            "abc1234",
+            "ref:",
+            "ref: refs/heads/../../../secret",
+            "ref: //192.0.2.1/share",
+            r"ref: \\192.0.2.1\share",
+            "ref: C:/secret",
+            "ref: refs/heads/.invalid",
+        ] {
+            fs::write(base.join(".git/HEAD"), text).unwrap();
+            assert!(matches!(head(&base), Err(Error::Other(_))), "{text}");
+        }
+        fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -22,7 +22,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use readtree_core::{
-    Changes, Core, Entry, Error, Files, Kind, Opened, ProjectId, RelPath, Settings, Watch,
+    Changes, Core, Entry, Error, Files, Head, Kind, Opened, ProjectId, RelPath, Settings, Watch,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -148,6 +148,8 @@ pub struct ProjectView {
     /// The one of its button in the sidebar.
     pub button: FocusHandle,
     folder: Folder,
+    /// The branch of its repository. `None` without Git, or before it is read.
+    pub head: Option<Result<Head, Error>>,
     /// The project folder is the first one.
     nodes: Vec<Node>,
     tree: Entity<TreeState>,
@@ -212,6 +214,7 @@ impl ProjectView {
             color,
             button: cx.focus_handle().tab_stop(true),
             folder: Folder::Unknown,
+            head: None,
             nodes: vec![root],
             tree,
             tabs: tabs.into_iter().map(tab).collect(),
@@ -256,7 +259,7 @@ impl ProjectView {
         let (core, id) = (self.core.clone(), self.id);
         let found = cx.background_executor().spawn(async move {
             core.check(id)?;
-            Ok(core.list(id, &RelPath::root()))
+            Ok((core.list(id, &RelPath::root()), core.head(id)))
         });
         cx.spawn_in(window, async move |this, cx| {
             let found = found.await;
@@ -265,8 +268,9 @@ impl ProjectView {
                 let has_keyboard = this.focus.contains_focused(window, cx)
                     || this.tree.focus_handle(cx).is_focused(window);
                 match found {
-                    Ok(listed) => {
+                    Ok((listed, head)) => {
                         this.folder = Folder::Found;
+                        this.head = head.transpose();
                         this.set_children(0, listed);
                         this.refresh_tree(cx);
                         if this.active {
@@ -348,9 +352,26 @@ impl ProjectView {
         self.watch = None;
     }
 
-    pub fn on_window_active(&self) {
-        if let Some(watch) = self.watch.as_ref().filter(|w| w.is_partial()) {
-            watch.refresh();
+    pub fn on_window_active(&self, cx: &mut Context<Self>) {
+        let Some(watch) = &self.watch else { return };
+        if watch.is_partial() {
+            return watch.refresh();
+        }
+        // The `.git` of a worktree is outside the project, where nothing watches it.
+        let (core, id) = (self.core.clone(), self.id);
+        let head = cx.background_spawn(async move { core.head(id) });
+        cx.spawn(async move |this, cx| {
+            let head = head.await;
+            let _ = this.update(cx, |this, cx| this.set_head(head, cx));
+        })
+        .detach();
+    }
+
+    fn set_head(&mut self, head: Result<Option<Head>, Error>, cx: &mut Context<Self>) {
+        let head = head.transpose();
+        if self.head != head {
+            self.head = head;
+            cx.notify();
         }
     }
 
@@ -389,11 +410,15 @@ impl ProjectView {
                 };
                 let list = {
                     let core = core.clone();
-                    let list = move |(ix, path)| (ix, core.list(project, &path));
-                    async move { folders.into_iter().map(list).collect::<Vec<_>>() }
+                    async move {
+                        let list = |(ix, path)| (ix, core.list(project, &path));
+                        let listed = folders.into_iter().map(list).collect::<Vec<_>>();
+                        (listed, core.head(project))
+                    }
                 };
-                let listed = background.spawn(list).await;
+                let (listed, head) = background.spawn(list).await;
                 let updated = this.update(cx, |this, cx| {
+                    this.set_head(head, cx);
                     let mut different = false;
                     for (ix, listed) in listed {
                         different |= this.set_children(ix, listed);

@@ -6,9 +6,10 @@ use crate::settings::{FONTS, TypedFonts};
 use crate::{picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable as _, Subscription, Window, actions,
+    Action, App, Context, Entity, FocusHandle, Focusable as _, Role, Subscription, Window, actions,
     deferred, div, px, rgb,
 };
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::TypographyTokens;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
@@ -85,7 +86,7 @@ impl Main {
                     // On macOS and Windows, GPUI Kit reads it only when the app opens.
                     gpui_kit::base::apply_system_reduce_motion(cx);
                     if let Some(project) = this.active() {
-                        project.read(cx).on_window_active();
+                        project.clone().update(cx, |p, cx| p.on_window_active(cx));
                     }
                 }
             });
@@ -747,6 +748,18 @@ impl Render for Main {
             None => partial.then(|| gpui::SharedString::from(text::NOT_WATCHED)),
         };
         let name = self.shown().map(|p| p.read(cx).name());
+        let head = self.shown().and_then(|p| p.read(cx).head.as_ref());
+        let head = head.map(|head| {
+            let text = text::head(head);
+            div()
+                .id("branch")
+                .test_support()
+                .role(Role::Status)
+                .aria_label(text.clone())
+                .min_w_0()
+                .truncate()
+                .child(text)
+        });
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -795,9 +808,15 @@ impl Render for Main {
                     .border_t_1()
                     .border_color(border)
                     .text_color(cx.theme().muted_foreground)
-                    .child(name.unwrap_or_default())
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_3()
+                            .child(div().flex_none().child(name.unwrap_or_default()))
+                            .children(head),
+                    )
                     .children(notice.map(|n| div().px_3().truncate().child(n)))
-                    .child(text::READ_ONLY),
+                    .child(div().flex_none().child(text::READ_ONLY)),
             )
     }
 }

@@ -123,7 +123,7 @@ The Markdown view comes from GPUI Kit (spec, section 9).
 
 The riskiest phase. Get the list right first, then make the diff look good.
 
-- [ ] Recognize the repository and show the branch, including detached HEAD, subfolders and worktrees (G1, G2).
+- [x] Recognize the repository and show the branch, including detached HEAD, subfolders and worktrees (G1, G2).
 - [ ] Create the Changes panel, with the explanation for folders without Git (P3).
 - [ ] Create test repositories for each case in the spec: conflict, rename, submodule, subfolder, worktree, permission and type change, CRLF (also set in the system configuration), LFS, external filters, `working-tree-encoding`, partial clone, sparse checkout, untracked repository inside the project, SHA-256, reftable, another owner, binary file, unsupported encoding and no commits.
 - [ ] List changes in conflict, unstaged and staged (G3, G4).
@@ -134,7 +134,8 @@ The riskiest phase. Get the list right first, then make the diff look good.
 - [ ] Ask for confirmation before opening a diff over 5,000 changed lines or of a file over 50 MB, and show the message for files that cannot be shown as text.
 - [ ] Mark changed lines in the code (C7).
 - [ ] Add the diff format and the lines around each change to the settings.
-- [ ] Update the list and the diff when the disk changes (G6).
+- [ ] Update the list and the diff when the disk changes (G6). Watch the `.git` of a worktree or of a subfolder too, which is outside the project.
+- [ ] Show the branch of a reftable repository. For now, the footer says that it could not be read.
 - [ ] Extend the read-only test to every test repository, and add the test that proves no configured program runs.
 
 **Exit when:** the list matches the reference command in the spec (G3) in every test repository, except for the differences the spec accepts, and `.git` is identical after use.
