@@ -51,7 +51,7 @@ impl Watch {
             let mut c = Command::new("powershell");
             // Windows itself connects to shared folders, so the address counts for any process.
             c.args(["-NoProfile", "-Command", &format!(
-                "while ($true) {{ $ids = (Get-Process readtree, session-* -ErrorAction SilentlyContinue).Id; \
+                "while ($true) {{ $ids = (Get-Process readtree*, session-* -ErrorAction SilentlyContinue).Id; \
                  Get-NetTCPConnection -ErrorAction SilentlyContinue | \
                  Where-Object {{ $_.OwningProcess -in $ids -or $_.RemoteAddress -eq '{}' }} | \
                  ForEach-Object {{ \"tcp $($_.OwningProcess) $($_.RemoteAddress):$($_.RemotePort)\" }}; \

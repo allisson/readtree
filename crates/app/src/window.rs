@@ -16,9 +16,10 @@ use gpui_kit::component::{
     WindowExt as _, h_flex, v_flex,
 };
 use readtree_core::{
-    Core, Error, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES, Theme as Choice,
+    Core, Error, Given, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES, Theme as Choice,
 };
 use std::sync::Arc;
+use std::time::Duration;
 
 actions!(
     readtree,
@@ -65,7 +66,7 @@ impl Main {
     pub fn new(
         core: Arc<Core>,
         session: Session,
-        opened: Vec<Result<ProjectId, Error>>,
+        given: Vec<Given>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
@@ -105,22 +106,67 @@ impl Main {
             for project in session.projects {
                 main.add(project, window, cx);
             }
-            // The last folder shows, unless one did not open.
             let first = (!main.projects.is_empty()).then_some(0);
-            let (mut last, mut problem) = (session.current.or(first), None);
-            for folder in opened {
-                match folder {
-                    Ok(id) => last = Some(main.add(Opened::new(id), window, cx)),
-                    Err(e) => problem = Some(e),
-                }
+            if let Some(ix) = session.current.or(first).filter(|_| given.is_empty()) {
+                main.show(Ok(ix), window, cx);
             }
-            match (problem, last) {
-                (Some(e), _) => main.show(Err(e), window, cx),
-                (None, Some(ix)) => main.show(Ok(ix), window, cx),
-                (None, None) => {}
-            }
+            main.open_given(given, window, cx);
+            main.wait_for_requests(window, cx);
             main
         })
+    }
+
+    /// The last one shows, unless one did not open.
+    fn open_given(&mut self, given: Vec<Given>, window: &mut Window, cx: &mut Context<Self>) {
+        let (mut last, mut problem) = (None, None);
+        for what in given {
+            match what {
+                Ok((id, file)) => {
+                    let ix = self.add(Opened::new(id), window, cx);
+                    if let Some(file) = file {
+                        self.open_file(&self.projects[ix].clone(), file, window, cx);
+                    }
+                    last = Some(ix);
+                }
+                Err(e) => problem = Some(e),
+            }
+        }
+        match (problem, last) {
+            (Some(e), _) => self.show(Err(e), window, cx),
+            (None, Some(ix)) => self.show(Ok(ix), window, cx),
+            (None, None) => {}
+        }
+    }
+
+    /// Opens here what the person opens from the terminal while the app is open.
+    fn wait_for_requests(&self, window: &Window, cx: &mut Context<Self>) {
+        let core = self.core.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let start = core.clone();
+            let watch = background.spawn(async move { start.watch_requests() });
+            let Some(watch) = watch.await else { return };
+            loop {
+                watch.take();
+                let core = core.clone();
+                if let Some(given) = background.spawn(async move { core.requests() }).await {
+                    let done = this.update_in(cx, |this, window, cx| {
+                        window.close_all_dialogs(cx);
+                        this.open_given(given, window, cx);
+                        cx.activate(true);
+                        window.activate_window();
+                    });
+                    if done.is_err() {
+                        return;
+                    }
+                }
+                match watch.is_partial() {
+                    true => background.timer(Duration::from_secs(1)).await,
+                    false => watch.changed().await,
+                }
+            }
+        })
+        .detach();
     }
 
     fn active(&self) -> Option<&Entity<ProjectView>> {

@@ -28,6 +28,9 @@ macro_rules! main_key {
 
 fn main() {
     let core = Arc::new(Core::default());
+    if core.hand_over() {
+        return;
+    }
     core.load_settings();
     let session = core.load_session();
     let opened = core.open_from_command_line();
@@ -88,6 +91,8 @@ fn main() {
                 title: Some(text::APP.into()),
                 ..Default::default()
             }),
+            // Without it, Wayland does not bring the window to the front.
+            app_id: Some("readtree".into()),
             ..Default::default()
         };
         let opening = gpui_kit::open_window(options, cx, move |window, cx| {

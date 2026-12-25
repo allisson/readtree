@@ -90,7 +90,7 @@ Project search comes last because it depends on reading files and on opening the
 - [x] Keep tabs, scroll position, expanded folders and search term per project (P2).
 - [x] Go to a file in every open project (C5).
 - [x] Restore the session and list recent projects (P5, P6).
-- [ ] Open folders from the terminal, reusing the open window (P7).
+- [x] Open folders from the terminal, reusing the open window (P7).
 - [x] Limit disk watching to the active project.
 - [ ] Create the settings screen with the General and Appearance sections, including the installed version, line height, ligatures, the code font and the font not found notice (S1, S5, S6).
 - [ ] Add the Reading section, with line wrapping, line numbers and tab width, and the list of shortcuts. Wrapping stays off for files with very long lines, with a notice.
