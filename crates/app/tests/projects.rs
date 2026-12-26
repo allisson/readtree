@@ -558,6 +558,13 @@ fn go_to_file_reaches_every_project() {
     app.tell(&open);
     options(&mut app, &["a.txt", "same.txt", "gone.txt", "same.txt"]);
     app.tell("wait 500");
+    // A click while the list goes away does not leave the window without the keyboard.
+    app.tell("key enter");
+    app.tell("click role:treeitem label:same.txt");
+    app.tell("wait 1000");
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    app.tell(&open);
+    options(&mut app, &["a.txt", "same.txt", "gone.txt", "same.txt"]);
     app.tell("key escape");
     fs::rename(two.join("gone.txt"), two.join("new.txt")).unwrap();
     fs::write(one.join("b.txt"), "").unwrap();

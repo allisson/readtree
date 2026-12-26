@@ -71,7 +71,7 @@ pub struct Main {
     /// Why the last change of the settings or of the session was not saved.
     not_saved: Option<Error>,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 2 + FONTS.len()],
+    _subscriptions: [Subscription; 3 + FONTS.len()],
 }
 
 impl Main {
@@ -100,6 +100,7 @@ impl Main {
                 apply_settings(&this.core.settings(), window, cx);
                 cx.notify();
             });
+            let lost = cx.on_focus_lost(window, Self::on_focus_lost);
             let typed_fonts = FONTS.map(|(_, font)| {
                 let name = std::mem::take(font(&mut core.settings()));
                 cx.new(|cx| InputState::new(window, cx).default_value(name))
@@ -130,7 +131,7 @@ impl Main {
                 panels: cx.new(|_| ResizableState::default()),
                 not_saved: None,
                 focus: cx.focus_handle(),
-                _subscriptions: [active, appearance, code, document],
+                _subscriptions: [active, appearance, lost, code, document],
             };
             main.focus.focus(window, cx);
             for project in session.projects {
@@ -255,6 +256,20 @@ impl Main {
                 }
             });
         });
+        cx.notify();
+    }
+
+    /// A dialog takes the keyboard from a click while it goes away, and then no shortcut would work.
+    fn on_focus_lost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // GPUI Kit gives it back to an open dialog.
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        match self.active().cloned() {
+            _ if self.in_settings => self.settings.focus_handle(cx).focus(window, cx),
+            Some(project) => project.update(cx, |p, cx| p.take_keyboard(window, cx)),
+            None => self.focus.focus(window, cx),
+        }
         cx.notify();
     }
 

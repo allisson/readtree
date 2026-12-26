@@ -428,8 +428,9 @@ impl ProjectView {
         cx.notify();
     }
 
-    fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.last_focus.take() {
+            _ if self.is_missing() => self.focus.focus(window, cx),
             Some(last) => {
                 last.focus(window, cx);
                 let this = cx.weak_entity();
