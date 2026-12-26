@@ -1,0 +1,2 @@
+// GPUI looks for the icon of the window in number 1.
+1 ICON "../../assets/icon.ico"

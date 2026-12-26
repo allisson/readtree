@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Readtree
+Comment=Read the code of a project without changing it
+Exec=readtree-app
+Icon=readtree
+Terminal=false
+Categories=Development;
+StartupWMClass=readtree

@@ -14,6 +14,14 @@ cargo run --release -- path/to/folder
 
 This runs the app itself. For the `readtree` command, which gives the terminal back, use `cargo build --release` and then `target/release/readtree path/to/folder`. The two executables have to stay in the same folder.
 
+## Make the packages
+
+Each script runs on its own system and leaves the result in `target/packages`:
+
+- `packaging/macos.sh`, after `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- `packaging/windows.sh`, in Git Bash, with Inno Setup 6 and Python.
+- `packaging/linux.sh`, on Ubuntu 24.04, with `rpm` and `dpkg-dev`.
+
 ## Test it
 
 ```sh
@@ -29,5 +37,6 @@ This opens a real window for about ten seconds, uses it from the keyboard, and c
 | `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files |
 | `crates/app` | The interface, with GPUI. A test fails if it uses the disk, the network or other programs. The terminal command is in `command` |
 | `assets` | The icon |
+| `packaging` | The scripts that make the installers |
 | `docs` | Specification, roadmap, measurements and prototype |
 | `spikes` | Throwaway code from phase 0 |
