@@ -328,6 +328,7 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Footer:** project, branch, language or diff summary, and "Read-only".
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
+- **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`, and the format of each system comes from it. The app on macOS and Windows gets its icon from the installed package or executable, so it shows only after the installers exist.
 - **Languages [Proposed]:** English and Brazilian Portuguese, with the text kept out of the code from the start.
 
 ### Prototype screens

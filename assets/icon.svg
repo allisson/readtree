@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The margin is the one that macOS expects around an icon. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2347c5"/>
+  <path d="M292 330V466a46 46 0 0 0 46 46H416M472 560V698a46 46 0 0 0 46 46H596" fill="none" stroke="#a9bcff" stroke-width="64" stroke-linecap="round"/>
+  <g fill="#fff">
+    <rect x="232" y="232" width="360" height="96" rx="48"/>
+    <rect x="412" y="464" width="300" height="96" rx="48"/>
+    <rect x="572" y="696" width="220" height="96" rx="48"/>
+  </g>
+</svg>
