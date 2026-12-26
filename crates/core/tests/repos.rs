@@ -8,11 +8,16 @@ mod common;
 mod repos;
 
 use common::{TempDir, git, snapshot};
-use readtree_core::{Change, ChangeKind, Core, Error, Group, Head, NotText, ProjectId, RelPath};
+use readtree_core::{
+    Change, ChangeKind, Core, Error, Group, Head, Kind, NotText, ProjectId, RelPath,
+};
 use std::collections::BTreeSet;
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
+use std::thread::sleep;
+use std::time::Duration;
 
 /// The list of the core, written like the one of Git.
 fn listed(core: &Core, id: ProjectId) -> Result<BTreeSet<String>, Error> {
@@ -140,11 +145,67 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
     }
 }
 
+/// What the interface does with the files, besides the changes. Returns how many it read.
+fn read_everything(core: &Core, id: ProjectId) -> usize {
+    let _watch = core.watch(id);
+    let mut folders = vec![RelPath::root()];
+    let mut read = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in core.list(id, &folder).unwrap() {
+            read += usize::from(core.read(id, &entry.path, false).is_ok());
+            if entry.kind == Kind::Folder {
+                folders.push(entry.path);
+            }
+        }
+    }
+    let wanted = Arc::new(());
+    core.files(id, &Arc::downgrade(&wanted)).unwrap();
+    let search = core.search(id, "e", false);
+    for _ in 0..3000 {
+        if search.take().1.done {
+            return read;
+        }
+        sleep(Duration::from_millis(10));
+    }
+    panic!("the search did not end");
+}
+
+/// A repository that names a program for everything opens, and none of them runs.
+fn check_programs(base: &Path) {
+    repos::check_that_programs_run(base);
+    let (repo, traces) = repos::programs(base, "programs");
+    let before = snapshot(base);
+    let core = Core::default();
+    let id = core.open_picked(&repo.folder).unwrap();
+    let expected = repo.changes.iter().map(|c| c.to_string()).collect();
+    assert_eq!(listed(&core, id), Ok(expected));
+    assert_eq!(core.head(id), Ok(Some(Head::Branch("main".into()))));
+    for change in core.status(id).unwrap().unwrap().changes {
+        let diff = core.diff(id, change.group, &change.path, false);
+        let lines = core.changed_lines(id, &change.path, false);
+        let error = match change.path.name().as_str() {
+            "clean.txt" | "process.txt" => Error::NeedsFilter,
+            "missing.txt" => Error::MissingObject,
+            name => {
+                let patch = diff.unwrap().patch;
+                assert!(patch.contains(&format!("-{name}\n+changed\n")), "{patch}");
+                assert_eq!(lines.unwrap(), Vec::from_iter(Some(0..1)), "{name}");
+                continue;
+            }
+        };
+        assert_eq!(diff, Err(error), "{}", change.path);
+    }
+    assert_eq!(read_everything(&core, id), 6);
+    assert_eq!(repos::ran(&traces), Vec::<String>::new());
+    assert_eq!(before, snapshot(base), "reading changed something");
+}
+
 #[test]
 fn each_repository_has_its_case() {
     let base = TempDir::new("repos");
     let all = repos::build(&base.0);
     let before = snapshot(&base.0);
+    let mut read = 0;
     for repo in &all {
         let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
@@ -162,6 +223,7 @@ fn each_repository_has_its_case() {
             name => assert_eq!(list, Ok(expected), "{name}"),
         }
         check_diffs(&core, id, repo);
+        read += read_everything(&core, id);
         let head = core.head(id);
         match repo.name {
             "no-commits" => assert_eq!(head, Ok(Some(Head::NoCommits("main".into())))),
@@ -170,6 +232,8 @@ fn each_repository_has_its_case() {
         }
     }
     assert_eq!(before, snapshot(&base.0), "reading changed something");
+    assert!(read > all.len(), "only {read} files were read");
+    check_programs(&base.0);
 
     // Only an administrator can give a file to another person, so Git is told that the owner is another.
     // shortcut: the core never sees such a repository, until a system of the tests can make one.
