@@ -59,8 +59,11 @@ impl ChangesPanel {
             };
             let change = this.list.read(cx).delegate().get(*at);
             // The keyboard stays in the list, to open the next one, like in the tree.
-            if let Some(path) = change.map(|c| c.path.clone()) {
-                let _ = view.update(cx, |view, cx| view.open_file(path, None, false, window, cx));
+            if let Some((group, path)) = change.map(|c| (c.group, c.path.clone())) {
+                let _ = view.update(cx, |view, cx| match group {
+                    Group::Conflict => view.open_file(path, None, false, window, cx),
+                    _ => view.open_diff(path, group, false, window, cx),
+                });
             }
         });
         Self {

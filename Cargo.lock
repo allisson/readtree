@@ -2592,6 +2592,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gix-imara-diff"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23347fa4a29a440eebf045d0bc21da465c0dc70434c2a4bcdfcc658f16c9e27e"
+dependencies = [
+ "bstr",
+ "hashbrown 0.17.2",
+]
+
+[[package]]
 name = "gix-index"
 version = "0.59.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6957,6 +6967,7 @@ name = "readtree-core"
 version = "0.0.0"
 dependencies = [
  "gix",
+ "gix-imara-diff",
  "imagesize",
  "markdown",
  "notify",

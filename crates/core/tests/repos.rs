@@ -1,5 +1,5 @@
 //! Checks with the real Git that each test repository has the case it was made for, and that the core lists
-//! the same changes (docs/spec.md, G3 and G4).
+//! the same changes, with the same lines (docs/spec.md, G3, G4 and G5).
 //! One test in its own process, because it changes the environment.
 
 #[allow(dead_code)]
@@ -7,9 +7,11 @@ mod common;
 #[path = "common/repos.rs"]
 mod repos;
 
-use common::{TempDir, snapshot};
-use readtree_core::{ChangeKind, Core, Error, Group, Head, ProjectId, RelPath};
+use common::{TempDir, git, snapshot};
+use readtree_core::{Change, ChangeKind, Core, Error, Group, Head, ProjectId, RelPath};
 use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
 
 /// The list of the core, written like the one of Git.
 fn listed(core: &Core, id: ProjectId) -> Result<BTreeSet<String>, Error> {
@@ -37,6 +39,71 @@ fn listed(core: &Core, id: ProjectId) -> Result<BTreeSet<String>, Error> {
     Ok(lines)
 }
 
+/// The two modes and the lines of a diff of one file, in the format of Git.
+fn lines(patch: &str, modes: [Option<u32>; 2]) -> (Vec<String>, [Option<u32>; 2]) {
+    let mut lines: Vec<_> = (patch.split_inclusive('\n'))
+        .skip_while(|l| !l.starts_with("@@"))
+        .filter(|l| l.starts_with(['+', '-', '\\']))
+        .map(String::from)
+        .collect();
+    // Git shows a change of type as two files.
+    lines.retain(|l| !l.starts_with("--- ") && !l.starts_with("+++ "));
+    (lines, modes)
+}
+
+/// What Git says of the same change.
+fn reference(folder: &Path, change: &Change) -> (Vec<String>, [Option<u32>; 2]) {
+    let path = change.path.to_string();
+    let mut args = vec!["--no-optional-locks", "diff", "--no-ext-diff"];
+    args.push("--ignore-submodules=dirty");
+    if change.group == Group::Staged {
+        args.push("--cached");
+    }
+    args.extend(["--", &path]);
+    let patch = String::from_utf8(git(folder, &args)).unwrap();
+    args.insert(3, "--raw");
+    let raw = String::from_utf8(git(folder, &args)).unwrap();
+    let mode = |text: &str| u32::from_str_radix(text, 8).ok().filter(|m| *m > 0);
+    lines(&patch, [mode(&raw[1..7]), mode(&raw[8..14])])
+}
+
+/// Compares each diff with the one of Git.
+fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
+    for change in core.status(id).unwrap().unwrap().changes {
+        let name = format!("{}: {}", repo.name, change.path);
+        let diff = core.diff(id, change.group, &change.path, false);
+        let text = || fs::read_to_string(repo.folder.join(change.path.to_string())).unwrap();
+        match (repo.name, change.kind) {
+            (_, ChangeKind::Conflict) => {}
+            (_, ChangeKind::NotCompared) => assert_eq!(diff, Err(Error::NeedsFilter), "{name}"),
+            ("partial", _) => assert_eq!(diff, Err(Error::MissingObject), "{name}"),
+            ("not-text", _) => {
+                let error = match change.path.name() == "a.bin" {
+                    true => Error::Binary,
+                    false => Error::UnsupportedEncoding,
+                };
+                assert_eq!(diff, Err(error), "{name}");
+            }
+            _ if change.is_folder => assert_eq!(diff, Err(Error::NotAFile), "{name}"),
+            // Git does not compare the ones that it does not know.
+            (_, ChangeKind::Untracked) if change.path.name() == "folder" => {
+                assert_eq!(diff.unwrap().new_mode, Some(0o120000), "{name}");
+            }
+            (_, ChangeKind::Untracked) => {
+                let diff = diff.unwrap();
+                let added = text().lines().map(|l| format!("+{l}\n")).collect();
+                let modes = [diff.old_mode, diff.new_mode];
+                assert_eq!(lines(&diff.patch, modes), (added, [None, Some(0o100644)]));
+            }
+            _ => {
+                let diff = diff.unwrap_or_else(|e| panic!("{name}: {e}"));
+                let ours = lines(&diff.patch, [diff.old_mode, diff.new_mode]);
+                assert_eq!(ours, reference(&repo.folder, &change), "{name}");
+            }
+        }
+    }
+}
+
 #[test]
 fn each_repository_has_its_case() {
     let base = TempDir::new("repos");
@@ -59,6 +126,9 @@ fn each_repository_has_its_case() {
                 assert_eq!(list, Ok(expected.map(String::from).into()));
             }
             name => assert_eq!(list, Ok(expected), "{name}"),
+        }
+        if !repo.name.contains("reftable") {
+            check_diffs(&core, id, repo);
         }
         let head = core.head(id);
         match repo.name {

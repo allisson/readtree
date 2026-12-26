@@ -172,6 +172,13 @@ pub fn build(base: &Path) -> Vec<Repo> {
     ];
     add("conflict", &dir, &changes);
 
+    // The maintenance that Git does by itself leaves one more folder among the objects.
+    let dir = repo("maintained", text);
+    git(&dir, &["commit-graph", "write", "--split", "--reachable"]);
+    assert!(dir.join(".git/objects/info/commit-graphs").is_dir());
+    write(&dir, "a.txt", "x\n");
+    add("maintained", &dir, &["unstaged M a.txt"]);
+
     let dir = repo("rename", text);
     git(&dir, &["mv", "a.txt", "z.txt"]);
     fs::rename(dir.join("b.txt"), dir.join("y.txt")).unwrap();

@@ -787,6 +787,16 @@ impl Render for Main {
                 .truncate()
                 .child(text)
         });
+        let summary = self.shown().and_then(|p| p.read(cx).summary());
+        let summary = summary.map(|text| {
+            div()
+                .id("summary")
+                .test_support()
+                .role(Role::Group)
+                .aria_label(text.clone())
+                .flex_none()
+                .child(text)
+        });
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -840,7 +850,8 @@ impl Render for Main {
                             .min_w_0()
                             .gap_3()
                             .child(div().flex_none().child(name.unwrap_or_default()))
-                            .children(head),
+                            .children(head)
+                            .children(summary),
                     )
                     .children(notice.map(|n| div().px_3().truncate().child(n)))
                     .child(div().flex_none().child(text::READ_ONLY)),

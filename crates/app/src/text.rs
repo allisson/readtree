@@ -82,6 +82,11 @@ pub const NOT_WRAPPED: &str =
 pub const CONFLICT: &str = "In conflict. The marked lines separate the versions. Resolve it in another program, because Readtree only reads files.";
 /// Such as when one side deleted the file, or after someone resolved it without telling Git.
 pub const CONFLICT_WITHOUT_LINES: &str = "In conflict, but nothing in the file separates the versions. Resolve it in another program, because Readtree only reads files.";
+pub const UNIFIED: &str = "Unified";
+pub const SIDE_BY_SIDE: &str = "Side by side";
+pub const VIEW_FILE: &str = "View file";
+pub const NO_CHANGED_LINES: &str = "No changed lines";
+pub const NO_CHANGED_LINES_HINT: &str = "Both versions have the same text.";
 pub const LINE_NUMBERS: &str = "Line numbers";
 pub const SOURCE: &str = "Source";
 /// The size is `MAX_BYTES` in `document.rs`.
@@ -244,6 +249,34 @@ pub fn file_in(name: &str, folder: &str) -> String {
     format!("{name} ({folder})")
 }
 
+/// The name of a tab with the changes of a file.
+pub fn changes_of(name: &str, group: Group) -> String {
+    match group {
+        Group::Staged => format!("{name} (staged)"),
+        _ => format!("{name} (changes)"),
+    }
+}
+
+pub fn changed_lines(added: usize, removed: usize) -> String {
+    let lines = if added == 1 { "line" } else { "lines" };
+    format!("{added} {lines} added, {removed} removed")
+}
+
+/// The modes are the ones of Git.
+pub fn mode_changed(old: u32, new: u32) -> String {
+    let mode = |mode: u32| {
+        let name = match mode {
+            0o100644 => "file",
+            0o100755 => "executable file",
+            0o120000 => "symbolic link",
+            0o160000 => "submodule",
+            _ => return format!("{mode:o}"),
+        };
+        format!("{mode:o} ({name})")
+    };
+    format!("Mode changed from {} to {}.", mode(old), mode(new))
+}
+
 pub fn large_file(name: &str) -> String {
     format!("Large file: {name}")
 }
@@ -274,6 +307,9 @@ pub fn error(e: &Error) -> String {
             )
         }
         Error::MissingObject => "Part of the Git data is not on this computer.".into(),
+        Error::NeedsFilter => {
+            "Git compares it with the help of another program, and Readtree does not run it.".into()
+        }
         Error::UnsupportedRepository => "The format of its Git repository is not supported.".into(),
         Error::Other(message) => message.clone(),
     }

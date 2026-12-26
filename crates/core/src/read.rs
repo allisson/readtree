@@ -88,12 +88,15 @@ pub(crate) fn read(
     file: &RelPath,
     large: bool,
 ) -> Result<String, Error> {
-    let limit = if large {
-        MAX_FILE_BYTES
-    } else {
-        LARGE_FILE_BYTES
-    };
-    load(&resolve(root, named, file)?, limit)
+    load(&resolve(root, named, file)?, limit(large))
+}
+
+/// `large` says that the person agreed to open a large file.
+pub(crate) fn limit(large: bool) -> u64 {
+    match large {
+        true => MAX_FILE_BYTES,
+        false => LARGE_FILE_BYTES,
+    }
 }
 
 /// Reads a file that `resolve` found. Over `limit`, only its start is read, to tell a binary file.
@@ -103,13 +106,8 @@ pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
     if !meta.is_file() {
         return Err(Error::NotAFile);
     }
-    let refused = |size| match size {
-        _ if size > MAX_FILE_BYTES => Some(Error::TooLarge(size)),
-        _ if size > limit => Some(Error::Large(size)),
-        _ => None,
-    };
     let open = File::open(real)?;
-    if let Some(refused) = refused(meta.len()) {
+    if let Err(refused) = check_size(meta.len(), limit) {
         // Nobody should agree to open a large file only to read that it is binary.
         let mut start = vec![];
         open.take(8 * 1024).read_to_end(&mut start)?;
@@ -121,14 +119,20 @@ pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // The file can grow after the check above.
     open.take(limit + 1).read_to_end(&mut bytes)?;
-    match refused(bytes.len() as u64) {
-        Some(refused) => Err(refused),
-        None => decode(bytes),
+    check_size(bytes.len() as u64, limit)?;
+    decode(bytes)
+}
+
+pub(crate) fn check_size(size: u64, limit: u64) -> Result<(), Error> {
+    match size {
+        _ if size > MAX_FILE_BYTES => Err(Error::TooLarge(size)),
+        _ if size > limit => Err(Error::Large(size)),
+        _ => Ok(()),
     }
 }
 
 /// UTF-8, or UTF-16 with a byte order mark (docs/spec.md, section 4.2).
-fn decode(bytes: Vec<u8>) -> Result<String, Error> {
+pub(crate) fn decode(bytes: Vec<u8>) -> Result<String, Error> {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
         let (pairs, rest) = bytes[2..].as_chunks::<2>();
         let units = pairs.iter().map(|p| unit(*p));
