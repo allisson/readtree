@@ -320,6 +320,9 @@ Decided on December 26, 2026. The scripts are in `packaging`, and each one runs 
 | Linux | A deb and an rpm, for x64 and arm64, built on Ubuntu 24.04 | In `/usr/bin` | None |
 
 - **Homebrew:** our own tap. The official casks [require passing Gatekeeper](https://docs.brew.sh/Acceptable-Casks), and 225 stars, 90 forks or 90 watchers [when the author submits](https://docs.brew.sh/Package-Acceptance-Policy).
+- **winget:** the community repository, as `Allisson.Readtree`. Its [policies](https://github.com/microsoft/winget-pkgs/blob/master/doc/Policies.md) do not mention signing, but its automatic checks may still refuse an installer that is not signed.
+- **Linux:** the deb and the rpm are downloaded from the release, so they do not update by themselves. Homebrew and winget update the app on the other two systems.
+- **Releases:** a version tag builds every package and leaves a draft release on GitHub. A person publishes it, and then copies the files for Homebrew and winget.
 - **Signing later:** the free certificate of the [SignPath Foundation](https://signpath.org/terms) for Windows can be requested after the first version. Notarizing on macOS costs US$ 99 a year.
 - **AppImage and Flatpak are out:** the first does not install the command, and the second isolates an app that has to open any folder.
 - Every package has the licenses of the crates inside the app, which `packaging/notices.py` lists.
