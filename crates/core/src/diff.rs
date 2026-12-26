@@ -19,8 +19,9 @@ use std::path::Path;
 /// Up to this size, the patch has the whole file, so that the person can show the unchanged lines.
 const MAX_WHOLE_BYTES: usize = 5 * 1024 * 1024;
 
-/// How many unchanged lines come around each change in a larger file.
-const CONTEXT: u32 = 3;
+/// How many unchanged lines come around each change in a larger file: the most that the settings ask for,
+/// other than the whole file.
+const CONTEXT: u32 = 10;
 
 /// Over this many added and removed lines, the person has to agree first (docs/spec.md, section 6).
 const MAX_CHANGED_LINES: u32 = 5_000;
@@ -381,8 +382,8 @@ mod tests {
         let (old, new) = (text("a", "b"), text("A", "B"));
         let patch = patch("x", Some(&old), Some(&new), 4).unwrap();
         let hunks: Vec<_> = patch.lines().filter(|l| l.starts_with("@@")).collect();
-        assert_eq!(hunks, ["@@ -1,4 +1,4 @@", "@@ -19999,7 +19999,7 @@"]);
-        assert_eq!(patch.lines().count(), 2 + 2 + 5 + 8);
+        assert_eq!(hunks, ["@@ -1,11 +1,11 @@", "@@ -19992,21 +19992,21 @@"]);
+        assert_eq!(patch.lines().count(), 2 + 2 + 12 + 22);
     }
 
     #[test]

@@ -58,6 +58,12 @@ const STARTS: [(&str, bool); 2] = [("resume", true), ("empty", false)];
 /// How a Markdown file opens: formatted, or as its source.
 const MARKDOWN: [(&str, bool); 2] = [("reading", true), ("source", false)];
 
+/// If the two versions of a diff are side by side.
+const DIFF_FORMATS: [(&str, bool); 2] = [("unified", false), ("side-by-side", true)];
+
+const DIFF_LINES: [(&str, Option<usize>); 3] =
+    [("3", Some(3)), ("10", Some(10)), ("whole-file", None)];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub theme: Theme,
@@ -77,6 +83,9 @@ pub struct Settings {
     pub tab_width: u8,
     /// Markdown opens formatted, and not as its source.
     pub open_reading: bool,
+    pub side_by_side: bool,
+    /// The unchanged lines around each change of a diff: 3, 10, or `None` for the whole file.
+    pub diff_lines: Option<usize>,
 }
 
 impl Default for Settings {
@@ -93,6 +102,8 @@ impl Default for Settings {
             line_numbers: true,
             tab_width: 4,
             open_reading: true,
+            side_by_side: false,
+            diff_lines: Some(3),
         }
     }
 }
@@ -117,6 +128,8 @@ impl Settings {
                 "wrap-lines" => set(&mut settings.wrap_lines, &ON_OFF, value),
                 "line-numbers" => set(&mut settings.line_numbers, &ON_OFF, value),
                 "open-markdown-in" => set(&mut settings.open_reading, &MARKDOWN, value),
+                "diff-format" => set(&mut settings.side_by_side, &DIFF_FORMATS, value),
+                "diff-lines" => set(&mut settings.diff_lines, &DIFF_LINES, value),
                 "tab-width" => {
                     if let Some(width) = value.parse().ok().filter(|w| TAB_WIDTHS.contains(w)) {
                         settings.tab_width = width;
@@ -139,7 +152,8 @@ impl Settings {
         format!(
             "theme = {}\ntext-size = {}\nline-height = {}\nligatures = {}\nwhen-opened = {}\n\
              code-font = {}\ndocument-font = {}\nwrap-lines = {}\nline-numbers = {}\n\
-             tab-width = {}\nopen-markdown-in = {}\n",
+             tab-width = {}\nopen-markdown-in = {}\n\
+             diff-format = {}\ndiff-lines = {}\n",
             name_of(&THEMES, self.theme),
             self.text_size,
             name_of(&LINE_HEIGHTS, self.line_height),
@@ -151,6 +165,8 @@ impl Settings {
             name_of(&ON_OFF, self.line_numbers),
             self.tab_width,
             name_of(&MARKDOWN, self.open_reading),
+            name_of(&DIFF_FORMATS, self.side_by_side),
+            name_of(&DIFF_LINES, self.diff_lines),
         )
     }
 }
@@ -280,7 +296,7 @@ mod tests {
         assert_eq!(read("theme = blue\ntext-size = 20"), (Theme::System, 20));
         let odd = "line-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n\
                    document-font = C\nwrap-lines = 1\nline-numbers = none\ntab-width = 3\n\
-                   open-markdown-in = both";
+                   open-markdown-in = both\ndiff-format = split\ndiff-lines = 4";
         let expected = Settings {
             code_font: "A = B".into(),
             document_font: "C".into(),
@@ -314,6 +330,8 @@ mod tests {
             settings.line_numbers = text_size % 3 == 1;
             settings.tab_width = TAB_WIDTHS[usize::from(text_size % 3)];
             settings.open_reading = text_size % 4 == 2;
+            settings.side_by_side = text_size % 4 == 3;
+            settings.diff_lines = DIFF_LINES[usize::from(text_size % 3)].1;
             save(&file, settings.clone()).unwrap();
             assert_eq!(load(&file), settings);
         }

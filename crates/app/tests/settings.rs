@@ -7,7 +7,7 @@
 mod common;
 mod driver;
 
-use common::{TempDir, snapshot};
+use common::{TempDir, git, snapshot};
 use driver::{APP, App, KEY, set_home};
 use serde_json::Value;
 use std::fs;
@@ -151,7 +151,7 @@ fn the_settings_apply_at_once_and_stay() {
         "theme = system\ntext-size = 14\nline-height = relaxed\nligatures = off\n\
          when-opened = empty\ncode-font = No Such = Font\n\
          document-font = Neither\nwrap-lines = off\nline-numbers = on\ntab-width = 4\n\
-         open-markdown-in = reading\n"
+         open-markdown-in = reading\ndiff-format = unified\ndiff-lines = 3\n"
     );
 
     // It starts empty, and the project is a recent one. The other choices are the same.
@@ -182,7 +182,8 @@ fn the_settings_apply_at_once_and_stay() {
         quit(app),
         "theme = system\ntext-size = 14\nline-height = normal\nligatures = on\n\
          when-opened = resume\ncode-font = \ndocument-font = \n\
-         wrap-lines = off\nline-numbers = on\ntab-width = 4\nopen-markdown-in = reading\n"
+         wrap-lines = off\nline-numbers = on\ntab-width = 4\nopen-markdown-in = reading\n\
+         diff-format = unified\ndiff-lines = 3\n"
     );
     assert_eq!(before, snapshot(&dir.0));
 }
@@ -293,6 +294,94 @@ fn the_reading_settings_keep_the_text_at_the_top() {
     app.tell("wait 200");
     app.tell("key end");
     app.until("find role:button label:'Restore defaults'", |e| e.is_null());
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+}
+
+#[test]
+fn the_diff_settings_reach_the_open_tabs() {
+    let dir = TempDir::new("diff-settings");
+    let home = TempDir::new("diff-settings-home");
+    git(&dir.0, &["init", "-q", "-b", "main"]);
+    let write = |last: &str| {
+        let same = "the same\n".repeat(40);
+        for name in ["one.txt", "two.txt"] {
+            fs::write(dir.0.join(name), format!("{same}{last}{same}{last}{same}")).unwrap();
+        }
+    };
+    write("old\n");
+    git(&dir.0, &["add", "."]);
+    git(&dir.0, &["commit", "-q", "-m", "first"]);
+    write("new\n");
+
+    let open = |app: &mut App, name: &str| {
+        app.tell("click role:tab label:Changes");
+        let row = format!("role:listitem label:'Unstaged: {name}, Modified'");
+        app.until(&format!("find {row}"), |e| !e.is_null());
+        app.tell(&format!("click {row}"));
+        app.until(&format!("find role:tab label:'{name} (changes)'"), |e| {
+            e["selected"] == true
+        });
+        app.until("find role:group", |e| {
+            e["label"] == "2 lines added, 2 removed"
+        });
+    };
+    let is = |app: &mut App, format: &str, folded: Option<u8>| {
+        app.until(&format!("find role:tab label:'{format}'"), |e| {
+            e["selected"] == true
+        });
+        app.tell("wait 300");
+        let buttons = app.tell("find role:button");
+        let first = (buttons["elements"].as_array().unwrap().iter())
+            .find_map(|e| e["label"].as_str().filter(|l| l.starts_with("Expand ")));
+        let expected = folded.map(|n| format!("Expand {n} unchanged lines"));
+        assert_eq!(first, expected.as_deref(), "{format}");
+    };
+    let settings = |app: &mut App| {
+        app.tell(&format!("key {KEY}-,"));
+        app.until("find role:treeitem label:Diff", |e| !e.is_null());
+        app.tell("wait 200");
+        app.tell("click role:treeitem label:Diff");
+    };
+    let picture = |app: &mut App, name: &str| {
+        if let Ok(folder) = std::env::var("DIFF_PICTURES") {
+            app.tell("wait 500");
+            app.tell(&format!("screenshot {folder}/{name}.png"));
+        }
+    };
+
+    let mut app = start(&home, &[&dir.0]);
+    open(&mut app, "one.txt");
+    is(&mut app, "Unified", Some(37));
+    // The person chose the format of this tab.
+    app.tell("click role:tab label:'Side by side'");
+    app.tell("click role:tab label:Unified");
+    open(&mut app, "two.txt");
+    settings(&mut app);
+    choose(&mut app, "Format: Unified", "Side by side");
+    choose(&mut app, "Lines around each change: 3", "10");
+    let ten = "find role:button label:'Lines around each change: 10'";
+    app.until(ten, |e| !e.is_null());
+    picture(&mut app, "settings");
+    app.tell("key escape");
+    is(&mut app, "Side by side", Some(30));
+    app.tell("click role:tab label:'one.txt (changes)'");
+    is(&mut app, "Unified", Some(30));
+
+    settings(&mut app);
+    choose(&mut app, "Lines around each change: 10", "Whole file");
+    app.tell("wait 200");
+    app.tell("key escape");
+    is(&mut app, "Unified", None);
+    app.tell("key f7");
+    picture(&mut app, "whole");
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+
+    // A new tab starts with them too.
+    let mut app = start(&home, &[]);
+    open(&mut app, "one.txt");
+    is(&mut app, "Side by side", None);
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
 }

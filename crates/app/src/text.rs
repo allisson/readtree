@@ -99,6 +99,14 @@ pub const TAB_WIDTH_HINT: &str = "In spaces.";
 pub const OPEN_MARKDOWN: &str = "Open Markdown in";
 pub const OPEN_MARKDOWN_HINT: &str =
     "A tab where you chose Reading or Source stays with that choice.";
+pub const DIFF: &str = "Diff";
+pub const DIFF_FORMAT: &str = "Format";
+pub const DIFF_FORMAT_HINT: &str = "A tab where you chose the format stays with that choice.";
+pub const DIFF_LINES: &str = "Lines around each change";
+/// The numbers are `MAX_WHOLE_BYTES` and `CONTEXT` in `diff.rs` of the core.
+pub const DIFF_LINES_HINT: &str =
+    "At most 10 when the two versions of the file have more than 5 MB together.";
+pub const WHOLE_FILE: &str = "Whole file";
 pub const SHORTCUTS: &str = "Shortcuts";
 pub const FIND_IN_FILE: &str = "Find in file";
 pub const SEARCH_PROJECT: &str = "Search in project";
