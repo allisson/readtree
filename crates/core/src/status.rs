@@ -9,6 +9,7 @@ use crate::git::{
 };
 use crate::objects::Objects;
 use crate::path::RelPath;
+use crate::read::check_size;
 use crate::{Error, MAX_FILE_BYTES};
 use gix::ObjectId;
 use gix::attrs::search::{MetadataCollection, Outcome};
@@ -28,6 +29,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 /// In the order of the screen.
@@ -70,38 +72,69 @@ pub struct Status {
 
 /// The changes of the repository of `root`. `None` without Git.
 pub(crate) fn status(root: &Path) -> Result<Option<Status>, Error> {
-    let Some(rules) = Rules::of(root)? else {
+    let Some(loaded) = Loaded::of(root)? else {
         return Ok(None);
     };
+    let Loaded {
+        rules,
+        objects,
+        index,
+        prefix,
+    } = &loaded;
     let Opened {
         repo, config, case, ..
     } = &*rules.opened;
-    let storage = config.string("extensions.refStorage");
-    if storage.is_some_and(|s| s.eq_ignore_ascii_case(b"reftable")) {
-        return Err(Error::UnsupportedRepository);
-    }
-    let objects = Objects::open(repo, hash_kind(config))?;
-    let index = match index(repo, config)? {
-        Some(file) => expanded(file.into_parts().0, &objects)?,
-        None => State::new(hash_kind(config)),
-    };
-    let mut prefix = bytes_of(root.strip_prefix(&repo.workdir).unwrap_or(root))?;
-    if !prefix.is_empty() {
-        prefix.push(b'/');
-    }
     let mut found = Found {
         prefix: prefix.as_bstr(),
         changes: vec![],
     };
-    staged(repo, &objects, &index, &mut found)?;
-    unstaged(repo, config, *case, &objects, &index, &mut found)?;
-    untracked(root, &rules, *case, &index, &mut found)?;
+    staged(repo, objects, index, &mut found)?;
+    unstaged(repo, config, *case, objects, index, &mut found)?;
+    untracked(root, rules, *case, index, &mut found)?;
     let mut changes = found.changes;
     changes.sort_by(|(a, path_a), (b, path_b)| (a.group, path_a).cmp(&(b.group, path_b)));
     Ok(Some(Status {
         changes: changes.into_iter().map(|(change, _)| change).collect(),
         is_part: !prefix.is_empty(),
     }))
+}
+
+/// What Git has of a project.
+pub(crate) struct Loaded {
+    pub rules: Rc<Rules>,
+    pub objects: Objects,
+    pub index: State,
+    /// Where the project is in the repository. Empty, or ends with `/`.
+    pub prefix: BString,
+}
+
+impl Loaded {
+    /// `None` without Git.
+    pub fn of(root: &Path) -> Result<Option<Self>, Error> {
+        let Some(rules) = Rules::of(root)? else {
+            return Ok(None);
+        };
+        let Opened { repo, config, .. } = &*rules.opened;
+        let storage = config.string("extensions.refStorage");
+        if storage.is_some_and(|s| s.eq_ignore_ascii_case(b"reftable")) {
+            return Err(Error::UnsupportedRepository);
+        }
+        let objects = Objects::open(repo, hash_kind(config))?;
+        let index = match index(repo, config)? {
+            Some(file) => expanded(file.into_parts().0, &objects)?,
+            None => State::new(hash_kind(config)),
+        };
+        let mut prefix = bytes_of(root.strip_prefix(&repo.workdir).unwrap_or(root))?;
+        if !prefix.is_empty() {
+            prefix.push(b'/');
+        }
+        Ok(Some(Self {
+            rules,
+            objects,
+            index,
+            prefix,
+        }))
+    }
 }
 
 struct Found<'a> {
@@ -128,7 +161,7 @@ impl Found<'_> {
 ///
 /// shortcut: a name that Windows does not accept, such as `a:b`, makes the whole list fail there. Show it
 /// as deleted if someone has such a repository on Windows.
-fn rel(path: &BStr) -> Result<RelPath, Error> {
+pub(crate) fn rel(path: &BStr) -> Result<RelPath, Error> {
     let options = gix::validate::path::component::Options {
         protect_windows: cfg!(windows),
         ..Default::default()
@@ -154,17 +187,21 @@ fn expanded(mut index: State, objects: &Objects) -> Result<State, Error> {
     }
     index.remove_entries(|_, _, entry| entry.mode == Mode::DIR);
     for file in files {
-        let mode = match file.kind {
-            EntryKind::BlobExecutable => Mode::FILE_EXECUTABLE,
-            EntryKind::Link => Mode::SYMLINK,
-            EntryKind::Commit => Mode::COMMIT,
-            _ => Mode::FILE,
-        };
+        let mode = mode_of(file.kind);
         let path = file.path.as_bstr();
         index.dangerously_push_entry(Stat::default(), file.id, Flags::SKIP_WORKTREE, mode, path);
     }
     index.sort_entries();
     Ok(index)
+}
+
+pub(crate) fn mode_of(kind: EntryKind) -> Mode {
+    match kind {
+        EntryKind::BlobExecutable => Mode::FILE_EXECUTABLE,
+        EntryKind::Link => Mode::SYMLINK,
+        EntryKind::Commit => Mode::COMMIT,
+        _ => Mode::FILE,
+    }
 }
 
 fn staged(repo: &Repo, objects: &Objects, index: &State, found: &mut Found) -> Result<(), Error> {
@@ -218,17 +255,73 @@ fn staged(repo: &Repo, objects: &Objects, index: &State, found: &mut Found) -> R
 }
 
 /// What the configuration says about the files on the disk.
-struct Setup {
+pub(crate) struct Setup {
     hash: gix::hash::Kind,
     case: Case,
-    file_mode: bool,
-    symlinks: bool,
+    pub file_mode: bool,
+    /// Without it, Git writes the target of each symbolic link in a file.
+    pub symlinks: bool,
     eol: eol::Configuration,
     /// The filters with a program.
     filters: BTreeSet<BString>,
     /// The content of each file of attributes, from the weakest to the strongest. The flag says that it may
     /// define macros.
     attributes: Vec<(Vec<u8>, PathBuf, bool)>,
+}
+
+impl Setup {
+    /// Without the attributes.
+    fn new(repo: &Repo, config: &Config, case: Case) -> Result<Self, Error> {
+        let configs = [config, &global_config(repo)?];
+        let flag = |key: &str| {
+            let mut values = configs.iter().map(|c| c.boolean(key));
+            values.find_map(|v| v.ok().flatten())
+        };
+        let text = |key: &str| configs.iter().find_map(|c| c.string(key));
+        let auto_crlf = match text("core.autocrlf") {
+            Some(value) if value.eq_ignore_ascii_case(b"input") => eol::AutoCrlf::Input,
+            _ if flag("core.autocrlf") == Some(true) => eol::AutoCrlf::Enabled,
+            _ => eol::AutoCrlf::Disabled,
+        };
+        let eol = text("core.eol").and_then(|value| match value.to_ascii_lowercase().as_slice() {
+            b"lf" => Some(eol::Mode::Lf),
+            b"crlf" => Some(eol::Mode::CrLf),
+            _ => None,
+        });
+        let mut filters = BTreeSet::new();
+        for section in configs
+            .iter()
+            .filter_map(|c| c.sections_by_name("filter"))
+            .flatten()
+        {
+            let program = |key| section.value(key).is_some_and(|v| !v.is_empty());
+            if let Some(name) = section.header().subsection_name()
+                && (program("clean") || program("process"))
+            {
+                filters.insert(name.to_owned());
+            }
+        }
+        Ok(Self {
+            hash: hash_kind(config),
+            case,
+            file_mode: cfg!(unix) && flag("core.fileMode").unwrap_or(true),
+            symlinks: flag("core.symlinks").unwrap_or(true),
+            eol: eol::Configuration { auto_crlf, eol },
+            filters,
+            attributes: vec![],
+        })
+    }
+
+    /// With the attributes that say something of one path.
+    pub fn of(loaded: &Loaded, path: &BStr) -> Result<Self, Error> {
+        let Opened {
+            repo, config, case, ..
+        } = &*loaded.rules.opened;
+        let mut setup = Self::new(repo, config, *case)?;
+        let paths = std::iter::once(path);
+        setup.attributes = attributes(repo, config, &loaded.objects, &loaded.index, paths)?;
+        Ok(setup)
+    }
 }
 
 fn unstaged(
@@ -239,45 +332,7 @@ fn unstaged(
     index: &State,
     found: &mut Found,
 ) -> Result<(), Error> {
-    let configs = [config, &global_config(repo)?];
-    let flag = |key: &str| {
-        let mut values = configs.iter().map(|c| c.boolean(key));
-        values.find_map(|v| v.ok().flatten())
-    };
-    let text = |key: &str| configs.iter().find_map(|c| c.string(key));
-    let auto_crlf = match text("core.autocrlf") {
-        Some(value) if value.eq_ignore_ascii_case(b"input") => eol::AutoCrlf::Input,
-        _ if flag("core.autocrlf") == Some(true) => eol::AutoCrlf::Enabled,
-        _ => eol::AutoCrlf::Disabled,
-    };
-    let eol = text("core.eol").and_then(|value| match value.to_ascii_lowercase().as_slice() {
-        b"lf" => Some(eol::Mode::Lf),
-        b"crlf" => Some(eol::Mode::CrLf),
-        _ => None,
-    });
-    let mut filters = BTreeSet::new();
-    for section in configs
-        .iter()
-        .filter_map(|c| c.sections_by_name("filter"))
-        .flatten()
-    {
-        let program = |key| section.value(key).is_some_and(|v| !v.is_empty());
-        if let Some(name) = section.header().subsection_name()
-            && (program("clean") || program("process"))
-        {
-            filters.insert(name.to_owned());
-        }
-    }
-    let mut setup = Setup {
-        hash: hash_kind(config),
-        case,
-        file_mode: cfg!(unix) && flag("core.fileMode").unwrap_or(true),
-        symlinks: flag("core.symlinks").unwrap_or(true),
-        eol: eol::Configuration { auto_crlf, eol },
-        filters,
-        attributes: vec![],
-    };
-
+    let mut setup = Setup::new(repo, config, case)?;
     let entries = index.prefixed_entries(found.prefix).unwrap_or_default();
     let mut to_read = vec![];
     for looked in in_parts(entries, |part| look(repo, &setup, index, part)) {
@@ -403,7 +458,6 @@ fn look_at(
     }
     let is_link = meta.is_symlink();
     let was_link = entry.mode == Mode::SYMLINK;
-    // Where links are off, Git writes the target of each one in a file.
     let is_text_of_link = was_link && meta.is_file() && !setup.symlinks;
     if is_link != was_link && !is_text_of_link || !is_link && !meta.is_file() {
         return Some(Look::Changed(ChangeKind::Type));
@@ -420,7 +474,7 @@ fn look_at(
     }))
 }
 
-fn is_missing(e: &io::Error) -> bool {
+pub(crate) fn is_missing(e: &io::Error) -> bool {
     matches!(
         e.kind(),
         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
@@ -428,7 +482,11 @@ fn is_missing(e: &io::Error) -> bool {
 }
 
 /// Each part of `folder` is a real folder, and not a link. For Git, what is behind a link is not there.
-fn has_folder(workdir: &Path, folder: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
+pub(crate) fn has_folder(
+    workdir: &Path,
+    folder: &Path,
+    known: &mut HashMap<PathBuf, bool>,
+) -> bool {
     let Some(parent) = folder.parent() else {
         return true;
     };
@@ -500,7 +558,7 @@ fn attributes<'a>(
 }
 
 /// Compares the content of files with what the index has.
-struct Compare<'a> {
+pub(crate) struct Compare<'a> {
     repo: &'a Repo,
     setup: &'a Setup,
     search: Search,
@@ -513,7 +571,7 @@ struct Compare<'a> {
 }
 
 impl<'a> Compare<'a> {
-    fn new(repo: &'a Repo, setup: &'a Setup) -> Result<Self, Error> {
+    pub fn new(repo: &'a Repo, setup: &'a Setup) -> Result<Self, Error> {
         let mut names = MetadataCollection::default();
         let no_files = std::iter::empty::<PathBuf>();
         let mut search = Search::new_globals(no_files, &mut vec![], &mut names)?;
@@ -573,15 +631,7 @@ impl<'a> Compare<'a> {
         file: &Path,
         is_recent: bool,
     ) -> Result<bool, Error> {
-        self.filter.initialize(&self.names);
-        self.search
-            .pattern_matching_relative_path(path, self.setup.case, None, &mut self.filter);
-        let filter = self.filter.iter_selected().next();
-        let filter = filter.and_then(|m| match m.assignment.state {
-            StateRef::Value(name) => Some(name.as_bstr().to_owned()),
-            _ => None,
-        });
-        if let Some(filter) = filter {
+        if let Some(filter) = self.filter(path) {
             if filter == "lfs" {
                 if let Some(same) = self.is_same_lfs(entry, file)? {
                     return Ok(same);
@@ -591,7 +641,7 @@ impl<'a> Compare<'a> {
                 if is_recent {
                     return Ok(true);
                 }
-                return Err(Error::Other("it needs a filter".into()));
+                return Err(Error::NeedsFilter);
             }
         }
         let size = fs::symlink_metadata(file)?.len();
@@ -600,6 +650,37 @@ impl<'a> Compare<'a> {
         if size > MAX_FILE_BYTES {
             return Ok(self.hash_file(file)? == entry.id);
         }
+        match self.convert(Some(&entry.id), rel, file)? {
+            ToGitOutcome::Unchanged(mut content) => {
+                let kind = entry.id.kind();
+                Ok(hash_stream(kind, &mut content, size)? == entry.id)
+            }
+            ToGitOutcome::Buffer(content) => {
+                let id = gix::objs::compute_hash(entry.id.kind(), Kind::Blob, content);
+                Ok(id.map_err(|e| Error::Other(e.to_string()))? == entry.id)
+            }
+            ToGitOutcome::Process(_) => Err(Error::NeedsFilter),
+        }
+    }
+
+    /// The name of the filter that Git runs for a file.
+    fn filter(&mut self, path: &BStr) -> Option<BString> {
+        self.filter.initialize(&self.names);
+        self.search
+            .pattern_matching_relative_path(path, self.setup.case, None, &mut self.filter);
+        match self.filter.iter_selected().next()?.assignment.state {
+            StateRef::Value(name) => Some(name.as_bstr().to_owned()),
+            _ => None,
+        }
+    }
+
+    /// The content of a file as Git would keep it. `recorded` is what the index has.
+    fn convert(
+        &mut self,
+        recorded: Option<&ObjectId>,
+        rel: &RelPath,
+        file: &Path,
+    ) -> Result<ToGitOutcome<'_, fs::File>, Error> {
         let (repo, hash, objects) = (self.repo, self.setup.hash, &self.objects);
         let (search, names, case) = (&self.search, &self.names, self.setup.case);
         let converted = self.pipeline.convert_to_git(
@@ -610,22 +691,63 @@ impl<'a> Compare<'a> {
                 search.pattern_matching_relative_path(path, case, None, found);
             },
             &mut |buffer| {
+                let Some(id) = recorded else {
+                    return Ok(None);
+                };
                 let blob = opened(objects, repo, hash)
-                    .and_then(|objects| objects.read(&entry.id, Kind::Blob, buffer).map(|_| ()));
+                    .and_then(|objects| objects.read(id, Kind::Blob, buffer).map(|_| ()));
                 blob.map(Some).map_err(gix::Error::from_error)
             },
         );
-        match converted.map_err(|e| Error::Other(e.to_string()))? {
-            ToGitOutcome::Unchanged(mut content) => {
-                let kind = entry.id.kind();
-                Ok(hash_stream(kind, &mut content, size)? == entry.id)
+        converted.map_err(|e| Error::Other(e.to_string()))
+    }
+
+    /// The same, in memory. A file of Git LFS gives its pointer, like in Git.
+    pub fn content(
+        &mut self,
+        recorded: Option<&ObjectId>,
+        path: &BStr,
+        limit: u64,
+    ) -> Result<Vec<u8>, Error> {
+        let rel = rel(path)?;
+        let file = rel.under(&self.repo.workdir);
+        let size = fs::symlink_metadata(&file)?.len();
+        if let Some(filter) = self.filter(path) {
+            if filter == "lfs" {
+                if let Some(id) = recorded
+                    && self.is_pointer(id)?
+                {
+                    if size <= MAX_POINTER_BYTES {
+                        let content = fs::read(&file)?;
+                        if pointer(&content).is_some() {
+                            return Ok(content);
+                        }
+                    }
+                    let hash = sha256(&file)?;
+                    return Ok(format!("{POINTER}oid sha256:{hash}\nsize {size}\n").into());
+                }
+            } else if self.setup.filters.contains(&filter) {
+                return Err(Error::NeedsFilter);
             }
-            ToGitOutcome::Buffer(content) => {
-                let id = gix::objs::compute_hash(entry.id.kind(), Kind::Blob, content);
-                Ok(id.map_err(|e| Error::Other(e.to_string()))? == entry.id)
-            }
-            ToGitOutcome::Process(_) => Err(Error::Other("it needs a filter".into())),
         }
+        check_size(size, limit)?;
+        match self.convert(recorded, &rel, &file)? {
+            ToGitOutcome::Unchanged(content) => {
+                let mut bytes = vec![];
+                // The file can grow after the check above.
+                content.take(limit + 1).read_to_end(&mut bytes)?;
+                check_size(bytes.len() as u64, limit)?;
+                Ok(bytes)
+            }
+            ToGitOutcome::Buffer(content) => Ok(content.to_vec()),
+            ToGitOutcome::Process(_) => Err(Error::NeedsFilter),
+        }
+    }
+
+    fn is_pointer(&self, id: &ObjectId) -> Result<bool, Error> {
+        let mut buffer = vec![];
+        let objects = opened(&self.objects, self.repo, self.setup.hash)?;
+        Ok(pointer(objects.read(id, Kind::Blob, &mut buffer)?).is_some())
     }
 
     /// The index has a pointer with the size and the hash of the real file, so the LFS program is not
@@ -645,17 +767,7 @@ impl<'a> Compare<'a> {
         if now != size {
             return Ok(Some(false));
         }
-        let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha256);
-        let (mut content, mut part) = (fs::File::open(file)?, vec![0; 1 << 18]);
-        loop {
-            match content.read(&mut part)? {
-                0 => break,
-                n => hasher.update(&part[..n]),
-            }
-        }
-        let now = hasher
-            .try_finalize()
-            .map_err(|e| Error::Other(e.to_string()))?;
+        let now = sha256(file)?;
         Ok(Some(ObjectId::from_hex(hash.as_bytes()).ok() == Some(now)))
     }
 
@@ -692,17 +804,36 @@ fn hash_stream(
         .map_err(|e| Error::Other(e.to_string()))
 }
 
+fn sha256(file: &Path) -> Result<ObjectId, Error> {
+    let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha256);
+    let (mut content, mut part) = (fs::File::open(file)?, vec![0; 1 << 18]);
+    loop {
+        match content.read(&mut part)? {
+            0 => break,
+            n => hasher.update(&part[..n]),
+        }
+    }
+    let hash = hasher.try_finalize();
+    hash.map_err(|e| Error::Other(e.to_string()))
+}
+
+/// How a pointer of Git LFS starts.
+const POINTER: &str = "version https://git-lfs.github.com/spec/v1\n";
+const MAX_POINTER_BYTES: u64 = 1024;
+
 /// The hash and the size in a pointer of Git LFS.
 fn pointer(blob: &[u8]) -> Option<(&str, u64)> {
-    let text = std::str::from_utf8(blob).ok().filter(|t| t.len() <= 1024)?;
-    let lines = text.strip_prefix("version https://git-lfs.github.com/spec/v1\n")?;
+    if blob.len() as u64 > MAX_POINTER_BYTES {
+        return None;
+    }
+    let lines = std::str::from_utf8(blob).ok()?.strip_prefix(POINTER)?;
     let get = |key| lines.lines().find_map(|line| line.strip_prefix(key));
     Some((get("oid sha256:")?, get("size ")?.parse().ok()?))
 }
 
 fn untracked(
     root: &Path,
-    rules: &std::rc::Rc<Rules>,
+    rules: &Rc<Rules>,
     case: Case,
     index: &State,
     found: &mut Found,

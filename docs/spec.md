@@ -166,7 +166,11 @@ The footer shows the branch, `main, no commits yet` without commits, and `Detach
 
 Without Git, Changes says that the folder is not a repository and that its files can still be read. If the core cannot read the repository, it says so. Both follow the disk, like the branch. **[Proposed]**
 
-Each row of Changes has the name of the file, its folder and the letter of the type, which becomes the full name in the selected row. The arrows go through the groups, and Enter opens the file and keeps the keyboard in the list. The app reads the list again after each change in the project, and then waits twice the time that it took, so that a build does not compete with it. **[Proposed]**
+Each row of Changes has the name of the file, its folder and the letter of the type, which becomes the full name in the selected row. The arrows go through the groups, and Enter opens the diff, or the file if it is in conflict, and keeps the keyboard in the list. The app reads the list again after each change in the project, and then waits twice the time that it took, so that a build does not compete with it. **[Proposed]**
+
+The name of a Changes tab ends with `(changes)` or `(staged)`. The tab shows the unchanged lines around each change, and a button shows the others. In a file where the two versions have more than 5 MB together, only the 3 lines around each change are there. Unified or side by side is a choice of each tab, and View file opens the file. The footer has the number of lines added and removed. These tabs do not come back when the app opens again. **[Proposed]**
+
+An untracked file shows as all added, and a submodule as the line with its commit, as in Git. A diff of a Git LFS file compares the pointers. When only the mode changed, the tab says so in place of the lines. **[Proposed]**
 
 Cases v1 must handle:
 
@@ -296,6 +300,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 | Interface | `gpui` and `gpui-kit`, with fixed versions | GPUI limits a window without focus to 30 frames per second by default |
 | Git | `gix`, with `git2` (libgit2) only to resolve `HEAD` in reftable repositories | Do not open a repository with `gix`, which follows paths written in `.git` and runs external programs. The core uses only its parts that read the index, the objects, the attributes and the conversions, with no filter program, checks each path before, and compares the files itself. It compares CRLF files by the hash of the converted content, and expands a sparse index |
 | Code display | The editor from `gpui-kit`, read-only | Very long lines, see section 6 |
+| Diff | `gix-imara-diff`, on the two versions that the core reads | It only compares texts, and chooses the lines like Git. The `blob-diff` feature of `gix` would also bring code that runs programs and writes temporary files |
 | Diff display | The diff component from `gpui-kit` | The core computes the diff and sends it as a patch, so it matches the changed-line marks (C7). Right after opening a large diff, the wheel was ignored for about 0.3 s: find the cause |
 | Project search | `regex`, on the folders and the text that the core already reads | The file list and the Git ignore rules are the ones of C5, and the lines are the ones on the screen. `ignore` and `grep-searcher` would bring their own rules and their own reading of UTF-16 |
 | Markdown | The Markdown view from `gpui-kit` | Set its image and link handlers, so remote images load only after a click and the scheme rules of section 4.3 apply. Anchors and relative links are ours. Clean the SVG files outside the interface thread, because the first one loads every system font |

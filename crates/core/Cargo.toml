@@ -15,6 +15,8 @@ gix = { version = "0.91", default-features = false, features = [
     "sha1",
     "sha256",
 ] }
+# Compares two texts. The one of `gix`, which chooses the same lines as Git.
+gix-imara-diff = "0.3"
 imagesize = "0.15"
 # The same version that GPUI Kit uses, so that both read a document the same way.
 markdown = "1.0.0"

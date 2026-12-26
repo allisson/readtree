@@ -5,6 +5,7 @@
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
 
 mod conflict;
+mod diff;
 mod find;
 mod git;
 mod handover;
@@ -21,6 +22,7 @@ mod status;
 mod watch;
 
 pub use conflict::conflict_lines;
+pub use diff::FileDiff;
 pub use find::Files;
 pub use git::Head;
 pub use handover::Given;
@@ -67,6 +69,8 @@ pub enum Error {
     TooLarge(u64),
     /// An object of Git is not on this computer, as in a partial clone. Nothing downloads it.
     MissingObject,
+    /// Comparing the file needs a program that the repository names, and the app does not run it.
+    NeedsFilter,
     /// The repository has a format that the app cannot read yet.
     UnsupportedRepository,
     Other(String),
@@ -172,6 +176,18 @@ impl Core {
     /// repository.
     pub fn status(&self, id: ProjectId) -> Result<Option<Status>, Error> {
         status::status(&self.roots(id).0)
+    }
+
+    /// Compares the two versions of a file that `status` lists in `group`. `large` says that the person
+    /// agreed to open a large one.
+    pub fn diff(
+        &self,
+        id: ProjectId,
+        group: Group,
+        file: &RelPath,
+        large: bool,
+    ) -> Result<FileDiff, Error> {
+        diff::diff(&self.roots(id).0, group, file, read::limit(large))
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops

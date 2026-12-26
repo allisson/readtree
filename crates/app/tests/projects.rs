@@ -199,7 +199,7 @@ fn the_changes_panel_follows_the_repository() {
     git(&plain, &["commit", "-q", "-m", "first"]);
     says(&mut app, "No changes since the last commit.");
     app.until(row, Value::is_null);
-    // The arrows go from one group to the next, and Enter opens the file and keeps the keyboard here.
+    // The arrows go from one group to the next, and Enter opens the changes and keeps the keyboard here.
     fs::write(plain.join("staged.txt"), "staged").unwrap();
     git(&plain, &["add", "staged.txt"]);
     fs::write(plain.join("file.txt"), "changed").unwrap();
@@ -208,9 +208,9 @@ fn the_changes_panel_follows_the_repository() {
     app.until(staged, |e| !e.is_null());
     app.tell("click role:tab label:Changes");
     app.tell("key tab down enter");
-    app.until(editor, |e| e["value"] == "changed");
+    says(&mut app, "1 line added, 1 removed");
     app.tell("key down enter");
-    app.until(editor, |e| e["value"] == "staged");
+    says(&mut app, "1 line added, 0 removed");
     // A file that is both staged and unstaged counts once.
     let button = |label: &str| format!("find role:button label:'{label}'");
     fs::write(plain.join("staged.txt"), "again").unwrap();
@@ -247,6 +247,99 @@ fn the_changes_panel_follows_the_repository() {
     fs::write(plain.join(".git/HEAD"), "ref: refs/heads/.invalid\n").unwrap();
     says(&mut app, "The Git repository could not be read.");
     app.until(&button("plain"), |e| !e.is_null());
+}
+
+#[test]
+fn a_change_opens_its_diff() {
+    let dir = TempDir::new("diff");
+    let home = TempDir::new("diff-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let write = |first: &str, last: &str| {
+        let same = |from: u8| -> String {
+            (from..from + 30)
+                .map(|n| format!("const LINE_{n}: u8 = {n}; // the same\n"))
+                .collect()
+        };
+        let text = format!("{}{first}\n{}{last}\n", same(10), same(50));
+        fs::write(repo.join("main.rs"), text).unwrap();
+    };
+    write("fn first() {}", "fn last() {}");
+    fs::write(repo.join("run.sh"), "echo\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    write("fn first() -> u8 {\n    1\n}", "fn last() {}");
+    git(&repo, &["add", "main.rs"]);
+    git(&repo, &["update-index", "--chmod=+x", "run.sh"]);
+    write("fn first() -> u8 {\n    1\n}", "fn last(n: u8) {}");
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:tab label:Changes");
+    let row = |label: &str| format!("find role:listitem label:'{label}'");
+    app.until(&row("Unstaged: main.rs, Modified"), |e| !e.is_null());
+    let before = snapshot(&dir.0);
+    // Each group has its own tab.
+    let group = "find role:group";
+    app.tell("click role:listitem label:'Unstaged: main.rs, Modified'");
+    app.until(group, |e| e["label"] == "1 line added, 1 removed");
+    app.tell("click role:listitem label:'Staged: main.rs, Modified'");
+    app.until(group, |e| e["label"] == "3 lines added, 1 removed");
+    for name in ["main.rs (changes)", "main.rs (staged)"] {
+        let tab = app.tell(&format!("find role:tab label:'{name}'"));
+        assert_eq!(tab["count"], 1, "{tab}");
+    }
+    app.tell("wait 500");
+    let picture = |app: &mut App, name: &str| {
+        if let Ok(folder) = std::env::var("DIFF_PICTURES") {
+            app.tell("wait 500");
+            app.tell(&format!("screenshot {folder}/{name}.png"));
+        }
+    };
+    picture(&mut app, "unified");
+    // The unchanged lines are collapsed, and a button shows them.
+    let folded = "find role:button label:'Expand 27 unchanged lines'";
+    app.until(folded, |e| !e.is_null());
+    assert_eq!(app.tell(folded)["count"], 1);
+    app.tell("click role:tab label:'Side by side'");
+    picture(&mut app, "side-by-side");
+    app.tell("click role:button label:'Expand 27 unchanged lines'");
+    app.until(folded, Value::is_null);
+    // The other tab keeps its own format, and the keyboard goes with the person.
+    app.tell(&format!("key {KEY}-w"));
+    app.until(group, |e| e["label"] == "1 line added, 1 removed");
+    let format = |app: &mut App, name: &str| {
+        app.tell(&format!("find role:tab label:'{name}'"))["elements"][0]["selected"].clone()
+    };
+    assert_eq!(format(&mut app, "Unified"), true);
+
+    // Only the permission is another.
+    app.tell("click role:listitem label:'Staged: run.sh, Modified'");
+    app.until(group, |e| {
+        e["label"] == "Mode changed from 100644 (file) to 100755 (executable file)."
+    });
+    picture(&mut app, "mode");
+    app.tell("click role:button label:'View file'");
+    app.until("find role:multilinetextinput", |e| {
+        e["value"] == "echo\n" && e["focused"] == true
+    });
+    app.until(group, Value::is_null);
+    assert_eq!(before, snapshot(&dir.0));
+
+    // Only the files come back with the app.
+    app.tell("quit");
+    app.child.wait().unwrap();
+    let mut command = Command::new(APP);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.until("find role:multilinetextinput", |e| e["value"] == "echo\n");
+    let tabs = app.tell("find role:tab label:'main.rs (changes)'");
+    assert_eq!(tabs["count"], 0);
 }
 
 #[test]

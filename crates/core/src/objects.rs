@@ -42,7 +42,7 @@ impl Objects {
                 continue;
             }
             let folders = [dir.clone(), dir.join("info"), dir.join("pack")];
-            for (ix, folder) in folders.iter().enumerate() {
+            for folder in &folders {
                 let items = match local(folder) {
                     Err(Error::NotFound) => continue,
                     real => match real? == *folder {
@@ -52,7 +52,8 @@ impl Objects {
                 };
                 for item in items {
                     let kind = item?.file_type()?;
-                    if !kind.is_file() && (ix > 0 || !kind.is_dir()) {
+                    // Git keeps more folders here, such as `info/commit-graphs`, and `gix` does not look into them.
+                    if !kind.is_file() && !kind.is_dir() {
                         return Err(Error::Outside);
                     }
                 }

@@ -1,5 +1,6 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
+use crate::diff::{self, DiffView};
 use crate::document::{self, Document};
 use crate::window::{CloseProject, NextPanel, PreviousPanel};
 use crate::{changes::ChangesPanel, language, outside, search::SearchPanel, settings, text};
@@ -33,7 +34,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
-const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
+pub const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
 
 /// The editor shows no colors in a line with more bytes, and a file that has one does not wrap: with
 /// 3 MB in one line, resizing the window froze.
@@ -86,11 +87,14 @@ enum Shown {
     Nothing,
     /// With an error, the file could not be read again and this is its last content.
     File(Entity<EditorState>, Option<Error>),
+    Diff(DiffView),
     Problem(Error),
 }
 
 struct FileTab {
     path: RelPath,
+    /// The tab shows the changes of the file in this group, and not the file.
+    group: Option<Group>,
     /// It comes from the last session, and is read only when it comes to the screen.
     unread: bool,
     /// It may be a large file: the person agreed to it, or it grew after it opened.
@@ -123,9 +127,10 @@ struct FileTab {
 }
 
 impl FileTab {
-    fn new(path: RelPath, settings: Settings) -> Self {
+    fn new(path: RelPath, group: Option<Group>, settings: Settings) -> Self {
         Self {
             path,
+            group,
             unread: true,
             large: false,
             shown: Shown::Nothing,
@@ -280,7 +285,7 @@ impl ProjectView {
             children: None,
         };
         let settings = core.settings();
-        let tab = |path| FileTab::new(path, settings.clone());
+        let tab = |path| FileTab::new(path, None, settings.clone());
         let mut view = Self {
             core,
             id,
@@ -319,11 +324,19 @@ impl ProjectView {
     }
 
     /// What to keep for the next time the app opens.
+    ///
+    /// shortcut: without the tabs with changes, which may not exist by then. Keep them if someone misses them.
     pub fn opened(&self) -> Opened {
+        let files = |tabs: &[FileTab]| -> Vec<_> {
+            let files = tabs.iter().filter(|t| t.group.is_none());
+            files.map(|t| t.path.clone()).collect()
+        };
+        let tabs = files(&self.tabs);
+        let before = files(&self.tabs[..self.front.min(self.tabs.len())]).len();
         Opened {
             id: self.id,
-            tabs: self.tabs.iter().map(|t| t.path.clone()).collect(),
-            front: self.front,
+            front: before.min(tabs.len().saturating_sub(1)),
+            tabs,
         }
     }
 
@@ -501,7 +514,7 @@ impl ProjectView {
         let in_text = self.content_focus(cx).contains_focused(window, cx);
         self.keep_scroll(cx);
         for tab in &mut self.tabs {
-            tab.in_conflict = self.conflicts.contains(&tab.path);
+            tab.in_conflict = tab.group.is_none() && self.conflicts.contains(&tab.path);
             tab.mark_conflict(cx);
         }
         // A document may have changed for its source, or the other way.
@@ -563,7 +576,10 @@ impl ProjectView {
                     this.changed_folders(0, &changes, &mut folders);
                     // The one on the screen comes first.
                     let (before, after) = this.tabs.split_at(this.front);
-                    let tabs = after.iter().chain(before).filter(|t| !t.unread);
+                    let tabs = after
+                        .iter()
+                        .chain(before)
+                        .filter(|t| !t.unread && t.group.is_none());
                     let files: Vec<_> = tabs.map(|t| (t.path.clone(), t.large)).collect();
                     (folders, files)
                 }) else {
@@ -691,12 +707,27 @@ impl ProjectView {
         }
     }
 
-    fn content_focus(&self, cx: &App) -> FocusHandle {
-        match (self.document(), self.text()) {
-            (Some(document), _) => document.focus_handle(cx),
-            (_, Some(state)) => state.focus_handle(cx),
-            _ => self.content.clone(),
+    /// The changes on the screen.
+    fn diff(&self) -> Option<&DiffView> {
+        match &self.tabs.get(self.front)?.shown {
+            Shown::Diff(diff) => Some(diff),
+            _ => None,
         }
+    }
+
+    /// How many lines changed, when that is on the screen.
+    pub fn summary(&self) -> Option<String> {
+        self.diff()
+            .filter(|diff| diff.has_lines() && !self.is_missing())
+            .map(DiffView::summary)
+    }
+
+    fn content_focus(&self, cx: &App) -> FocusHandle {
+        let document = self.document().map(|d| d.focus_handle(cx));
+        let text = || self.text().map(|t| t.focus_handle(cx));
+        let diff = || self.diff().and_then(|d| d.focus_handle(cx));
+        let shown = document.or_else(text).or_else(diff);
+        shown.unwrap_or_else(|| self.content.clone())
     }
 
     /// Changes between the document and its source, in this tab. Each one keeps its place.
@@ -974,13 +1005,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let open = self.tabs.iter().position(|t| t.path == path);
-        let ix = open.unwrap_or_else(|| {
-            let mut tab = FileTab::new(path, self.core.settings());
-            tab.in_conflict = self.conflicts.contains(&tab.path);
-            self.tabs.push(tab);
-            self.tabs.len() - 1
-        });
+        let ix = self.tab_of(path, None);
         // Or bringing it would read it too.
         self.tabs[ix].unread = false;
         if place.is_some() {
@@ -989,6 +1014,64 @@ impl ProjectView {
         }
         self.bring(ix, window, cx);
         self.read_tab(ix, place, focus, window, cx);
+    }
+
+    /// The tab of a file, or of its changes in one group. It may be a new one, at the end.
+    fn tab_of(&mut self, path: RelPath, group: Option<Group>) -> usize {
+        self.find_tab(&path, group).unwrap_or_else(|| {
+            let mut tab = FileTab::new(path, group, self.core.settings());
+            tab.in_conflict = group.is_none() && self.conflicts.contains(&tab.path);
+            self.tabs.push(tab);
+            self.tabs.len() - 1
+        })
+    }
+
+    fn find_tab(&self, path: &RelPath, group: Option<Group>) -> Option<usize> {
+        let mut tabs = self.tabs.iter();
+        tabs.position(|t| t.path == *path && t.group == group)
+    }
+
+    /// Shows what changed in a file. If its tab is already open, it compares the file again.
+    pub fn open_diff(
+        &mut self,
+        path: RelPath,
+        group: Group,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ix = self.tab_of(path.clone(), Some(group));
+        self.tabs[ix].unread = false;
+        self.bring(ix, window, cx);
+        let (core, id, large) = (self.core.clone(), self.id, self.tabs[ix].large);
+        self.tabs[ix].opening = cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let compared = diff::compare(core, id, group, path.clone(), large, &background).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(ix) = this.find_tab(&path, Some(group)) else {
+                    return;
+                };
+                let shown = &mut this.tabs[ix].shown;
+                match (shown, compared) {
+                    (Shown::Diff(diff), Ok(compared)) => diff.show(compared, cx),
+                    (shown, Ok(compared)) => *shown = Shown::Diff(DiffView::new(compared, cx)),
+                    (shown, Err(e)) => *shown = Shown::Problem(e),
+                }
+                this.after_reading(ix, focus, window, cx);
+                this.settle(window, cx);
+                cx.notify();
+            });
+        });
+    }
+
+    /// The keyboard goes to what `ix` shows, if the person asked for it.
+    fn after_reading(&mut self, ix: usize, focus: bool, window: &mut Window, cx: &mut App) {
+        // Meanwhile the person may have gone to another tab or project.
+        match focus && self.front == ix {
+            true if self.active => self.focus_content(window, cx),
+            true => self.last_focus = Some(self.content.clone()),
+            false => {}
+        }
     }
 
     /// Follows a link of the document on the screen, to a file of the project, a section or the web.
@@ -1036,17 +1119,12 @@ impl ProjectView {
             let read = read.await;
             let formatted = can_show(&path, &read, cx.background_executor()).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some(ix) = this.tabs.iter().position(|t| t.path == path) else {
+                let Some(ix) = this.find_tab(&path, None) else {
                     return;
                 };
                 this.tabs[ix].place = place;
                 this.show(&path, read, formatted, window, cx);
-                // Meanwhile the person may have gone to another tab or project.
-                match focus && this.front == ix {
-                    true if this.active => this.focus_content(window, cx),
-                    true => this.last_focus = Some(this.content.clone()),
-                    false => {}
-                }
+                this.after_reading(ix, focus, window, cx);
             });
         });
     }
@@ -1055,7 +1133,10 @@ impl ProjectView {
         let tab = &mut self.tabs[self.front];
         tab.large = true;
         let (path, place) = (tab.path.clone(), tab.place.take());
-        self.open_file(path, place, true, window, cx);
+        match tab.group {
+            Some(group) => self.open_diff(path, group, true, window, cx),
+            None => self.open_file(path, place, true, window, cx),
+        }
     }
 
     /// A file that already shows keeps its place and, after an error, its last content. `formatted` when
@@ -1069,14 +1150,15 @@ impl ProjectView {
         cx: &mut Context<Self>,
     ) {
         // The tab may have closed.
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.path == *path) else {
+        let Some(ix) = self.find_tab(path, None) else {
             return;
         };
+        let tab = &mut self.tabs[ix];
         cx.notify();
         tab.large |= read.is_ok();
         let wrapped = tab.wraps();
         if let Ok(text) = &read {
-            tab.long_line = text.split('\n').any(|line| line.len() > MAX_LINE_BYTES);
+            tab.long_line = has_long_line(text);
             tab.conflict_lines = conflict_lines(text).into();
             match &mut tab.document {
                 _ if !formatted => tab.document = None,
@@ -1167,10 +1249,20 @@ impl ProjectView {
         let names: Vec<_> = self.tabs.iter().map(|t| t.path.name()).collect();
         let tab = |(ix, tab): (usize, &FileTab)| {
             let (name, path) = (&names[ix], tab.path.to_string());
-            let repeated = names.iter().filter(|n| *n == name).count() > 1;
+            // Not the changes of the same file.
+            let mut others = self
+                .tabs
+                .iter()
+                .zip(&names)
+                .filter(|(t, _)| t.path != tab.path);
+            let repeated = others.any(|(_, n)| n == name);
             let label = match path.rsplit('/').nth(1).filter(|_| repeated) {
                 Some(folder) => text::file_in(name, folder),
                 None => name.clone(),
+            };
+            let label = match tab.group {
+                Some(group) => text::changes_of(&label, group),
+                None => label,
             };
             // Ctrl+W is the one for the keyboard, so Tab does not stop at each of these.
             let close = Button::new("close")
@@ -1250,6 +1342,7 @@ impl ProjectView {
                 )
             }
             Shown::Problem(e) => message(text::cannot_open(Some(&name)), text::error(e), cx),
+            Shown::Diff(diff) => diff.view(&settings, cx),
             Shown::File(state, problem) => v_flex()
                 .size_full()
                 .children(problem.as_ref().map(|e| {
@@ -1328,6 +1421,10 @@ impl ProjectView {
     }
 }
 
+pub fn has_long_line(text: &str) -> bool {
+    text.split('\n').any(|line| line.len() > MAX_LINE_BYTES)
+}
+
 async fn can_show(
     file: &RelPath,
     read: &Result<String, Error>,
@@ -1340,7 +1437,7 @@ async fn can_show(
 }
 
 /// A notice above the file. The yellow of GPUI Kit is hard to read on white.
-fn banner(alert: Alert, cx: &App) -> Alert {
+pub fn banner(alert: Alert, cx: &App) -> Alert {
     alert.banner().text_color(cx.theme().foreground)
 }
 
@@ -1534,8 +1631,8 @@ impl Render for ProjectView {
             false => gpui::transparent_black(),
         };
         let tree_ring = ring(self.tree.focus_handle(cx).is_focused(window));
-        let has_file = self.document().is_some() || self.text().is_some();
-        let file_ring = ring(has_file && self.content_focus(cx).is_focused(window));
+        let content_focus = self.content_focus(cx);
+        let file_ring = ring(content_focus != self.content && content_focus.is_focused(window));
         let divider_ring = ring(self.divider.is_focused(window));
         let bar = self.tabs.get(self.front).map(|tab| {
             let path = div().flex_1().min_w_0().truncate();
@@ -1557,6 +1654,31 @@ impl Render for ProjectView {
                             this.set_reading(*ix == 0, window, cx);
                             this.focus_content(window, cx);
                         }))
+                }))
+                .children(self.diff().filter(|diff| diff.has_lines()).map(|diff| {
+                    TabBar::new("format")
+                        .segmented()
+                        .small()
+                        .selected_index(usize::from(diff.is_split(cx)))
+                        .children(
+                            [text::UNIFIED, text::SIDE_BY_SIDE].map(|name| Tab::new().label(name)),
+                        )
+                        .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                            if let Some(diff) = this.diff() {
+                                diff.set_split(*ix == 1, cx);
+                            }
+                            this.focus_content(window, cx);
+                        }))
+                }))
+                .children(self.diff().filter(|diff| diff.has_file()).map(|_| {
+                    let path = tab.path.clone();
+                    let open = cx.listener(move |this, _, window, cx| {
+                        this.open_file(path.clone(), None, true, window, cx)
+                    });
+                    Button::new("view-file")
+                        .small()
+                        .label(text::VIEW_FILE)
+                        .on_click(open)
                 }))
         });
         let content = v_flex()
