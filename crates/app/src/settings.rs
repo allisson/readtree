@@ -150,6 +150,7 @@ pub fn screen(
         page(text::GENERAL, general(&link), &link),
         page(text::APPEARANCE, appearance(&link, typed_fonts, cx), &link),
         page(text::READING, reading(&link), &link),
+        page(text::DIFF, diff(&link), &link),
         SettingPage::new(text::SHORTCUTS)
             .resettable(false)
             .group(SettingGroup::new().items(shortcuts(window))),
@@ -299,6 +300,23 @@ fn reading(link: &Link) -> Vec<SettingItem> {
         SettingItem::new(text::LINE_NUMBERS, numbers),
         SettingItem::new(text::TAB_WIDTH, width).description(text::TAB_WIDTH_HINT),
         SettingItem::new(text::OPEN_MARKDOWN, markdown).description(text::OPEN_MARKDOWN_HINT),
+    ]
+}
+
+fn diff(link: &Link) -> Vec<SettingItem> {
+    let format = link.choice(
+        &[(false, text::UNIFIED), (true, text::SIDE_BY_SIDE)],
+        |s| s.side_by_side,
+        |s, side_by_side| s.side_by_side = side_by_side,
+    );
+    let lines = link.choice(
+        &[(Some(3), "3"), (Some(10), "10"), (None, text::WHOLE_FILE)],
+        |s| s.diff_lines,
+        |s, lines| s.diff_lines = lines,
+    );
+    vec![
+        SettingItem::new(text::DIFF_FORMAT, format).description(text::DIFF_FORMAT_HINT),
+        SettingItem::new(text::DIFF_LINES, lines).description(text::DIFF_LINES_HINT),
     ]
 }
 

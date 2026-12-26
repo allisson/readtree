@@ -850,10 +850,13 @@ impl ProjectView {
     /// Applies the settings to the file on the screen, which keeps the same text at the top. They may have
     /// changed here, or with another tab, another project or the settings on the screen.
     pub fn use_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let new = self.core.settings();
+        if let Some(diff) = self.diff() {
+            diff.use_settings(&new, cx);
+        }
         let Some(state) = self.text().cloned() else {
             return;
         };
-        let new = self.core.settings();
         let tab = &mut self.tabs[self.front];
         let wrapped = tab.wraps();
         let old = std::mem::replace(&mut tab.settings, new.clone());
@@ -1147,10 +1150,13 @@ impl ProjectView {
                     return;
                 };
                 this.tabs[ix].large |= compared.is_ok();
+                let settings = this.core.settings();
                 let shown = &mut this.tabs[ix].shown;
                 match (shown, compared) {
                     (Shown::Diff(diff), Ok(compared)) => diff.show(compared, cx),
-                    (shown, Ok(compared)) => *shown = Shown::Diff(DiffView::new(compared, cx)),
+                    (shown, Ok(compared)) => {
+                        *shown = Shown::Diff(DiffView::new(compared, &settings, cx))
+                    }
                     (shown, Err(e)) => *shown = Shown::Problem(e),
                 }
                 this.after_reading(ix, focus, window, cx);
@@ -1765,8 +1771,10 @@ impl Render for ProjectView {
                             [text::UNIFIED, text::SIDE_BY_SIDE].map(|name| Tab::new().label(name)),
                         )
                         .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                            if let Some(diff) = this.diff() {
-                                diff.set_split(*ix == 1, cx);
+                            let settings = this.core.settings();
+                            let tab = this.tabs.get_mut(this.front);
+                            if let Some(Shown::Diff(diff)) = tab.map(|tab| &mut tab.shown) {
+                                diff.set_split(*ix == 1, &settings, cx);
                             }
                             this.focus_content(window, cx);
                         }))
