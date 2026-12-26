@@ -22,6 +22,15 @@ Each script runs on its own system and leaves the result in `target/packages`:
 - `packaging/windows.sh`, in Git Bash, with Inno Setup 6 and Python.
 - `packaging/linux.sh`, on Ubuntu 24.04, with `rpm` and `dpkg-dev`.
 
+## Release a version
+
+1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge it.
+2. Push the tag `v<version>`. The `packages` workflow builds and tests everything, and leaves a draft release.
+3. Review the draft and publish it. The addresses in the next steps work only after that.
+4. Download `channels` from the run. `packaging/channels.sh` made it.
+5. Copy `Casks/readtree.rb` to the `Casks` folder of the `allisson/homebrew-tap` repository.
+6. Check the `winget` folder on Windows with `winget validate`, and send it to [winget-pkgs](https://github.com/microsoft/winget-pkgs), in `manifests/a/Allisson/Readtree/<version>`.
+
 ## Test it
 
 ```sh

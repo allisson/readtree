@@ -147,7 +147,8 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [x] Design the icon. It is `assets/icon.svg`.
 - [x] Build installers for macOS, Windows and Linux, with the terminal command available after installing. On macOS, the Homebrew cask will link it.
 - [x] Apply the signing decision to the installers: none is signed for now.
-- [ ] Distribute through Homebrew, in the chosen channel, and winget, which handle updates, and in the chosen format for Linux.
+- [x] Prepare the distribution: a version tag makes a draft release with every package, and the files for Homebrew and winget.
+- [ ] After the first release, create the Homebrew tap and send the first version to winget.
 - [x] Do a full review of keyboard use and contrast.
 - [ ] Complete English and Brazilian Portuguese and enable the language choice (S3).
 - [ ] Publish the site at `readtree.allisson.dev`, on Cloudflare Pages with the Git integration, as in `pdfmerge-js`.
