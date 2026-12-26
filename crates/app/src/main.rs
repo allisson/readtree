@@ -71,6 +71,8 @@ fn main() {
             // On macOS too, where Cmd+Tab goes to another app.
             KeyBinding::new("ctrl-tab", window::NextTab, None),
             KeyBinding::new("ctrl-shift-tab", window::PreviousTab, None),
+            KeyBinding::new("f7", window::NextChange, None),
+            KeyBinding::new("shift-f7", window::PreviousChange, None),
             // The tree handles this action, but GPUI Kit binds no key to it.
             KeyBinding::new("enter", Confirm { secondary: false }, Some("Tree")),
             // GPUI Kit has the action but no key for it here.

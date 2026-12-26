@@ -343,6 +343,69 @@ fn a_change_opens_its_diff() {
 }
 
 #[test]
+fn the_keyboard_goes_from_change_to_change() {
+    let dir = TempDir::new("next");
+    let home = TempDir::new("next-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    // The second change is taller than the window, and the last one is at the end.
+    let write = |new: &str| {
+        let same = |name: &str, count: usize| -> String {
+            (0..count).map(|n| format!("{name} {n}\n")).collect()
+        };
+        let (a, b, c) = (same("a", 30), same("b", 40), same("c", 50));
+        let text = format!("{a}{}{b}{}{c}{new}", new.repeat(5), new.repeat(150));
+        fs::write(repo.join("main.txt"), text).unwrap();
+    };
+    write("");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    write("new\n");
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:tab label:Changes");
+    app.until("find role:listitem", |e| !e.is_null());
+    app.tell("click role:listitem label:'Unstaged: main.txt, Modified'");
+    app.until("find role:group", |e| {
+        e["label"] == "156 lines added, 0 removed"
+    });
+    app.tell("wait 500");
+    // Each place shows another button of unchanged lines, or none.
+    let (first, second, last) = (Some(34), None, Some(44));
+    let shows = |app: &mut App, lines: Option<u8>| {
+        app.tell("wait 300");
+        let found = app.tell("find role:button");
+        let folded: Vec<_> = (found["elements"].as_array().unwrap().iter())
+            .filter_map(|e| e["label"].as_str().filter(|l| l.starts_with("Expand ")))
+            .collect();
+        let expected = lines.map(|n| format!("Expand {n} unchanged lines"));
+        assert_eq!(folded, Vec::from_iter(expected));
+    };
+    app.tell("key shift-f7");
+    shows(&mut app, last);
+    for place in [first, second, last, first] {
+        app.tell("key f7");
+        shows(&mut app, place);
+    }
+    for place in [last, second, first] {
+        app.tell("key shift-f7");
+        shows(&mut app, place);
+    }
+    // In a file the keys do nothing.
+    app.tell("click role:button label:'View file'");
+    app.until("find role:multilinetextinput", |e| e["focused"] == true);
+    app.tell("key f7");
+    app.tell("key ctrl-shift-tab");
+    shows(&mut app, first);
+}
+
+#[test]
 fn a_file_in_conflict_opens_as_text() {
     let dir = TempDir::new("conflict");
     let home = TempDir::new("conflict-home");
@@ -495,6 +558,13 @@ fn go_to_file_reaches_every_project() {
     app.tell(&open);
     options(&mut app, &["a.txt", "same.txt", "gone.txt", "same.txt"]);
     app.tell("wait 500");
+    // A click while the list goes away does not leave the window without the keyboard.
+    app.tell("key enter");
+    app.tell("click role:treeitem label:same.txt");
+    app.tell("wait 1000");
+    assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
+    app.tell(&open);
+    options(&mut app, &["a.txt", "same.txt", "gone.txt", "same.txt"]);
     app.tell("key escape");
     fs::rename(two.join("gone.txt"), two.join("new.txt")).unwrap();
     fs::write(one.join("b.txt"), "").unwrap();

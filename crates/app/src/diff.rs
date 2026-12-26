@@ -96,6 +96,14 @@ impl DiffView {
         self.state.update(cx, |state, cx| state.set_mode(mode, cx));
     }
 
+    /// After the last change comes the first one.
+    pub fn go_to_change(&self, forward: bool, cx: &mut App) {
+        self.state.update(cx, |state, cx| match forward {
+            true => state.next_change(cx),
+            false => state.previous_change(cx),
+        });
+    }
+
     pub fn summary(&self) -> String {
         text::changed_lines(self.now.file.additions(), self.now.file.deletions())
     }
