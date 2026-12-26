@@ -37,6 +37,7 @@ cargo test --workspace --all-features --locked
 - `crates/app/tests/session.rs` uses the real window from the keyboard, in about 40 seconds. It proves that nothing in the project changed and that nothing reached the network. Use a new feature there too.
 - With `SESSION_PICTURE=/path/to/picture.png`, that test saves a picture of the window. Look at it after a visual change.
 - A new way for a project to cause harm goes in `crates/core/tests/common/mod.rs`, the project full of traps that the tests share.
+- A new Git case goes in `crates/core/tests/common/repos.rs`, with the changes that the reference command of the spec must list.
 - What Git ignores is compared with the real `git` in `crates/core/tests/ignore.rs`. Tests may run `git`, the app may not.
 - The window may be small in continuous integration. In a test, a row that is not on the screen cannot be found.
 - The tests run on all three systems. Think of paths with `\`, CRLF line endings and file systems that ignore case.
