@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{TempDir, build, snapshot};
+use common::{TempDir, build, git, snapshot};
 use readtree_core::{Changes, Core, ProjectId, RelPath, Watch};
 use std::fs;
 use std::pin::pin;
@@ -107,6 +107,65 @@ fn reading_and_what_is_outside_are_not_changes() {
     read_everything(&core, id, &RelPath::root());
     assert_eq!(before, snapshot(&dir.0));
     fs::write(dir.0.join("outside/new.txt"), "x").unwrap();
+    sleep(Duration::from_millis(300));
+    assert_eq!(watch.take(), Changes::default());
+}
+
+/// The `.git` of a worktree and the one of a subfolder are outside the project.
+#[test]
+fn reports_what_git_changes_outside_the_project() {
+    let dir = TempDir::new("watch-git");
+    let (repo, tree) = (dir.0.join("repo"), dir.0.join("tree"));
+    fs::create_dir_all(repo.join("sub")).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    fs::write(repo.join("sub/a.txt"), "a\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let name = tree.to_str().unwrap();
+    git(&repo, &["worktree", "add", "-q", "-b", "other", name]);
+    let core = Core::default();
+    for project in [&tree, &repo.join("sub")] {
+        fs::write(project.join("new.txt"), "n\n").unwrap();
+        let watch = core.watch(core.open_picked(project).unwrap());
+        settle(&watch);
+        assert!(!watch.is_partial());
+        let all = |c: &Changes| *c == Changes::everything();
+        git(project, &["add", "new.txt"]);
+        until(&watch, "the index", all);
+        settle(&watch);
+        git(project, &["commit", "-q", "--allow-empty", "-m", "next"]);
+        until(&watch, "a commit", all);
+        settle(&watch);
+        fs::write(repo.join(".git/info/exclude"), "*.log\n").unwrap();
+        until(&watch, "what Git ignores", all);
+        settle(&watch);
+        // Git writes these without changing the list.
+        git(project, &["hash-object", "-w", "new.txt"]);
+        git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        fs::write(repo.join(".git/index.lock"), "").unwrap();
+        fs::remove_file(repo.join(".git/index.lock")).unwrap();
+        sleep(Duration::from_millis(300));
+        assert_eq!(watch.take(), Changes::default());
+        git(project, &["switch", "-q", "--detach"]);
+        until(&watch, "the branch", all);
+    }
+}
+
+/// A `.git` that comes with a project could make the app watch the whole disk.
+#[test]
+#[cfg(unix)]
+fn a_link_in_git_is_not_watched() {
+    let dir = TempDir::new("watch-link");
+    let (repo, far) = (dir.0.join("repo"), dir.0.join("far"));
+    fs::create_dir_all(repo.join("sub")).unwrap();
+    fs::create_dir(&far).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    fs::remove_dir(repo.join(".git/refs/heads")).unwrap();
+    std::os::unix::fs::symlink(&far, repo.join(".git/refs/heads")).unwrap();
+    let core = Core::default();
+    let watch = core.watch(core.open_picked(&repo.join("sub")).unwrap());
+    settle(&watch);
+    fs::write(far.join("file"), "x").unwrap();
     sleep(Duration::from_millis(300));
     assert_eq!(watch.take(), Changes::default());
 }

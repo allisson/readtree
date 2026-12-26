@@ -5,7 +5,9 @@ use gpui::prelude::*;
 use gpui::{App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, Role, div};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::diff::{Diff, DiffFile, DiffHunkSeparator, DiffMode, DiffState};
+use gpui_kit::component::diff::{
+    Diff, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide, DiffState,
+};
 use gpui_kit::component::v_flex;
 use readtree_core::{Core, Error, Group, NotText, ProjectId, RelPath, Settings};
 use std::sync::Arc;
@@ -21,6 +23,24 @@ pub struct Compared {
     not_text: Option<NotText>,
     /// It does not wrap, like a file with such a line.
     long_line: bool,
+    /// How many lines come before the first change.
+    unchanged: usize,
+}
+
+impl Compared {
+    /// The line at the top of the page before it scrolls.
+    fn first_line(&self, around: Option<usize>) -> usize {
+        let hidden = around.map_or(0, |lines| self.unchanged.saturating_sub(lines));
+        let first = self.file.source_lines().nth(hidden);
+        first.map_or(1, |(at, _)| at.line())
+    }
+
+    /// The same line, or the last one before it when it is not here anymore.
+    fn near(&self, line: &DiffLinePosition) -> Option<DiffLinePosition> {
+        let lines = self.file.source_lines().map(|(at, _)| at);
+        let same_side = lines.filter(|at| at.side() == line.side());
+        same_side.take_while(|at| at.line() <= line.line()).last()
+    }
 }
 
 /// Outside the interface thread.
@@ -40,7 +60,12 @@ pub async fn compare(
             true => language::of(&path.name()),
             false => "text",
         };
+        let lines = diff
+            .patch
+            .lines()
+            .skip_while(|line| !line.starts_with("@@"));
         Ok(Compared {
+            unchanged: lines.skip(1).take_while(|l| l.starts_with(' ')).count(),
             file: file.with_language(language),
             old_mode: diff.old_mode,
             new_mode: diff.new_mode,
@@ -79,12 +104,25 @@ impl DiffView {
         });
     }
 
-    /// The page stays where it is if no line is different.
+    /// The page stays at the same line number, like the one of a file that changes.
+    ///
+    /// shortcut: if a line is different, GPUI Kit folds what the person unfolded and forgets the selected
+    /// text. Keep them when it lets the app read which lines are unfolded.
     pub fn show(&mut self, now: Compared, cx: &mut App) {
         if !self.now.file.source_lines().eq(now.file.source_lines()) {
-            let file = now.file.clone();
-            self.state
-                .update(cx, |state, cx| state.set_files([file], cx));
+            self.state.update(cx, |state, cx| {
+                let around = state.context_lines();
+                let top = state.top_visible_line(DiffSide::Modified);
+                let top = top.or_else(|| state.top_visible_line(DiffSide::Original));
+                let scrolled = top.filter(|top| top.line() > self.now.first_line(around));
+                state.set_files([now.file.clone()], cx);
+                if let Some(line) = scrolled.and_then(|top| now.near(&top)) {
+                    // Going to a line that is folded would unfold it, so this goes there with none folded.
+                    state.set_context_lines(None, cx);
+                    state.scroll_to_line(line, cx);
+                    state.set_context_lines(around, cx);
+                }
+            });
         }
         self.now = now;
     }

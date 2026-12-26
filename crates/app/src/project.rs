@@ -1,6 +1,6 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
-use crate::diff::{self, DiffView};
+use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::window::{CloseProject, NextPanel, PreviousPanel};
 use crate::{changes::ChangesPanel, language, outside, search::SearchPanel, settings, text};
@@ -128,6 +128,8 @@ struct FileTab {
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
     opening: Task<()>,
+    /// The two versions may have changed since the app started to compare them.
+    diff_old: bool,
 }
 
 impl FileTab {
@@ -152,6 +154,7 @@ impl FileTab {
             changed_marks: None,
             scroll: None,
             opening: Task::ready(()),
+            diff_old: false,
         }
     }
 
@@ -551,7 +554,7 @@ impl ProjectView {
                     changes.update(cx, |changes, cx| changes.show(read, window, cx));
                     this.set_conflicts(conflicts, window, cx);
                     this.unstaged = unstaged;
-                    this.compare_front(cx);
+                    this.compare_front(window, cx);
                 });
                 // A build may change files all the time, and this leaves most of the computer to it.
                 background.timer(start.elapsed() * 2).await;
@@ -573,7 +576,7 @@ impl ProjectView {
         let in_text = self.content_focus(cx).contains_focused(window, cx);
         self.keep_scroll(cx);
         for tab in &mut self.tabs {
-            tab.in_conflict = tab.group.is_none() && self.conflicts.contains(&tab.path);
+            tab.in_conflict = self.conflicts.contains(&tab.path);
             tab.mark_conflict(cx);
         }
         // A document may have changed for its source, or the other way.
@@ -584,13 +587,17 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// Finds the changed lines of the file on the screen. The others wait until they come to it.
-    fn compare_front(&mut self, cx: &mut Context<Self>) {
+    /// Finds the changed lines of the file on the screen, or its changes again when the tab shows them. The
+    /// others wait until they come to it.
+    fn compare_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.comparing = Task::ready(());
         let front = self.tabs.get_mut(self.front);
-        let Some(tab) = front.filter(|t| self.active && t.group.is_none()) else {
+        let Some(tab) = front.filter(|_| self.active) else {
             return;
         };
+        if let Some(group) = tab.group {
+            return self.compare_versions(group, window, cx);
+        }
         cx.notify();
         if !self.unstaged.contains(&tab.path) {
             tab.changed_lines = vec![];
@@ -618,7 +625,7 @@ impl ProjectView {
         if watch.is_partial() {
             return watch.refresh();
         }
-        // The `.git` of a worktree is outside the project, where nothing watches it.
+        // Nothing watches some of the files outside the project that Git uses, such as the configuration.
         self.read_status(window, cx);
         let (core, id) = (self.core.clone(), self.id);
         let head = cx.background_spawn(async move { core.head(id) });
@@ -797,8 +804,9 @@ impl ProjectView {
 
     /// The changes on the screen.
     fn diff(&self) -> Option<&DiffView> {
-        match &self.tabs.get(self.front)?.shown {
-            Shown::Diff(diff) => Some(diff),
+        let tab = self.tabs.get(self.front)?;
+        match &tab.shown {
+            Shown::Diff(diff) if !tab.in_conflict => Some(diff),
             _ => None,
         }
     }
@@ -1043,7 +1051,7 @@ impl ProjectView {
             self.focus_content(window, cx);
         }
         self.settle(window, cx);
-        self.compare_front(cx);
+        self.compare_front(window, cx);
         cx.notify();
     }
 
@@ -1118,7 +1126,7 @@ impl ProjectView {
     fn tab_of(&mut self, path: RelPath, group: Option<Group>) -> usize {
         self.find_tab(&path, group).unwrap_or_else(|| {
             let mut tab = FileTab::new(path, group, self.core.settings());
-            tab.in_conflict = group.is_none() && self.conflicts.contains(&tab.path);
+            tab.in_conflict = self.conflicts.contains(&tab.path);
             self.tabs.push(tab);
             self.tabs.len() - 1
         })
@@ -1138,32 +1146,68 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ix = self.tab_of(path.clone(), Some(group));
+        let ix = self.tab_of(path, Some(group));
         self.tabs[ix].unread = false;
+        // This compares it too.
         self.bring(ix, window, cx);
-        let (core, id, large) = (self.core.clone(), self.id, self.tabs[ix].large);
-        self.tabs[ix].opening = cx.spawn_in(window, async move |this, cx| {
+        if focus {
+            self.focus_content(window, cx);
+        }
+    }
+
+    /// Compares the versions of the file on the screen. While it does, another call only makes it compare
+    /// them again, or a program that writes all the time would never let it finish.
+    fn compare_versions(&mut self, group: Group, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[self.front];
+        tab.diff_old = true;
+        if !tab.opening.is_ready() {
+            return;
+        }
+        let (core, id, path) = (self.core.clone(), self.id, tab.path.clone());
+        tab.opening = cx.spawn_in(window, async move |this, cx| {
             let background = cx.background_executor().clone();
-            let compared = diff::compare(core, id, group, path.clone(), large, &background).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let Some(ix) = this.find_tab(&path, Some(group)) else {
-                    return;
-                };
-                this.tabs[ix].large |= compared.is_ok();
-                let settings = this.core.settings();
-                let shown = &mut this.tabs[ix].shown;
-                match (shown, compared) {
-                    (Shown::Diff(diff), Ok(compared)) => diff.show(compared, cx),
-                    (shown, Ok(compared)) => {
-                        *shown = Shown::Diff(DiffView::new(compared, &settings, cx))
-                    }
-                    (shown, Err(e)) => *shown = Shown::Problem(e),
-                }
-                this.after_reading(ix, focus, window, cx);
-                this.settle(window, cx);
-                cx.notify();
-            });
+            loop {
+                let next = this.update(cx, |this, _| {
+                    let ix = this.find_tab(&path, Some(group))?;
+                    let tab = &mut this.tabs[ix];
+                    std::mem::take(&mut tab.diff_old).then_some(tab.large)
+                });
+                let Ok(Some(large)) = next else { return };
+                let (core, file) = (core.clone(), path.clone());
+                let compared = diff::compare(core, id, group, file, large, &background).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.show_diff(&path, group, compared, window, cx)
+                });
+            }
         });
+    }
+
+    fn show_diff(
+        &mut self,
+        path: &RelPath,
+        group: Group,
+        compared: Result<Compared, Error>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.find_tab(path, Some(group)) else {
+            return;
+        };
+        let lines = self.diff().and_then(|diff| diff.focus_handle(cx));
+        let in_lines = lines.is_some_and(|lines| lines.contains_focused(window, cx));
+        self.tabs[ix].large |= compared.is_ok();
+        let settings = self.core.settings();
+        match (&mut self.tabs[ix].shown, compared) {
+            (Shown::Diff(diff), Ok(compared)) => diff.show(compared, cx),
+            (shown, Ok(compared)) => *shown = Shown::Diff(DiffView::new(compared, &settings, cx)),
+            (shown, Err(e)) => *shown = Shown::Problem(e),
+        }
+        // There may be no lines anymore.
+        if in_lines {
+            self.focus_content(window, cx);
+        }
+        self.settle(window, cx);
+        cx.notify();
     }
 
     /// The keyboard goes to what `ix` shows, if the person asked for it.
@@ -1436,6 +1480,22 @@ impl ProjectView {
             let _ = view.update(cx, |view, cx| view.follow(address, window, cx));
         };
         match &tab.shown {
+            _ if tab.in_conflict && tab.group.is_some() => {
+                let path = tab.path.clone();
+                let open = cx.listener(move |this, _, window, cx| {
+                    this.open_file(path.clone(), None, true, window, cx)
+                });
+                message(
+                    text::diff_in_conflict(&name),
+                    text::DIFF_IN_CONFLICT_HINT,
+                    cx,
+                )
+                .child(
+                    Button::new("view-file")
+                        .label(text::VIEW_FILE)
+                        .on_click(open),
+                )
+            }
             Shown::Nothing => div(),
             Shown::Problem(e @ (Error::Large(_) | Error::ManyChanges { .. })) => {
                 let (title, open) = match e {

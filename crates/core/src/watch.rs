@@ -1,6 +1,7 @@
 //! Says what changed on the disk (docs/spec.md, C9). It reports paths and reads no content.
 
-use crate::path::RelPath;
+use crate::git;
+use crate::path::{RelPath, local};
 use notify::{Config, ErrorKind, Event, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -49,22 +50,7 @@ impl Changes {
     fn add(&mut self, path: &Path) {
         let git = path.iter().position(|name| name == ".git");
         if let Some(depth) = git {
-            // Git writes here all the time. Only these change what it ignores or lists as changed.
-            let inside: PathBuf = path.iter().skip(depth + 1).collect();
-            let files = [
-                "",
-                "HEAD",
-                "index",
-                "config",
-                "config.worktree",
-                "packed-refs",
-                "info/exclude",
-                "info/attributes",
-            ];
-            // A commit may change only the file of its branch.
-            let is_branch =
-                inside.starts_with("refs/heads") && inside.extension().is_none_or(|e| e != "lock");
-            if is_branch || files.iter().any(|f| inside == Path::new(f)) {
+            if matters(&path.iter().skip(depth + 1).collect::<PathBuf>()) {
                 self.paths.insert(path.iter().take(depth).collect());
             }
             return;
@@ -78,6 +64,51 @@ impl Changes {
     }
 }
 
+/// Git writes in its folder all the time. Only some files there change what it ignores or lists as changed.
+fn matters(inside: &Path) -> bool {
+    let files = [
+        "",
+        "HEAD",
+        "index",
+        "config",
+        "config.worktree",
+        "packed-refs",
+        "info/exclude",
+        "info/attributes",
+    ];
+    // A commit may change only the file of its branch.
+    let is_branch =
+        inside.starts_with("refs/heads") && inside.extension().is_none_or(|e| e != "lock");
+    is_branch || files.iter().any(|f| inside == Path::new(f))
+}
+
+/// The folders of Git outside the project, when it is a worktree or is inside a repository.
+fn git_outside(root: &Path) -> Vec<PathBuf> {
+    // What is wrong with the repository shows in Changes.
+    let Ok(Some(repo)) = git::find(root) else {
+        return vec![];
+    };
+    // They have no links by now, and this is the name that the system reports.
+    let real = [repo.git_dir, repo.common_dir].map(|dir| dir.canonicalize());
+    let mut dirs: Vec<_> = real.into_iter().flatten().collect();
+    dirs.dedup();
+    dirs.retain(|dir| !dir.starts_with(root));
+    dirs
+}
+
+/// Only where the files that matter are: on Linux, each folder of `objects` would take one more watch.
+fn places(git_dir: &Path) -> impl Iterator<Item = (PathBuf, RecursiveMode)> {
+    let inside = [
+        ("info", RecursiveMode::NonRecursive),
+        ("refs/heads", RecursiveMode::Recursive),
+    ];
+    let inside = inside.map(|(name, mode)| (git_dir.join(name), mode));
+    // A link may lead to the whole disk.
+    let is_real = |dir: &Path| local(dir).is_ok_and(|real| real == dir && real.is_dir());
+    let inside = inside.into_iter().filter(move |(dir, _)| is_real(dir));
+    std::iter::once((git_dir.to_path_buf(), RecursiveMode::NonRecursive)).chain(inside)
+}
+
 #[derive(Default)]
 struct State {
     changes: Changes,
@@ -85,10 +116,11 @@ struct State {
     waker: Option<Waker>,
 }
 
-/// Watches a project until it is dropped.
+/// Watches a project until it is dropped, and also its `.git` when that is outside the project folder.
 ///
-/// shortcut: a `.git` outside the project folder is not watched, so what it ignores and the list of changes
-/// update with the next change in the project, or when the window becomes active. Watch it too (G6).
+/// shortcut: other files outside the project, such as the `.gitignore` above a subfolder, are not watched, nor
+/// is a repository created above it later. Both count when the window becomes active. Watch them if that is
+/// not enough.
 pub struct Watch {
     state: Arc<Mutex<State>>,
     _watcher: Option<RecommendedWatcher>,
@@ -107,20 +139,26 @@ impl Watch {
             .with_event_kinds(EventKindMask::CORE)
             // A link may point outside the project, or to another computer.
             .with_follow_symlinks(false);
+        let git = git_outside(root);
+        let mut all = vec![(root.to_path_buf(), RecursiveMode::Recursive)];
+        all.extend(git.iter().flat_map(|dir| places(dir)));
         let (seen, base) = (state.clone(), root.to_path_buf());
-        let handler = move |event| add_event(&mut lock(&seen), &base, event);
+        let handler = move |event| add_event(&mut lock(&seen), &base, &git, event);
         let mut watcher = RecommendedWatcher::new(handler, config).ok();
-        let watching = watcher
-            .as_mut()
-            .map(|w| w.watch(root, RecursiveMode::Recursive));
-        if !matches!(watching, Some(Ok(()))) {
+        let watch = |w: &mut RecommendedWatcher| -> Vec<_> {
+            let refused = all
+                .iter()
+                .filter_map(|(dir, mode)| w.watch(dir, *mode).err());
+            refused.collect()
+        };
+        let refused = watcher.as_mut().map(watch);
+        if refused.as_ref().is_none_or(|errors| !errors.is_empty()) {
             lock(&state).partial = true;
         }
         // At the limit of the system, keeping the watches would leave none for other programs. After any
         // other error, such as a folder without permission, the rest is still watched.
-        if let Some(Err(e)) = watching
-            && matches!(e.kind, ErrorKind::MaxFilesWatch)
-        {
+        let mut refused = refused.iter().flatten();
+        if refused.any(|e| matches!(e.kind, ErrorKind::MaxFilesWatch)) {
             watcher = None;
         }
         Self {
@@ -170,13 +208,20 @@ fn wake(state: &mut State) {
     }
 }
 
-fn add_event(state: &mut State, root: &Path, event: notify::Result<Event>) {
+/// `git` has the folders of Git outside `root`.
+fn add_event(state: &mut State, root: &Path, git: &[PathBuf], event: notify::Result<Event>) {
     match event {
         Ok(event) if !event.need_rescan() => {
             for path in &event.paths {
-                match path.strip_prefix(root) {
-                    Ok(path) => state.changes.add(path),
-                    Err(_) => state.changes = Changes::everything(),
+                if let Ok(path) = path.strip_prefix(root) {
+                    state.changes.add(path);
+                    continue;
+                }
+                // The one of a worktree is inside the one of its repository.
+                let inside = git.iter().filter_map(|dir| path.strip_prefix(dir).ok());
+                let inside: Vec<_> = inside.collect();
+                if inside.is_empty() || inside.into_iter().any(matters) {
+                    state.changes = Changes::everything();
                 }
             }
         }
@@ -252,7 +297,7 @@ mod tests {
             (Err(refused), true),
         ] {
             let mut state = State::default();
-            add_event(&mut state, root, event);
+            add_event(&mut state, root, &[], event);
             assert_eq!(state.changes, Changes::everything());
             assert_eq!(state.partial, partial);
         }

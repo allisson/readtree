@@ -83,6 +83,11 @@ pub const NOT_WRAPPED: &str =
 pub const CONFLICT: &str = "In conflict. The marked lines separate the versions. Resolve it in another program, because Readtree only reads files.";
 /// Such as when one side deleted the file, or after someone resolved it without telling Git.
 pub const CONFLICT_WITHOUT_LINES: &str = "In conflict, but nothing in the file separates the versions. Resolve it in another program, because Readtree only reads files.";
+pub const DIFF_IN_CONFLICT_HINT: &str =
+    "Git keeps more than one version of it now. View the file to see them.";
+pub fn diff_in_conflict(name: &str) -> String {
+    format!("{name} is in conflict")
+}
 pub const UNIFIED: &str = "Unified";
 pub const SIDE_BY_SIDE: &str = "Side by side";
 pub const VIEW_FILE: &str = "View file";
