@@ -343,6 +343,55 @@ fn a_change_opens_its_diff() {
 }
 
 #[test]
+fn a_diff_that_is_large_or_not_text_says_so() {
+    let dir = TempDir::new("large-diff");
+    let home = TempDir::new("large-diff-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    fs::write(repo.join("a.bin"), [0; 1234]).unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    fs::write(repo.join("a.bin"), [0; 1]).unwrap();
+    fs::write(repo.join("many.txt"), "line\n".repeat(5_001)).unwrap();
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:tab label:Changes");
+    let row = "listitem label:'Unstaged: many.txt, Untracked'";
+    app.until(&format!("find role:{row}"), |e| !e.is_null());
+    let picture = |app: &mut App, name: &str| {
+        if let Ok(folder) = std::env::var("DIFF_PICTURES") {
+            app.tell("wait 500");
+            app.tell(&format!("screenshot {folder}/{name}.png"));
+        }
+    };
+    app.tell("click role:listitem label:'Unstaged: a.bin, Modified'");
+    app.until("find role:group", |e| {
+        e["label"] == "It is a binary file, or was one. Old size: 1,234 bytes. New size: 1 byte."
+    });
+    picture(&mut app, "not-text");
+
+    let button = "find role:button label:'Show diff'";
+    app.tell(&format!("click role:{row}"));
+    app.until(button, |e| !e.is_null());
+    picture(&mut app, "large");
+    app.tell("click role:button label:'Show diff'");
+    app.until("find role:group", |e| {
+        e["label"] == "5,001 lines added, 0 removed"
+    });
+    app.until(button, Value::is_null);
+    // The tab does not ask again.
+    app.tell(&format!("click role:{row}"));
+    app.tell("wait 1000");
+    assert_eq!(app.tell(button)["count"], 0);
+}
+
+#[test]
 fn the_keyboard_goes_from_change_to_change() {
     let dir = TempDir::new("next");
     let home = TempDir::new("next-home");

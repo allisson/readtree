@@ -97,7 +97,7 @@ struct FileTab {
     group: Option<Group>,
     /// It comes from the last session, and is read only when it comes to the screen.
     unread: bool,
-    /// It may be a large file: the person agreed to it, or it grew after it opened.
+    /// It may be a large file or diff: the person agreed to it, or it grew after it opened.
     large: bool,
     shown: Shown,
     /// Only for Markdown. The editor in `shown` has the same text.
@@ -1058,6 +1058,7 @@ impl ProjectView {
                 let Some(ix) = this.find_tab(&path, Some(group)) else {
                     return;
                 };
+                this.tabs[ix].large |= compared.is_ok();
                 let shown = &mut this.tabs[ix].shown;
                 match (shown, compared) {
                     (Shown::Diff(diff), Ok(compared)) => diff.show(compared, cx),
@@ -1341,15 +1342,19 @@ impl ProjectView {
         };
         match &tab.shown {
             Shown::Nothing => div(),
-            Shown::Problem(e @ Error::Large(_)) => {
-                message(text::large_file(&name), text::error(e), cx).child(
+            Shown::Problem(e @ (Error::Large(_) | Error::ManyChanges { .. })) => {
+                let (title, open) = match e {
+                    Error::Large(_) => (text::large_file(&name), text::OPEN_ANYWAY),
+                    _ => (text::large_diff(&name), text::SHOW_DIFF),
+                };
+                message(title, text::error(e), cx).child(
                     Button::new("open-anyway")
-                        .label(text::OPEN_ANYWAY)
+                        .label(open)
                         .on_click(cx.listener(|this, _, window, cx| this.open_anyway(window, cx))),
                 )
             }
             Shown::Problem(e) => message(text::cannot_open(Some(&name)), text::error(e), cx),
-            Shown::Diff(diff) => diff.view(&settings, cx),
+            Shown::Diff(diff) => diff.view(&name, &settings, cx),
             Shown::File(state, problem) => v_flex()
                 .size_full()
                 .children(problem.as_ref().map(|e| {

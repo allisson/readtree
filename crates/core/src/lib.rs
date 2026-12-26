@@ -22,7 +22,7 @@ mod status;
 mod watch;
 
 pub use conflict::conflict_lines;
-pub use diff::FileDiff;
+pub use diff::{FileDiff, NotText};
 pub use find::Files;
 pub use git::Head;
 pub use handover::Given;
@@ -67,6 +67,11 @@ pub enum Error {
     Large(u64),
     /// Over [`MAX_FILE_BYTES`].
     TooLarge(u64),
+    /// Too many lines of a file changed, and nobody agreed to open the diff.
+    ManyChanges {
+        added: u32,
+        removed: u32,
+    },
     /// An object of Git is not on this computer, as in a partial clone. Nothing downloads it.
     MissingObject,
     /// Comparing the file needs a program that the repository names, and the app does not run it.
@@ -179,7 +184,7 @@ impl Core {
     }
 
     /// Compares the two versions of a file that `status` lists in `group`. `large` says that the person
-    /// agreed to open a large one.
+    /// agreed to open a large file, or one with many changes.
     pub fn diff(
         &self,
         id: ProjectId,
@@ -187,7 +192,7 @@ impl Core {
         file: &RelPath,
         large: bool,
     ) -> Result<FileDiff, Error> {
-        diff::diff(&self.roots(id).0, group, file, read::limit(large))
+        diff::diff(&self.roots(id).0, group, file, large)
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops
