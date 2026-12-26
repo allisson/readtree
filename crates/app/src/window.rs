@@ -48,7 +48,7 @@ actions!(
 );
 
 /// White is readable on all of them, in both themes.
-const COLORS: [u32; 6] = [0x1d5c8a, 0x8a3a5e, 0x59651c, 0x8f3f12, 0x2f6660, 0x5b4a8a];
+pub const COLORS: [u32; 6] = [0x1d5c8a, 0x8a3a5e, 0x59651c, 0x8f3f12, 0x2f6660, 0x5b4a8a];
 
 /// Goes to a project by its place in the sidebar, from zero.
 #[derive(Clone, PartialEq, Action)]
@@ -621,12 +621,17 @@ impl Main {
                         .size(px(34.))
                         .justify_center()
                         .rounded(cx.theme().radius)
-                        .bg(rgb(COLORS[project.color % COLORS.len()]))
-                        .text_color(gpui::white())
+                        .map(|tile| match missing {
+                            true => tile
+                                .bg(cx.theme().muted)
+                                .text_color(cx.theme().muted_foreground),
+                            false => tile
+                                .bg(rgb(COLORS[project.color % COLORS.len()]))
+                                .text_color(gpui::white()),
+                        })
                         .when(active, |tile| {
                             tile.border_2().border_color(cx.theme().foreground)
                         })
-                        .when(missing, |tile| tile.opacity(0.5))
                         .child(letter),
                 )
                 .children(name_on_focus);
@@ -753,8 +758,6 @@ fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) {
         theme.mono_font_size = px(settings.text_size.into());
         // GPUI Kit changes its own for another one if the system does not have it.
         theme.mono_font_family = code_font.unwrap_or(TypographyTokens::default().mono);
-        // The one of GPUI Kit is too close to the background in the dark theme.
-        theme.table_head_foreground = theme.foreground;
     });
 }
 
@@ -819,6 +822,8 @@ impl Render for Main {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .track_focus(&self.focus)
+            // Around the bars too, so that Esc closes the settings from any button.
+            .when(self.in_settings, |window| window.key_context("Settings"))
             .on_action(cx.listener(Self::on_open_project))
             .on_action(
                 cx.listener(|this, _: &CloseProject, window, cx| this.close_project(window, cx)),

@@ -40,6 +40,38 @@ fn choose(app: &mut App, button: &str, option: &str) {
 }
 
 #[test]
+fn the_keyboard_closes_the_settings_and_scrolls_the_shortcuts() {
+    let (dir, home) = (TempDir::new("keyboard"), TempDir::new("keyboard-home"));
+    let mut app = start(&home, &[&dir.0]);
+    let settings = format!("key {KEY}-,");
+    let close = "find role:button label:'Close settings'";
+    app.until("find role:tree", |e| !e.is_null());
+
+    // From a button out of the settings too, where Tab goes after the last section.
+    app.tell(&settings);
+    app.until(close, |e| !e.is_null());
+    app.tell("wait 200");
+    app.tell("key end");
+    app.tell("key tab");
+    app.until(close, |e| e["focused"] == true);
+    app.tell("key escape");
+    app.until(close, Value::is_null);
+
+    // The list does not fit, and has nothing for Tab to stop at.
+    app.tell("resize 760 380");
+    app.tell(&settings);
+    app.until(close, |e| !e.is_null());
+    app.tell("wait 200");
+    app.tell("key end");
+    let first = "find role:group label:'Go to file'";
+    let top = app.until(first, |e| !e.is_null());
+    app.tell("key pagedown");
+    app.until(first, |e| e.is_null() || at(e, "y") < at(&top, "y"));
+    app.tell("key pageup");
+    app.until(first, |e| !e.is_null() && at(e, "y") == at(&top, "y"));
+}
+
+#[test]
 fn the_settings_apply_at_once_and_stay() {
     let dir = TempDir::new("settings");
     let home = TempDir::new("settings-home");

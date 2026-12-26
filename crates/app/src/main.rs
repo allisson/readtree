@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod changes;
+mod colors;
 mod diff;
 mod document;
 mod go_to;
@@ -45,6 +46,7 @@ fn main() {
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        colors::install(cx);
         let projects = [
             main_key!("1"),
             main_key!("2"),
