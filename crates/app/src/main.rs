@@ -1,6 +1,7 @@
 // Without this, Windows opens a console next to the window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod changes;
 mod document;
 mod go_to;
 mod heading;

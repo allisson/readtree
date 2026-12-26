@@ -153,7 +153,7 @@ fn the_footer_follows_the_branch() {
 }
 
 #[test]
-fn the_changes_panel_explains_a_folder_without_git() {
+fn the_changes_panel_follows_the_repository() {
     let dir = TempDir::new("changes");
     let home = TempDir::new("changes-home");
     let [plain, other] = ["plain", "other"].map(|name| dir.0.join(name));
@@ -179,9 +179,6 @@ fn the_changes_panel_explains_a_folder_without_git() {
     app.until("find role:tree", Value::is_null);
     // Reading still works.
     assert_eq!(app.tell(editor)["elements"][0]["value"], "text");
-    if let Ok(picture) = std::env::var("CHANGES_PICTURE") {
-        app.tell(&format!("screenshot {picture}"));
-    }
 
     // Each project keeps its own panel, and shortcuts work after coming back to it.
     app.tell("click role:button label:other");
@@ -196,7 +193,27 @@ fn the_changes_panel_explains_a_folder_without_git() {
     // The folder becomes a repository, and then one that cannot be read.
     app.tell("click role:tab label:Changes");
     git(&plain, &["init", "-q", "-b", "main"]);
-    says(&mut app, "This version does not list");
+    let row = "find role:listitem";
+    app.until(row, |e| e["label"] == "Unstaged: file.txt, Untracked");
+    git(&plain, &["add", "file.txt"]);
+    git(&plain, &["commit", "-q", "-m", "first"]);
+    says(&mut app, "No changes since the last commit.");
+    app.until(row, Value::is_null);
+    // The arrows go from one group to the next, and Enter opens the file and keeps the keyboard here.
+    fs::write(plain.join("staged.txt"), "staged").unwrap();
+    git(&plain, &["add", "staged.txt"]);
+    fs::write(plain.join("file.txt"), "changed").unwrap();
+    app.until(row, |e| e["label"] == "Unstaged: file.txt, Modified");
+    let staged = "find role:listitem label:'Staged: staged.txt, Added'";
+    app.until(staged, |e| !e.is_null());
+    app.tell("click role:tab label:Changes");
+    app.tell("key tab down enter");
+    app.until(editor, |e| e["value"] == "changed");
+    app.tell("key down enter");
+    app.until(editor, |e| e["value"] == "staged");
+    if let Ok(picture) = std::env::var("CHANGES_PICTURE") {
+        app.tell(&format!("screenshot {picture}"));
+    }
     fs::write(plain.join(".git/HEAD"), "ref: refs/heads/.invalid\n").unwrap();
     says(&mut app, "The Git repository could not be read.");
 }

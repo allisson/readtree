@@ -9,12 +9,14 @@ mod git;
 mod handover;
 mod image;
 mod nesting;
+mod objects;
 mod path;
 mod read;
 mod remote;
 mod search;
 mod session;
 mod settings;
+mod status;
 mod watch;
 
 pub use find::Files;
@@ -28,6 +30,7 @@ pub use remote::RemoteImage;
 pub use search::{Found, Hit, Progress, Search};
 pub use session::{Opened, Session};
 pub use settings::{LineHeight, Settings, TEXT_SIZES, Theme};
+pub use status::{Change, ChangeKind, Group, Status};
 pub use watch::{Changes, Watch};
 
 use std::fs::File;
@@ -60,6 +63,10 @@ pub enum Error {
     Large(u64),
     /// Over [`MAX_FILE_BYTES`].
     TooLarge(u64),
+    /// An object of Git is not on this computer, as in a partial clone. Nothing downloads it.
+    MissingObject,
+    /// The repository has a format that the app cannot read yet.
+    UnsupportedRepository,
     Other(String),
 }
 
@@ -157,6 +164,12 @@ impl Core {
     /// The branch or the commit of the repository that has the project. `None` without Git.
     pub fn head(&self, id: ProjectId) -> Result<Option<Head>, Error> {
         git::head(&self.roots(id).0)
+    }
+
+    /// What changed in the project since the last commit. `None` without Git. It takes time in a large
+    /// repository.
+    pub fn status(&self, id: ProjectId) -> Result<Option<Status>, Error> {
+        status::status(&self.roots(id).0)
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops

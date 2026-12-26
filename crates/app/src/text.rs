@@ -1,6 +1,6 @@
 //! Every text of the interface, in one place, to translate later (docs/spec.md, S3).
 
-use readtree_core::{Error, Head, MAX_FILE_BYTES, Progress};
+use readtree_core::{ChangeKind, Error, Group, Head, MAX_FILE_BYTES, Progress, Status};
 
 pub const APP: &str = "Readtree";
 pub const QUIT: &str = "Quit Readtree";
@@ -121,14 +121,52 @@ pub fn head(head: &Result<Head, Error>) -> String {
     }
 }
 
-/// What the Changes panel says without a list. The head is the one of the repository, if there is one.
-pub fn changes(head: Option<&Result<Head, Error>>) -> &'static str {
-    match head {
-        None => "This folder is not a Git repository. You can still read its files as usual.",
-        Some(Ok(_)) => "This version does not list the changes of a repository yet.",
-        Some(Err(_)) => {
-            "The Git repository could not be read. You can still read its files as usual."
+/// What the Changes panel says besides the list.
+pub fn changes(read: &Result<Option<Status>, Error>) -> Option<&'static str> {
+    match read {
+        Ok(None) => {
+            Some("This folder is not a Git repository. You can still read its files as usual.")
         }
+        Ok(Some(status)) => match (status.is_part, status.changes.is_empty()) {
+            (false, false) => None,
+            (false, true) => Some("No changes since the last commit."),
+            (true, false) => {
+                Some("This folder is part of a larger repository. Only the changes in it show.")
+            }
+            (true, true) => {
+                Some("No changes in this folder, which is part of a larger repository.")
+            }
+        },
+        Err(Error::UnsupportedRepository) => Some(
+            "The format of this Git repository is not supported yet. You can still read its files as usual.",
+        ),
+        Err(Error::MissingObject) => Some(
+            "Part of the Git data is not on this computer, and Readtree never downloads it. You can still read the files as usual.",
+        ),
+        Err(_) => {
+            Some("The Git repository could not be read. You can still read its files as usual.")
+        }
+    }
+}
+
+pub fn group(group: Group) -> &'static str {
+    match group {
+        Group::Conflict => "In conflict",
+        Group::Unstaged => "Unstaged",
+        Group::Staged => "Staged",
+    }
+}
+
+/// The letter that Git uses, and what it means.
+pub fn change(kind: ChangeKind) -> (&'static str, &'static str) {
+    match kind {
+        ChangeKind::Modified => ("M", "Modified"),
+        ChangeKind::Added => ("A", "Added"),
+        ChangeKind::Deleted => ("D", "Deleted"),
+        ChangeKind::Type => ("T", "Type changed"),
+        ChangeKind::Untracked => ("U", "Untracked"),
+        ChangeKind::Conflict => ("C", "In conflict"),
+        ChangeKind::NotCompared => ("Could not compare", "Could not compare"),
     }
 }
 
@@ -224,6 +262,8 @@ pub fn error(e: &Error) -> String {
                 megabytes(bytes)
             )
         }
+        Error::MissingObject => "Part of the Git data is not on this computer.".into(),
+        Error::UnsupportedRepository => "The format of its Git repository is not supported.".into(),
         Error::Other(message) => message.clone(),
     }
 }

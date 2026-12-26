@@ -187,6 +187,11 @@ pub fn build(base: &Path) -> PathBuf {
         ("git-file", ".git", format!("gitdir: {share}")),
         ("git-common", ".git/commondir", share.clone()),
         (
+            "git-borrowed",
+            ".git/objects/info/alternates",
+            share.clone(),
+        ),
+        (
             "git-config",
             ".git/config",
             format!("[core]\nexcludesFile = {}/x", share.replace('\\', "/")),
@@ -199,8 +204,9 @@ pub fn build(base: &Path) -> PathBuf {
     ] {
         let file = project.join("src/traps").join(name).join(file);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        if file.parent().unwrap().ends_with(".git") {
-            fs::write(file.with_file_name("HEAD"), "ref: refs/heads/main\n").unwrap();
+        if !file.ends_with(".git") {
+            let head = project.join("src/traps").join(name).join(".git/HEAD");
+            fs::write(head, "ref: refs/heads/main\n").unwrap();
         }
         fs::write(file, text).unwrap();
     }
@@ -208,9 +214,15 @@ pub fn build(base: &Path) -> PathBuf {
         ("rules-link", ".gitignore", false),
         ("git-link", ".git", true),
         ("git-head", ".git/HEAD", false),
+        ("git-objects", ".git/objects", true),
+        ("git-pack", ".git/objects/pack", true),
+        ("git-object", ".git/objects/00", true),
     ] {
         let dir = project.join("src/traps").join(name);
         fs::create_dir_all(dir.join(target).parent().unwrap()).unwrap();
+        if target.starts_with(".git/objects") {
+            fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        }
         link(&share, &dir.join(target), folder);
     }
     #[cfg(unix)]

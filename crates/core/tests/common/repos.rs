@@ -46,8 +46,8 @@ fn address(path: &Path) -> String {
     format!("file:///{}", path.trim_start_matches('/'))
 }
 
-/// Git itself writes `a.txt`, so the index has its size with CRLF. With another size, Git says that a
-/// file changed without a look at its content, unless the file is as new as the index.
+/// Git itself writes `a.txt`, so the index has its size with CRLF. With another size, older versions of
+/// Git, such as 2.47, say that a file changed without a look at its content.
 fn checkout_crlf(dir: &Path) {
     fs::remove_file(dir.join("a.txt")).unwrap();
     git(dir, &["checkout", "-q", "--", "a.txt"]);
@@ -372,6 +372,60 @@ pub fn build(base: &Path) -> Vec<Repo> {
     commit(&dir.join("inner"));
     write(&dir, "inner/new.txt", "n\n");
     add("nested", &dir, &["unstaged U inner/"]);
+
+    let dir = repo(
+        "replaced",
+        &[
+            ("a.txt", b"a\n"),
+            ("folder/b.txt", b"b\n"),
+            ("other/b.txt", b"b\n"),
+            ("ignored/tracked.txt", b"t\n"),
+            ("ignored/same.txt", b"s\n"),
+            ("trusted.txt", b"t\n"),
+        ],
+    );
+    write(&dir, ".git/info/exclude", "/ignored/\n");
+    git(&dir, &["update-index", "--assume-unchanged", "trusted.txt"]);
+    write(&dir, "trusted.txt", "changed\n");
+    fs::remove_file(dir.join("a.txt")).unwrap();
+    write(&dir, "a.txt/inside.txt", "i\n");
+    // The same file is still there through the link, and for Git it is gone.
+    fs::remove_dir_all(dir.join("folder")).unwrap();
+    link("other", &dir.join("folder"), true);
+    write(&dir, "ignored/tracked.txt", "changed\n");
+    write(&dir, "ignored/new.txt", "n\n");
+    fs::create_dir(dir.join("empty")).unwrap();
+    let changes = [
+        "unstaged D a.txt",
+        "unstaged D folder/b.txt",
+        "unstaged M ignored/tracked.txt",
+        "unstaged U a.txt/inside.txt",
+        "unstaged U folder",
+    ];
+    add("replaced", &dir, &changes);
+
+    // The rules of one folder win over the ones above. The ones that are not on the disk come from the index.
+    let dir = repo(
+        "attributes",
+        &[
+            (".gitattributes", b"*.txt text eol=crlf\n"),
+            ("a.txt", b"one\ntwo\n"),
+            ("raw/.gitattributes", b"*.txt -text\n"),
+            ("raw/a.txt", b"a\n"),
+            ("gone/.gitattributes", b"*.txt -text\n"),
+            ("gone/a.txt", b"a\n"),
+        ],
+    );
+    checkout_crlf(&dir);
+    write(&dir, "raw/a.txt", "a\r\n");
+    write(&dir, "gone/a.txt", "a\r\n");
+    fs::remove_file(dir.join("gone/.gitattributes")).unwrap();
+    let changes = [
+        "unstaged D gone/.gitattributes",
+        "unstaged M gone/a.txt",
+        "unstaged M raw/a.txt",
+    ];
+    add("attributes", &dir, &changes);
 
     let dir = repo(
         "not-text",

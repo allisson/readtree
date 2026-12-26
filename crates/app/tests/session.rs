@@ -300,6 +300,13 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell(&format!("key {key}-shift-f"));
     app.tell("key tab space");
     app.until("find role:listitem", Value::is_null);
+    // The changes of the repository, with its traps. `main.rs` changed after the commit.
+    app.tell("click role:tab label:Changes");
+    app.until("find role:listitem", |e| {
+        e["label"] == "Unstaged: .hidden, Untracked"
+    });
+    app.tell("key tab up enter");
+    app.tell("wait 500");
     app.tell("click role:tab label:Files");
     app.until("find role:treeitem label:main.rs", |e| !e.is_null());
 

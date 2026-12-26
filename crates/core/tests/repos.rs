@@ -1,4 +1,5 @@
-//! Checks with the real Git that each test repository has the case it was made for.
+//! Checks with the real Git that each test repository has the case it was made for, and that the core lists
+//! the same changes (docs/spec.md, G3 and G4).
 //! One test in its own process, because it changes the environment.
 
 #[allow(dead_code)]
@@ -7,7 +8,34 @@ mod common;
 mod repos;
 
 use common::{TempDir, snapshot};
-use readtree_core::{Core, Head, RelPath};
+use readtree_core::{ChangeKind, Core, Error, Group, Head, ProjectId, RelPath};
+use std::collections::BTreeSet;
+
+/// The list of the core, written like the one of Git.
+fn listed(core: &Core, id: ProjectId) -> Result<BTreeSet<String>, Error> {
+    let changes = core.status(id)?.unwrap().changes;
+    let line = |c: &readtree_core::Change| {
+        let group = match c.group {
+            Group::Conflict => "conflict",
+            Group::Unstaged => "unstaged",
+            Group::Staged => "staged",
+        };
+        let kind = match c.kind {
+            ChangeKind::Modified => "M",
+            ChangeKind::Added => "A",
+            ChangeKind::Deleted => "D",
+            ChangeKind::Type => "T",
+            ChangeKind::Untracked => "U",
+            ChangeKind::Conflict => "C",
+            ChangeKind::NotCompared => "?",
+        };
+        let end = if c.is_folder { "/" } else { "" };
+        format!("{group} {kind} {}{end}", c.path)
+    };
+    let lines: BTreeSet<_> = changes.iter().map(line).collect();
+    assert_eq!(lines.len(), changes.len(), "something is there twice");
+    Ok(lines)
+}
 
 #[test]
 fn each_repository_has_its_case() {
@@ -15,13 +43,23 @@ fn each_repository_has_its_case() {
     let all = repos::build(&base.0);
     let before = snapshot(&base.0);
     for repo in &all {
-        let expected = repo.changes.iter().map(|c| c.to_string()).collect();
+        let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
 
         // The files can be read in all of them, and the branch in all that the core supports.
         let core = Core::default();
         let id = core.open_picked(&repo.folder).unwrap();
         assert!(!core.list(id, &RelPath::root()).unwrap().is_empty());
+        let list = listed(&core, id);
+        match repo.name {
+            "reftable" | "sha256-reftable" => assert_eq!(list, Err(Error::UnsupportedRepository)),
+            // The accepted difference: comparing them needs the program.
+            "filter" => {
+                let expected = ["unstaged ? changed.up", "unstaged ? touched.up"];
+                assert_eq!(list, Ok(expected.map(String::from).into()));
+            }
+            name => assert_eq!(list, Ok(expected), "{name}"),
+        }
         let head = core.head(id);
         match repo.name {
             "reftable" | "sha256-reftable" => assert!(head.is_err()),

@@ -49,10 +49,22 @@ impl Changes {
     fn add(&mut self, path: &Path) {
         let git = path.iter().position(|name| name == ".git");
         if let Some(depth) = git {
-            // Git writes here all the time. Only these change what it ignores.
+            // Git writes here all the time. Only these change what it ignores or lists as changed.
             let inside: PathBuf = path.iter().skip(depth + 1).collect();
-            let rules = ["", "HEAD", "index", "config", "info/exclude"];
-            if rules.iter().any(|r| inside == Path::new(r)) {
+            let files = [
+                "",
+                "HEAD",
+                "index",
+                "config",
+                "config.worktree",
+                "packed-refs",
+                "info/exclude",
+                "info/attributes",
+            ];
+            // A commit may change only the file of its branch.
+            let is_branch =
+                inside.starts_with("refs/heads") && inside.extension().is_none_or(|e| e != "lock");
+            if is_branch || files.iter().any(|f| inside == Path::new(f)) {
                 self.paths.insert(path.iter().take(depth).collect());
             }
             return;
@@ -75,8 +87,8 @@ struct State {
 
 /// Watches a project until it is dropped.
 ///
-/// shortcut: a `.git` outside the project folder is not watched, so what it ignores updates with the next
-/// change in the project. Watch it too when the changes of Git show on the screen (G6).
+/// shortcut: a `.git` outside the project folder is not watched, so what it ignores and the list of changes
+/// update with the next change in the project, or when the window becomes active. Watch it too (G6).
 pub struct Watch {
     state: Arc<Mutex<State>>,
     _watcher: Option<RecommendedWatcher>,
@@ -204,11 +216,13 @@ mod tests {
     }
 
     #[test]
-    fn only_the_rules_of_git_matter_in_its_folder() {
+    fn only_some_files_of_git_matter_in_its_folder() {
         for noise in [
             ".git/index.lock",
             ".git/objects/ab/cd",
             "sub/.git/logs/HEAD",
+            ".git/refs/heads/main.lock",
+            ".git/refs/remotes/origin/main",
         ] {
             assert!(after(&[noise]).is_empty(), "{noise}");
         }
@@ -216,6 +230,8 @@ mod tests {
             "sub/.git",
             "sub/.git/index",
             "sub/.git/info/exclude",
+            "sub/.git/refs/heads/a/b",
+            "sub/.git/packed-refs",
             "sub/.gitignore",
         ] {
             let changes = after(&[rules]);

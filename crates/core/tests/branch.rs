@@ -4,7 +4,7 @@
 mod common;
 
 use common::{TempDir, git, snapshot};
-use readtree_core::{Core, Error, Head};
+use readtree_core::{Core, Error, Head, Status};
 use std::fs;
 use std::path::Path;
 
@@ -12,6 +12,11 @@ fn head(folder: &Path) -> Result<Option<Head>, Error> {
     let core = Core::default();
     let id = core.open_picked(folder).unwrap();
     core.head(id)
+}
+
+fn status(folder: &Path) -> Result<Option<Status>, Error> {
+    let core = Core::default();
+    core.status(core.open_picked(folder).unwrap())
 }
 
 fn branch(name: &str) -> Result<Option<Head>, Error> {
@@ -79,5 +84,28 @@ fn hostile_repositories_have_no_branch() {
     for name in ["git-file", "git-common", "git-link", "git-head"] {
         let folder = project.join("src/traps").join(name);
         assert_eq!(head(&folder), Err(Error::Outside), "{name}");
+        assert_eq!(status(&folder), Err(Error::Outside), "{name}");
     }
+    for name in [
+        "git-config",
+        "git-borrowed",
+        "git-objects",
+        "git-pack",
+        "git-object",
+    ] {
+        let folder = project.join("src/traps").join(name);
+        assert_eq!(status(&folder), Err(Error::Outside), "{name}");
+    }
+    #[cfg(unix)]
+    assert_eq!(
+        status(&project.join("src/traps/git-pipe")),
+        Err(Error::NotAFile)
+    );
+    // For the project, each one is a repository inside it, and is not opened to list the changes.
+    let changes = status(&project).unwrap().unwrap().changes;
+    let is_there = |name: &str| changes.iter().any(|c| c.is_folder && c.path.name() == name);
+    assert!(
+        is_there("git-file") && is_there("git-objects"),
+        "{changes:?}"
+    );
 }
