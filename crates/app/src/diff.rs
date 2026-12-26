@@ -196,7 +196,7 @@ impl DiffView {
                 .font_features(settings::font_features(settings))
                 .border_0()
                 .into_any_element(),
-            None => project::message(text::NO_CHANGED_LINES, text::NO_CHANGED_LINES_HINT, cx)
+            None => project::message(text::no_changed_lines(), text::no_changed_lines_hint(), cx)
                 .into_any_element(),
         };
         v_flex()
@@ -204,7 +204,7 @@ impl DiffView {
             .children(mode)
             .when(settings.wrap_lines && self.now.long_line, |diff| {
                 diff.child(project::banner(
-                    Alert::info("not-wrapped", text::NOT_WRAPPED),
+                    Alert::info("not-wrapped", text::not_wrapped()),
                     cx,
                 ))
             })

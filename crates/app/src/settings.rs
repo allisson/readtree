@@ -16,7 +16,7 @@ use gpui_kit::component::setting::{
     Settings as SettingsView, SettingsState,
 };
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use readtree_core::{Core, LineHeight, Settings, TEXT_SIZES, Theme};
+use readtree_core::{Core, Language, LineHeight, Settings, TEXT_SIZES, Theme};
 use std::sync::Arc;
 
 /// No computer has it, so it shows which font the system uses in place of a missing one.
@@ -46,9 +46,9 @@ pub fn font_features(settings: &Settings) -> FontFeatures {
 type FontName = fn(&mut Settings) -> &mut String;
 
 /// The fonts that the person types, each one with its name on the screen.
-pub const FONTS: [(&str, FontName); 2] = [
-    (text::CODE_FONT, |s| &mut s.code_font),
-    (text::DOCUMENT_FONT, |s| &mut s.document_font),
+pub const FONTS: [(text::Text, FontName); 2] = [
+    (text::code_font, |s| &mut s.code_font),
+    (text::document_font, |s| &mut s.document_font),
 ];
 
 /// The fields of [`FONTS`].
@@ -96,18 +96,16 @@ impl Link {
         });
     }
 
-    fn choice<T: Copy + PartialEq + 'static>(
+    fn choice<T: Copy + PartialEq + 'static, const N: usize>(
         &self,
-        values: &'static [(T, &str)],
+        values: [(T, &'static str); N],
         get: fn(&Settings) -> T,
         set: fn(&mut Settings, T),
     ) -> SettingField<SharedString> {
         let (read, write) = (self.clone(), self.clone());
-        let options = values
-            .iter()
-            .map(|(_, label)| ((*label).into(), (*label).into()));
+        let options = values.map(|(_, label)| (label.into(), label.into()));
         SettingField::dropdown(
-            options.collect(),
+            options.into(),
             move |_| {
                 let now = get(&read.core.settings());
                 let found = values.iter().find(|(value, _)| *value == now);
@@ -150,11 +148,15 @@ pub fn screen(
     let shortcuts = shortcuts(window);
     let shortcuts_groups = shortcuts.len();
     let pages = [
-        page(text::GENERAL, general(&link), &link),
-        page(text::APPEARANCE, appearance(&link, typed_fonts, cx), &link),
-        page(text::READING, reading(&link), &link),
-        page(text::DIFF, diff(&link), &link),
-        SettingPage::new(text::SHORTCUTS)
+        page(text::general(), general(&link), &link),
+        page(
+            text::appearance(),
+            appearance(&link, typed_fonts, cx),
+            &link,
+        ),
+        page(text::reading(), reading(&link), &link),
+        page(text::diff(), diff(&link), &link),
+        SettingPage::new(text::shortcuts())
             .resettable(false)
             .groups(shortcuts),
     ];
@@ -208,7 +210,7 @@ fn page(title: &'static str, items: Vec<SettingItem>, link: &Link) -> SettingPag
         // Or the button would be as wide as the page.
         h_flex().child(
             Button::new("restore")
-                .label(text::RESTORE_DEFAULTS)
+                .label(text::restore_defaults())
                 .on_click(move |_, window, cx| {
                     let default = |settings: &mut Settings| *settings = Settings::default();
                     let _ = main.update(cx, |main, cx| main.change_settings(default, window, cx));
@@ -222,34 +224,44 @@ fn page(title: &'static str, items: Vec<SettingItem>, link: &Link) -> SettingPag
 }
 
 fn general(link: &Link) -> Vec<SettingItem> {
+    let language = link.choice(
+        [
+            (Language::System, text::system()),
+            (Language::English, text::ENGLISH),
+            (Language::Portuguese, text::PORTUGUESE_NAME),
+        ],
+        |s| s.language,
+        |s, language| s.language = language,
+    );
     let start = link.choice(
-        &[(true, text::RESUME), (false, text::START_EMPTY)],
+        [(true, text::resume()), (false, text::start_empty())],
         |s| s.resume,
         |s, resume| s.resume = resume,
     );
     let version = SettingField::render(|_, _, _| env!("CARGO_PKG_VERSION"));
     vec![
-        SettingItem::new(text::WHEN_OPENED, start).description(text::WHEN_OPENED_HINT),
-        SettingItem::new(text::VERSION, version).description(text::VERSION_HINT),
+        SettingItem::new(text::language(), language),
+        SettingItem::new(text::when_opened(), start).description(text::when_opened_hint()),
+        SettingItem::new(text::version(), version).description(text::version_hint()),
     ]
 }
 
 fn appearance(link: &Link, typed_fonts: &TypedFonts, cx: &App) -> Vec<SettingItem> {
     let mut settings = link.core.settings();
     let theme = link.choice(
-        &[
-            (Theme::System, text::SYSTEM),
-            (Theme::Light, text::LIGHT),
-            (Theme::Dark, text::DARK),
+        [
+            (Theme::System, text::system()),
+            (Theme::Light, text::light()),
+            (Theme::Dark, text::dark()),
         ],
         |s| s.theme,
         |s, theme| s.theme = theme,
     );
     let height = link.choice(
-        &[
-            (LineHeight::Compact, text::COMPACT),
-            (LineHeight::Normal, text::NORMAL),
-            (LineHeight::Relaxed, text::RELAXED),
+        [
+            (LineHeight::Compact, text::compact()),
+            (LineHeight::Normal, text::normal()),
+            (LineHeight::Relaxed, text::relaxed()),
         ],
         |s| s.line_height,
         |s, height| s.line_height = height,
@@ -257,6 +269,7 @@ fn appearance(link: &Link, typed_fonts: &TypedFonts, cx: &App) -> Vec<SettingIte
     // The text field of `SettingField` loses what is typed if it is drawn again before the change arrives.
     let fonts = std::array::from_fn::<_, { FONTS.len() }, _>(|ix| {
         let ((label, font), typed) = (FONTS[ix], typed_fonts[ix].clone());
+        let label = label();
         let field = SettingField::render(move |_, _, _| {
             let input = Input::new(&typed).aria_label(label);
             // Wider, it would leave a small window when the text next to it takes two lines.
@@ -279,12 +292,12 @@ fn appearance(link: &Link, typed_fonts: &TypedFonts, cx: &App) -> Vec<SettingIte
     );
     let ligatures = link.switch(|s| s.ligatures, |s, on| s.ligatures = on);
     let sizes_hint = text::text_size_hint(*TEXT_SIZES.start(), *TEXT_SIZES.end());
-    let mut items = vec![SettingItem::new(text::THEME, theme)];
+    let mut items = vec![SettingItem::new(text::theme(), theme)];
     items.extend(fonts);
     items.extend([
-        SettingItem::new(text::TEXT_SIZE, size).description(sizes_hint),
-        SettingItem::new(text::LINE_HEIGHT, height),
-        SettingItem::new(text::LIGATURES, ligatures).description(text::LIGATURES_HINT),
+        SettingItem::new(text::text_size(), size).description(sizes_hint),
+        SettingItem::new(text::line_height(), height),
+        SettingItem::new(text::ligatures(), ligatures).description(text::ligatures_hint()),
         SettingItem::render(move |_, _, cx| preview(&settings, cx)),
     ]);
     items
@@ -294,60 +307,60 @@ fn reading(link: &Link) -> Vec<SettingItem> {
     let wrap = link.switch(|s| s.wrap_lines, |s, on| s.wrap_lines = on);
     let numbers = link.switch(|s| s.line_numbers, |s, on| s.line_numbers = on);
     let width = link.choice(
-        &[(2, "2"), (4, "4"), (8, "8")],
+        [(2, "2"), (4, "4"), (8, "8")],
         |s| s.tab_width,
         |s, width| s.tab_width = width,
     );
     let markdown = link.choice(
-        &[(true, text::READING), (false, text::SOURCE)],
+        [(true, text::reading()), (false, text::source())],
         |s| s.open_reading,
         |s, reading| s.open_reading = reading,
     );
     vec![
-        SettingItem::new(text::WRAP_LINES, wrap).description(text::WRAP_LINES_HINT),
-        SettingItem::new(text::LINE_NUMBERS, numbers),
-        SettingItem::new(text::TAB_WIDTH, width).description(text::TAB_WIDTH_HINT),
-        SettingItem::new(text::OPEN_MARKDOWN, markdown).description(text::OPEN_MARKDOWN_HINT),
+        SettingItem::new(text::wrap_lines(), wrap).description(text::wrap_lines_hint()),
+        SettingItem::new(text::line_numbers(), numbers),
+        SettingItem::new(text::tab_width(), width).description(text::tab_width_hint()),
+        SettingItem::new(text::open_markdown(), markdown).description(text::open_markdown_hint()),
     ]
 }
 
 fn diff(link: &Link) -> Vec<SettingItem> {
     let format = link.choice(
-        &[(false, text::UNIFIED), (true, text::SIDE_BY_SIDE)],
+        [(false, text::unified()), (true, text::side_by_side())],
         |s| s.side_by_side,
         |s, side_by_side| s.side_by_side = side_by_side,
     );
     let lines = link.choice(
-        &[(Some(3), "3"), (Some(10), "10"), (None, text::WHOLE_FILE)],
+        [(Some(3), "3"), (Some(10), "10"), (None, text::whole_file())],
         |s| s.diff_lines,
         |s, lines| s.diff_lines = lines,
     );
     vec![
-        SettingItem::new(text::DIFF_FORMAT, format).description(text::DIFF_FORMAT_HINT),
-        SettingItem::new(text::DIFF_LINES, lines).description(text::DIFF_LINES_HINT),
+        SettingItem::new(text::diff_format(), format).description(text::diff_format_hint()),
+        SettingItem::new(text::diff_lines(), lines).description(text::diff_lines_hint()),
     ]
 }
 
 /// The keys come from what `main.rs` binds, so the list always tells the truth.
 fn shortcuts(window: &Window) -> Vec<SettingGroup> {
     let actions: [(&str, &[&dyn Action]); 13] = [
-        (text::GO_TO_FILE, &[&window::GoToFile]),
-        (text::FIND_IN_FILE, &[&window::FindInFile]),
-        (text::SEARCH_PROJECT, &[&window::SearchProject]),
+        (text::go_to_file(), &[&window::GoToFile]),
+        (text::find_in_file(), &[&window::FindInFile]),
+        (text::search_project(), &[&window::SearchProject]),
         (
-            text::GO_TO_PROJECT,
+            text::go_to_project(),
             &[&window::GoToProject(0), &window::GoToProject(8)],
         ),
-        (text::NEXT_TAB, &[&window::NextTab]),
-        (text::PREVIOUS_TAB, &[&window::PreviousTab]),
-        (text::NEXT_CHANGE, &[&window::NextChange]),
-        (text::PREVIOUS_CHANGE, &[&window::PreviousChange]),
-        (text::CLOSE_TAB, &[&window::CloseTab]),
-        (text::TOGGLE_SIDE, &[&window::ToggleSide]),
-        (text::OPEN_PROJECT, &[&window::OpenProject]),
-        (text::SETTINGS, &[&window::ToggleSettings]),
+        (text::next_tab(), &[&window::NextTab]),
+        (text::previous_tab(), &[&window::PreviousTab]),
+        (text::next_change(), &[&window::NextChange]),
+        (text::previous_change(), &[&window::PreviousChange]),
+        (text::close_tab(), &[&window::CloseTab]),
+        (text::toggle_side(), &[&window::ToggleSide]),
+        (text::open_project(), &[&window::OpenProject]),
+        (text::settings(), &[&window::ToggleSettings]),
         // Only macOS has it.
-        (text::QUIT, &[&window::Quit]),
+        (text::quit(), &[&window::Quit]),
     ];
     let row = |(name, actions): (&'static str, &[&dyn Action])| {
         let find = |action: &&dyn Action| Kbd::global_binding_for_action(*action, window);
@@ -362,7 +375,7 @@ fn shortcuts(window: &Window) -> Vec<SettingGroup> {
                     .gap_1p5();
                 for (ix, key) in keys.iter().enumerate() {
                     row = row
-                        .when(ix > 0, |r| r.child(div().text_sm().child(text::TO)))
+                        .when(ix > 0, |r| r.child(div().text_sm().child(text::to())))
                         .child(key.clone());
                 }
                 row
@@ -398,10 +411,10 @@ fn preview(settings: &Settings, cx: &App) -> gpui::Div {
         .when_some(installed_font(&settings.document_font, cx), |d, font| {
             d.font_family(font)
         })
-        .child(text::PREVIEW_DOCUMENT);
+        .child(text::preview_document());
     v_flex()
         .gap_2()
-        .child(div().text_sm().child(text::PREVIEW))
+        .child(div().text_sm().child(text::preview()))
         .child(code.children(text::PREVIEW_CODE.map(|line| div().child(line))))
         .child(document)
 }

@@ -174,8 +174,8 @@ impl Render for GoTo {
         let command = Command::new(&self.state)
             .bordered(false)
             .filterable(false)
-            .placeholder(text::GO_TO_FILE)
-            .empty(|_, _, _| div().p_4().child(text::NO_FILE_FOUND))
+            .placeholder(text::go_to_file())
+            .empty(|_, _, _| div().p_4().child(text::no_file_found()))
             .on_query(move |query, _, cx| {
                 let _ = this.update(cx, |this, cx| this.find(query, cx));
             })

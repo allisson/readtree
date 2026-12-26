@@ -29,6 +29,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>dev.allisson.readtree</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>pt-BR</string></array>
     <key>CFBundleName</key><string>Readtree</string>
     <key>CFBundleExecutable</key><string>readtree-app</string>
     <key>CFBundleIconFile</key><string>icon</string>

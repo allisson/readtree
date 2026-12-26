@@ -49,7 +49,7 @@ impl SearchPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let term = cx.new(|cx| InputState::new(window, cx).placeholder(text::SEARCH_TERM));
+        let term = cx.new(|cx| InputState::new(window, cx).placeholder(text::search_term()));
         let results = cx.new(|cx| {
             let empty = Results {
                 found: vec![],
@@ -82,6 +82,13 @@ impl SearchPanel {
             running: Task::ready(()),
             _subscriptions: [typed, chosen],
         }
+    }
+
+    /// The field keeps its text from when it was created.
+    pub fn use_language(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.term.update(cx, |term, cx| {
+            term.set_placeholder(text::search_term(), window, cx)
+        });
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -277,14 +284,14 @@ impl Render for SearchPanel {
                     .gap_1()
                     .child(
                         Input::new(&self.term)
-                            .aria_label(text::SEARCH_TERM)
+                            .aria_label(text::search_term())
                             .cleanable(true),
                     )
                     .child(
                         Button::new("match-case")
                             .ghost()
                             .label(text::MATCH_CASE_LABEL)
-                            .tooltip(text::MATCH_CASE)
+                            .tooltip(text::match_case())
                             .toggled(self.match_case)
                             .selected(self.match_case)
                             .on_click(cx.listener(|this, _, window, cx| {

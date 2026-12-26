@@ -113,7 +113,7 @@ fn every_text_is_in_one_file() {
         loose_texts("message(\n  format!(\"No {name}\"), y)"),
         ["No {name}"]
     );
-    assert!(loose_texts(r#"x.child(format!("{a}:{b}")).label(text::OPEN)"#).is_empty());
+    assert!(loose_texts(r#"x.child(format!("{a}:{b}")).label(text::open())"#).is_empty());
     for item in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap() {
         let path = item.unwrap().path();
         let loose = fs::read_to_string(&path).unwrap();
@@ -133,5 +133,5 @@ fn the_interface_has_no_other_dependency() {
         .filter(|l| l.starts_with(|c: char| c.is_alphabetic()))
         .map(|l| l.split(' ').next().unwrap())
         .collect();
-    assert_eq!(names, ["readtree-core", "gpui", "gpui-kit"]);
+    assert_eq!(names, ["readtree-core", "gpui", "gpui-kit", "sys-locale"]);
 }

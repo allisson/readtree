@@ -1,4 +1,4 @@
-//! Uses the settings screen in the real window (docs/spec.md, S1, S2, S5, S6 and section 6).
+//! Uses the settings screen in the real window (docs/spec.md, S1, S2, S3, S5, S6 and section 6).
 //!
 //! `cargo test --features driver --test settings`.
 
@@ -8,7 +8,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, git, snapshot};
-use driver::{APP, App, KEY, set_home};
+use driver::{APP, App, KEY, set_home, settings_file};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -72,6 +72,52 @@ fn the_keyboard_closes_the_settings_and_scrolls_the_shortcuts() {
 }
 
 #[test]
+fn the_language_changes_at_once_and_stays() {
+    let (dir, home) = (TempDir::new("language"), TempDir::new("language-home"));
+    fs::write(dir.0.join("a.txt"), "a\n").unwrap();
+    let mut app = start(&home, &[&dir.0]);
+    let label = |role: &str, label: &str| format!("find role:{role} label:'{label}'");
+    let shows = |app: &mut App, role: &str, name: &str| {
+        app.until(&label(role, name), |e| !e.is_null());
+    };
+    // The panel exists before the change, and its field keeps the text it was created with.
+    app.tell(&format!("key {KEY}-shift-f"));
+    shows(&mut app, "textinput", "Search the project");
+    app.tell(&format!("key {KEY}-,"));
+    shows(&mut app, "treeitem", "General");
+    choose(&mut app, "Language: English", "Português (Brasil)");
+    shows(&mut app, "treeitem", "Geral");
+    shows(&mut app, "button", "Fechar as configurações");
+    app.until(&label("treeitem", "General"), Value::is_null);
+    app.tell("key escape");
+    shows(&mut app, "tab", "Alterações");
+    shows(&mut app, "textinput", "Buscar no projeto");
+    // To look at the longer texts, in the smallest side panel and in each section of the settings.
+    if let Ok(folder) = std::env::var("LANGUAGE_PICTURES") {
+        app.tell("wait 300");
+        app.tell(&format!("screenshot {folder}/project.png"));
+        app.tell(&format!("key {KEY}-,"));
+        for name in ["Geral", "Aparência", "Leitura", "Diff", "Atalhos"] {
+            shows(&mut app, "treeitem", name);
+            app.tell(&format!("click role:treeitem label:'{name}'"));
+            app.tell("wait 300");
+            app.tell(&format!("screenshot {folder}/{name}.png"));
+        }
+    }
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+    let saved = fs::read_to_string(settings_file(&home.0)).unwrap();
+    assert!(saved.starts_with("language = pt-BR\n"), "{saved}");
+
+    let mut app = start(&home, &[]);
+    shows(&mut app, "tab", "Alterações");
+    app.tell(&format!("key {KEY}-,"));
+    shows(&mut app, "button", "Idioma: Português (Brasil)");
+    choose(&mut app, "Idioma: Português (Brasil)", "English");
+    shows(&mut app, "treeitem", "General");
+}
+
+#[test]
 fn the_settings_apply_at_once_and_stay() {
     let dir = TempDir::new("settings");
     let home = TempDir::new("settings-home");
@@ -84,11 +130,7 @@ fn the_settings_apply_at_once_and_stay() {
     fs::write(project.join("long.rs"), &long).unwrap();
     fs::write(project.join("short.rs"), &short).unwrap();
     let before = snapshot(&dir.0);
-    let file = home.0.join(if cfg!(target_os = "macos") {
-        "Library/Application Support/readtree/settings.txt"
-    } else {
-        "readtree/settings.txt"
-    });
+    let file = settings_file(&home.0);
     let start = |folders: &[&Path]| start(&home, folders);
     let quit = |mut app: App| {
         app.tell("quit");
@@ -180,7 +222,7 @@ fn the_settings_apply_at_once_and_stay() {
     );
     assert_eq!(
         quit(app),
-        "theme = system\ntext-size = 14\nline-height = relaxed\nligatures = off\n\
+        "language = en\ntheme = system\ntext-size = 14\nline-height = relaxed\nligatures = off\n\
          when-opened = empty\ncode-font = No Such = Font\n\
          document-font = Neither\nwrap-lines = off\nline-numbers = on\ntab-width = 4\n\
          open-markdown-in = reading\ndiff-format = unified\ndiff-lines = 3\n"
@@ -197,6 +239,8 @@ fn the_settings_apply_at_once_and_stay() {
         !e.is_null() && (at(e, "y") - start_of_text - tall).abs() < 1.
     });
     // Restoring reaches every section, from any of them.
+    // shortcut: this also restores the language of the system, so the test needs one in English. Give the
+    // app another way to know it if someone with a system in Portuguese runs the tests.
     app.tell(&settings);
     app.tell("click role:button label:'Restore defaults'");
     app.tell("click role:treeitem label:Appearance");
@@ -212,7 +256,7 @@ fn the_settings_apply_at_once_and_stay() {
     });
     assert_eq!(
         quit(app),
-        "theme = system\ntext-size = 14\nline-height = normal\nligatures = on\n\
+        "language = system\ntheme = system\ntext-size = 14\nline-height = normal\nligatures = on\n\
          when-opened = resume\ncode-font = \ndocument-font = \n\
          wrap-lines = off\nline-numbers = on\ntab-width = 4\nopen-markdown-in = reading\n\
          diff-format = unified\ndiff-lines = 3\n"

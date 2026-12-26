@@ -2,6 +2,7 @@
 Type=Application
 Name=Readtree
 Comment=Read the code of a project without changing it
+Comment[pt_BR]=Leia o código de um projeto sem alterar nada nele
 Exec=readtree-app
 Icon=readtree
 Terminal=false

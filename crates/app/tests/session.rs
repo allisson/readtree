@@ -10,7 +10,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, build, snapshot};
-use driver::{APP, App, KEY, set_home};
+use driver::{APP, App, KEY, set_home, settings_file};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::Write;
@@ -122,11 +122,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let before = snapshot(&dir.0);
     let home = TempDir::new("session-home");
     let with_home = |command: &mut Command| set_home(command, &home.0);
-    let settings = home.0.join(if cfg!(target_os = "macos") {
-        "Library/Application Support/readtree/settings.txt"
-    } else {
-        "readtree/settings.txt"
-    });
+    let settings = settings_file(&home.0);
 
     let (mut command, watch) = Watch::over(APP, &logs.0.join("connections.txt"));
     command.arg(&project);
@@ -396,7 +392,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let status = app.child.wait().unwrap();
     assert!(status.success(), "{status}");
     let saved = fs::read_to_string(&settings).unwrap();
-    let start = format!("theme = {chosen}\ntext-size = 15\n");
+    let start = format!("language = en\ntheme = {chosen}\ntext-size = 15\n");
     assert!(saved.starts_with(&start), "{saved}");
 
     assert_eq!(watch.seen(), Vec::<String>::new(), "connections");

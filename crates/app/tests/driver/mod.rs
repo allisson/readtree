@@ -1,8 +1,9 @@
 //! Runs the real app and controls its window, for the tests.
 
 use serde_json::Value;
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 pub const APP: &str = env!("CARGO_BIN_EXE_readtree-app");
@@ -14,8 +15,23 @@ pub const KEY: &str = if cfg!(target_os = "macos") {
     "ctrl"
 };
 
-/// The settings go to this folder, and not to the ones of who runs the test.
+/// The file of the settings in the folder of [`set_home`].
+pub fn settings_file(home: &Path) -> PathBuf {
+    home.join(if cfg!(target_os = "macos") {
+        "Library/Application Support/readtree/settings.txt"
+    } else {
+        "readtree/settings.txt"
+    })
+}
+
+/// The settings go to this folder, and not to the ones of who runs the test. The first time, they have the
+/// language of the tests, because the one of the system may be another.
 pub fn set_home(command: &mut Command, home: &Path) {
+    let file = settings_file(home);
+    if !file.exists() {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "language = en\n").unwrap();
+    }
     for name in ["HOME", "XDG_CONFIG_HOME", "APPDATA"] {
         command.env(name, home);
     }

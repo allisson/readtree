@@ -199,7 +199,7 @@ Cases v1 must handle:
 | --- | --- | --- |
 | S1 | Open settings from the sidebar or with Ctrl+, | Closing goes back to the same file and position |
 | S2 | Apply each change right away, in every project | There is no save button, and the choice remains after reopening the app |
-| S3 | Choose the language | The interface changes without a restart. "System" uses English when there is no translation |
+| S3 | Choose the language | The interface changes without a restart. "System" uses the first language of the person that the app has, and English without any. Any Portuguese counts as the one of Brazil |
 | S4 | Choose the theme: system, light or dark | With "System", the app follows a change made in the system without a restart |
 | S5 | Type the code font and the document font | Accepts the name of any installed font. An empty field uses the system font. If the font does not exist, the screen says so and the app uses the system font |
 | S6 | Restore defaults | Every option goes back to the value in the table below |
@@ -348,7 +348,7 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
 - **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`. `assets/icon.icns` and `assets/icon.ico` are made from it and have to be made again when it changes.
-- **Languages [Proposed]:** English and Brazilian Portuguese, with the text kept out of the code from the start.
+- **Languages:** English and Brazilian Portuguese. In the settings, each one has its own name, whatever the language on the screen. The terminal command, the installer of Windows and the messages that come from the system do not follow the choice.
 
 ### Prototype screens
 

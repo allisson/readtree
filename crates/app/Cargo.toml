@@ -47,6 +47,8 @@ gpui-kit = { version = "=1.1.0", features = [
     "tree-sitter-typescript",
     "tree-sitter-yaml",
 ] }
+# The languages of the system. The same version that GPUI Kit uses.
+sys-locale = "0.3"
 
 # Puts the icon in the executables. GPUI uses the same one.
 [target.'cfg(windows)'.build-dependencies]

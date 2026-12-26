@@ -16,7 +16,7 @@ The app never changes a project it opens. Section 5 of the spec has the full lis
 ## Code
 
 - Slow work, such as reading the disk, runs outside the interface thread.
-- Every text on the screen goes in `crates/app/src/text.rs`, in English.
+- Every text on the screen goes in `crates/app/src/text.rs`, in English and in Brazilian Portuguese. A component that keeps a text from when it was created needs the new one when the language changes, as in `use_language` of `search.rs`.
 - Everything works from the keyboard, with visible focus.
 - The colors come from the theme, in `crates/app/src/colors.json`. Do not fade a text with `opacity`. A new pair of text and background goes in the test of `colors.rs`.
 - Look for a component in `gpui-kit` before you write one.

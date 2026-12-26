@@ -75,10 +75,10 @@ enum Side {
 
 impl Side {
     /// In the order of the tabs.
-    const ALL: [(Self, &str); 3] = [
-        (Self::Files, text::FILES),
-        (Self::Changes, text::CHANGES),
-        (Self::Search, text::SEARCH),
+    const ALL: [(Self, text::Text); 3] = [
+        (Self::Files, text::files),
+        (Self::Changes, text::changes),
+        (Self::Search, text::search),
     ];
 }
 
@@ -855,6 +855,12 @@ impl ProjectView {
         self.content_focus(cx).focus(window, cx);
     }
 
+    pub fn use_language(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(search) = self.search.clone() {
+            search.update(cx, |search, cx| search.use_language(window, cx));
+        }
+    }
+
     /// Applies the settings to the file on the screen, which keeps the same text at the top. They may have
     /// changed here, or with another tab, another project or the settings on the screen.
     pub fn use_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1014,7 +1020,7 @@ impl ProjectView {
         match &self.nodes[ix].children {
             None => vec![],
             Some(Err(e)) => message(text::error(e)),
-            Some(Ok(children)) if children.is_empty() => message(text::EMPTY_FOLDER.into()),
+            Some(Ok(children)) if children.is_empty() => message(text::empty_folder().into()),
             Some(Ok(children)) => children.iter().map(|&ix| self.item(ix)).collect(),
         }
     }
@@ -1381,10 +1387,10 @@ impl ProjectView {
             Kind::Folder if entry.is_expanded() => (IconName::FolderOpen, None),
             Kind::Folder => (IconName::Folder, None),
             Kind::File | Kind::Special => (IconName::File, None),
-            Kind::LinkToFile => (IconName::File, Some(text::LINK)),
-            Kind::LinkToFolder => (IconName::Folder, Some(text::LINK)),
-            Kind::LinkOutside => (IconName::ExternalLink, Some(text::LINK_OUTSIDE)),
-            Kind::LinkBroken => (IconName::TriangleAlert, Some(text::LINK_BROKEN)),
+            Kind::LinkToFile => (IconName::File, Some(text::link())),
+            Kind::LinkToFolder => (IconName::Folder, Some(text::link())),
+            Kind::LinkOutside => (IconName::ExternalLink, Some(text::link_outside())),
+            Kind::LinkBroken => (IconName::TriangleAlert, Some(text::link_broken())),
         };
         let note = note.map(|n| div().flex_none().text_xs().text_color(muted).child(n));
         row.child(
@@ -1454,7 +1460,7 @@ impl ProjectView {
             Error::NotFound => {
                 let folder = self.core.folder(self.id);
                 (
-                    text::FOLDER_NOT_FOUND.into(),
+                    text::folder_not_found().into(),
                     text::folder_was_at(&name, &folder, again),
                 )
             }
@@ -1465,14 +1471,14 @@ impl ProjectView {
             .child(
                 Button::new("try-again")
                     .primary()
-                    .label(text::TRY_AGAIN)
+                    .label(text::try_again())
                     .on_click(
                         cx.listener(|this, _, window, cx| this.find_folder(true, window, cx)),
                     ),
             )
             .child(
                 Button::new("remove")
-                    .label(text::REMOVE_PROJECT)
+                    .label(text::remove_project())
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseProject), cx)),
             );
         message(title, body, cx).child(buttons)
@@ -1480,7 +1486,7 @@ impl ProjectView {
 
     fn content(&self, cx: &Context<Self>) -> gpui::Div {
         let Some(tab) = self.tabs.get(self.front) else {
-            return message(text::NO_FILE, text::NO_FILE_HINT, cx);
+            return message(text::no_file(), text::no_file_hint(), cx);
         };
         let (name, settings) = (tab.path.name(), self.core.settings());
         let view = cx.weak_entity();
@@ -1495,20 +1501,20 @@ impl ProjectView {
                 });
                 message(
                     text::diff_in_conflict(&name),
-                    text::DIFF_IN_CONFLICT_HINT,
+                    text::diff_in_conflict_hint(),
                     cx,
                 )
                 .child(
                     Button::new("view-file")
-                        .label(text::VIEW_FILE)
+                        .label(text::view_file())
                         .on_click(open),
                 )
             }
             Shown::Nothing => div(),
             Shown::Problem(e @ (Error::Large(_) | Error::ManyChanges { .. })) => {
                 let (title, open) = match e {
-                    Error::Large(_) => (text::large_file(&name), text::OPEN_ANYWAY),
-                    _ => (text::large_diff(&name), text::SHOW_DIFF),
+                    Error::Large(_) => (text::large_file(&name), text::open_anyway()),
+                    _ => (text::large_diff(&name), text::show_diff()),
                 };
                 message(title, text::error(e), cx).child(
                     Button::new("open-anyway")
@@ -1521,7 +1527,7 @@ impl ProjectView {
             Shown::File(state, problem) => v_flex()
                 .size_full()
                 .children(problem.as_ref().map(|e| {
-                    let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
+                    let text = format!("{} {}", text::last_content(), text::error(e));
                     banner(Alert::warning("last-content", text), cx)
                 }))
                 .map(|file| match tab.document(&settings) {
@@ -1558,15 +1564,15 @@ impl ProjectView {
                             tab.document.is_none() && document::is_markdown(&name),
                             |file| {
                                 file.child(banner(
-                                    Alert::info("only-source", text::ONLY_SOURCE),
+                                    Alert::info("only-source", text::only_source()),
                                     cx,
                                 ))
                             },
                         )
                         .when(tab.in_conflict, |file| {
                             let text = match tab.conflict_lines.is_empty() {
-                                true => text::CONFLICT_WITHOUT_LINES,
-                                false => text::CONFLICT,
+                                true => text::conflict_without_lines(),
+                                false => text::conflict(),
                             };
                             // The driver of the tests does not see the alert.
                             file.child(
@@ -1579,7 +1585,7 @@ impl ProjectView {
                             )
                         })
                         .when(settings.wrap_lines && tab.long_line, |file| {
-                            file.child(banner(Alert::info("not-wrapped", text::NOT_WRAPPED), cx))
+                            file.child(banner(Alert::info("not-wrapped", text::not_wrapped()), cx))
                         })
                         .child(
                             div().flex_1().min_h_0().child(
@@ -1632,7 +1638,7 @@ fn blocked_images(document: &Document, cx: &Context<ProjectView>) -> Option<impl
     });
     let button = Button::new("load-images")
         .small()
-        .label(text::LOAD_IMAGES)
+        .label(text::load_images())
         .on_click(load);
     let row = h_flex()
         .id("blocked-images")
@@ -1824,7 +1830,9 @@ impl Render for ProjectView {
                         .segmented()
                         .small()
                         .selected_index(usize::from(!tab.reads(&self.core.settings())))
-                        .children([text::READING, text::SOURCE].map(|name| Tab::new().label(name)))
+                        .children(
+                            [text::reading(), text::source()].map(|name| Tab::new().label(name)),
+                        )
                         .on_click(cx.listener(|this, ix: &usize, window, cx| {
                             this.set_reading(*ix == 0, window, cx);
                             this.focus_content(window, cx);
@@ -1836,7 +1844,8 @@ impl Render for ProjectView {
                         .small()
                         .selected_index(usize::from(diff.is_split(cx)))
                         .children(
-                            [text::UNIFIED, text::SIDE_BY_SIDE].map(|name| Tab::new().label(name)),
+                            [text::unified(), text::side_by_side()]
+                                .map(|name| Tab::new().label(name)),
                         )
                         .on_click(cx.listener(|this, ix: &usize, window, cx| {
                             let settings = this.core.settings();
@@ -1854,7 +1863,7 @@ impl Render for ProjectView {
                     });
                     Button::new("view-file")
                         .small()
-                        .label(text::VIEW_FILE)
+                        .label(text::view_file())
                         .on_click(open)
                 }))
                 .when(
@@ -1867,7 +1876,7 @@ impl Render for ProjectView {
                         bar.child(
                             Button::new("view-changes")
                                 .small()
-                                .label(text::VIEW_CHANGES)
+                                .label(text::view_changes())
                                 .on_click(open),
                         )
                     },
@@ -1898,7 +1907,7 @@ impl Render for ProjectView {
             Side::Changes => self.changes.clone().into_any_element(),
             Side::Files => div()
                 .id("files")
-                .aria_label(text::FILES)
+                .aria_label(text::files())
                 .size_full()
                 .py_1()
                 .border_1()
@@ -1914,8 +1923,10 @@ impl Render for ProjectView {
         };
         let tabs = TabBar::new("side")
             .segmented()
+            // In Portuguese the names are longer, and the panel gets narrower with the window.
+            .xsmall()
             .selected_index(self.side as usize)
-            .children(Side::ALL.map(|(_, name)| Tab::new().label(name)))
+            .children(Side::ALL.map(|(_, name)| Tab::new().label(name())))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.side = Side::ALL[*ix].0;
                 cx.notify();
@@ -1936,7 +1947,7 @@ impl Render for ProjectView {
                                 .child(
                                     div()
                                         .id("divider")
-                                        .aria_label(text::DIVIDER)
+                                        .aria_label(text::divider())
                                         .track_focus(&self.divider)
                                         .on_key_down(cx.listener(Self::on_divider_key))
                                         .absolute()
