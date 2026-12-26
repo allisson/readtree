@@ -5,6 +5,7 @@
 
 use crate::path::{is_remote, local};
 use crate::{Entry, Error, Kind, LARGE_FILE_BYTES};
+use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::config::{File, Source, file::Metadata, file::includes, file::init};
 use gix::glob::pattern::Case;
@@ -26,26 +27,26 @@ pub enum Head {
     Detached(String),
 }
 
-struct Repo {
+pub(crate) struct Repo {
     /// The folder with the `.git` entry.
-    workdir: PathBuf,
+    pub workdir: PathBuf,
     git_dir: PathBuf,
-    /// Different from `git_dir` in a worktree: the configuration and `info/exclude` are here.
-    common_dir: PathBuf,
+    /// Different from `git_dir` in a worktree: the configuration, the objects and `info` are here.
+    pub common_dir: PathBuf,
 }
 
 /// The repository of a folder, read once for all the folders inside it.
-struct Opened {
-    repo: Repo,
-    config: File,
-    case: Case,
+pub(crate) struct Opened {
+    pub repo: Repo,
+    pub config: File,
+    pub case: Case,
     /// Read only when a rule matches something.
     index: OnceCell<Result<Option<gix::index::File>, Error>>,
 }
 
 /// The rules that apply inside one folder.
 pub(crate) struct Rules {
-    opened: Rc<Opened>,
+    pub opened: Rc<Opened>,
     /// The ones that the folder itself adds. They win over the ones above.
     own: Search,
     above: Option<Rc<Rules>>,
@@ -75,12 +76,7 @@ impl Rules {
         let Some(repo) = find(folder)? else {
             return Ok(None);
         };
-        let config = read(&repo.common_dir.join("config"))?.unwrap_or_default();
-        // shortcut: files that the repository configuration includes are not read. Check each of their paths
-        // here if someone sets `core.excludesFile` that way.
-        let meta = Metadata::from(Source::Local);
-        let config = File::from_bytes_no_includes(&config, meta, Default::default())
-            .map_err(|e| Error::Other(e.to_string()))?;
+        let config = local_config(&repo)?;
         let case = match config.boolean("core.ignoreCase") {
             Ok(Some(true)) => Case::Fold,
             _ => Case::Sensitive,
@@ -92,7 +88,7 @@ impl Rules {
             Ok(own.add_patterns_buffer(&bytes, file, None, Ignore::default())?)
         };
         // The last rule that matches wins, so the order goes from the weakest file to the strongest.
-        if let Some(file) = excludes_file(&repo, &config)? {
+        if let Some(file) = file_of_person(&repo, &config, "core.excludesFile", "ignore")? {
             add(&file)?;
         }
         add(&repo.common_dir.join("info/exclude"))?;
@@ -199,46 +195,70 @@ fn add_gitignore(rules: &mut Search, folder: &Path, workdir: &Path) -> Result<bo
 }
 
 /// The path as Git writes it, with `/` on every system.
-fn bytes_of(path: &Path) -> Result<BString, Error> {
+pub(crate) fn bytes_of(path: &Path) -> Result<BString, Error> {
     let bytes = gix::path::into_bstr(path).map_err(|e| Error::Other(e.to_string()))?;
     Ok(gix::path::to_unix_separators_on_windows(bytes).into_owned())
 }
 
 /// The nearest repository, from `folder` up. It may be above the project (docs/spec.md, section 5).
 fn find(folder: &Path) -> Result<Option<Repo>, Error> {
-    for workdir in folder.ancestors() {
-        let dot_git = workdir.join(".git");
-        if fs::symlink_metadata(&dot_git).is_err() {
-            continue;
-        }
-        let dot_git = local(&dot_git)?;
-        let git_dir = if dot_git.is_dir() {
-            dot_git
-        } else {
-            let Some(target) =
-                read(&dot_git)?.and_then(|b| b.strip_prefix(b"gitdir: ").map(join_to(workdir)))
-            else {
-                continue;
-            };
-            target?
-        };
-        // It may be a link to another computer, so asking the system about it is not enough.
-        match local(&git_dir.join("HEAD")) {
-            Ok(head) if head.is_file() => {}
-            Err(Error::Outside) => return Err(Error::Outside),
-            _ => continue,
-        }
-        let common_dir = match read(&git_dir.join("commondir"))? {
-            Some(target) => join_to(&git_dir)(&target)?,
-            None => git_dir.clone(),
-        };
-        return Ok(Some(Repo {
-            workdir: workdir.to_path_buf(),
-            git_dir,
-            common_dir,
-        }));
+    let found = folder.ancestors().find_map(|dir| repo_at(dir).transpose());
+    found.transpose()
+}
+
+/// The repository with its `.git` in this folder, and not above it.
+pub(crate) fn repo_at(workdir: &Path) -> Result<Option<Repo>, Error> {
+    let dot_git = workdir.join(".git");
+    if fs::symlink_metadata(&dot_git).is_err() {
+        return Ok(None);
     }
-    Ok(None)
+    let dot_git = local(&dot_git)?;
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let target = read(&dot_git)?;
+        let Some(target) = target.and_then(|b| b.strip_prefix(b"gitdir: ").map(join_to(workdir)))
+        else {
+            return Ok(None);
+        };
+        target?
+    };
+    // It may be a link to another computer, so asking the system about it is not enough.
+    match local(&git_dir.join("HEAD")) {
+        Ok(head) if head.is_file() => {}
+        Err(Error::Outside) => return Err(Error::Outside),
+        _ => return Ok(None),
+    }
+    let common_dir = match read(&git_dir.join("commondir"))? {
+        Some(target) => join_to(&git_dir)(&target)?,
+        None => git_dir.clone(),
+    };
+    Ok(Some(Repo {
+        workdir: workdir.to_path_buf(),
+        git_dir,
+        common_dir,
+    }))
+}
+
+/// The configuration of the repository.
+fn local_config(repo: &Repo) -> Result<File, Error> {
+    // shortcut: files that the repository configuration includes are not read. Check each of their paths
+    // here if someone sets `core.excludesFile` that way.
+    let parse = |bytes: &[u8]| {
+        let meta = Metadata::from(Source::Local);
+        File::from_bytes_no_includes(bytes, meta, Default::default())
+            .map_err(|e| Error::Other(e.to_string()))
+    };
+    let mut bytes = read(&repo.common_dir.join("config"))?.unwrap_or_default();
+    let config = parse(&bytes)?;
+    if !matches!(config.boolean("extensions.worktreeConfig"), Ok(Some(true))) {
+        return Ok(config);
+    }
+    // The worktree has its own, which wins.
+    let own = read(&repo.git_dir.join("config.worktree"))?.unwrap_or_default();
+    bytes.push(b'\n');
+    bytes.extend(own);
+    parse(&bytes)
 }
 
 /// Where the repository of `folder` is now. `None` without Git.
@@ -251,37 +271,72 @@ pub(crate) fn head(folder: &Path) -> Result<Option<Head>, Error> {
     let Some(repo) = find(folder)? else {
         return Ok(None);
     };
-    let head = read(&repo.git_dir.join("HEAD"))?.ok_or(Error::NotFound)?;
-    let head = head.trim();
-    let Some(name) = head.strip_prefix(b"ref:") else {
-        let is_hash = matches!(head.len(), 40 | 64) && head.iter().all(u8::is_ascii_hexdigit);
-        let short = head.get(..SHORT).filter(|_| is_hash);
-        let short = short.ok_or_else(|| Error::Other("HEAD is not valid".into()))?;
-        return Ok(Some(Head::Detached(short.to_str_lossy().into_owned())));
-    };
-    // After this it has no `..`, no drive and no `\`, so it stays in the folder of the repository.
-    let name = gix::validate::reference::name(name.trim().as_bstr())
-        .map_err(|e| Error::Other(e.to_string()))?;
-    let short = name.strip_prefix(b"refs/heads/").unwrap_or(name);
-    let short = short.to_str_lossy().into_owned();
-    Ok(Some(match has_commit(&repo, name)? {
-        true => Head::Branch(short),
-        false => Head::NoCommits(short),
+    Ok(Some(match head_of(&repo)? {
+        Target::Commit(id) => Head::Detached(id.to_hex_with_len(SHORT).to_string()),
+        Target::Name(name) => {
+            let short = name.strip_prefix(b"refs/heads/").unwrap_or(&name);
+            let short = short.to_str_lossy().into_owned();
+            match commit_of(&repo, name)? {
+                Some(_) => Head::Branch(short),
+                None => Head::NoCommits(short),
+            }
+        }
     }))
 }
 
-/// Git keeps a branch in a file of its own or in a list with the others.
-fn has_commit(repo: &Repo, name: &BStr) -> Result<bool, Error> {
-    let file = gix::path::from_bstr(name).map_err(|_| Error::UnsupportedEncoding)?;
-    match read(&repo.common_dir.join(file)) {
-        // A folder with the name of the branch has other branches.
-        Ok(None) | Err(Error::NotAFile) => {}
-        found => return found.map(|_| true),
+/// The commit where the repository is now. `None` without commits.
+pub(crate) fn head_commit(repo: &Repo) -> Result<Option<ObjectId>, Error> {
+    match head_of(repo)? {
+        Target::Commit(id) => Ok(Some(id)),
+        Target::Name(name) => commit_of(repo, name),
     }
-    let packed = read(&repo.common_dir.join("packed-refs"))?.unwrap_or_default();
-    Ok(packed
-        .lines()
-        .any(|line| line.split_once_str(" ").is_some_and(|(_, n)| n == name)))
+}
+
+/// What `HEAD` or a branch has inside.
+enum Target {
+    Commit(ObjectId),
+    /// The full name of a branch, with no `..`, drive or `\`, so it stays in the folder of the repository.
+    Name(BString),
+}
+
+fn head_of(repo: &Repo) -> Result<Target, Error> {
+    target(&read(&repo.git_dir.join("HEAD"))?.ok_or(Error::NotFound)?)
+}
+
+fn target(content: &[u8]) -> Result<Target, Error> {
+    let content = content.trim();
+    match content.strip_prefix(b"ref:") {
+        Some(name) => gix::validate::reference::name(name.trim().as_bstr())
+            .map(|name| Target::Name(name.to_owned()))
+            .map_err(|e| Error::Other(e.to_string())),
+        None => ObjectId::from_hex(content)
+            .map(Target::Commit)
+            .map_err(|_| Error::Other("a reference is not valid".into())),
+    }
+}
+
+/// Git keeps a branch in a file of its own or in a list with the others.
+fn commit_of(repo: &Repo, mut name: BString) -> Result<Option<ObjectId>, Error> {
+    // A name may lead to another. Git has the same limit.
+    for _ in 0..5 {
+        let file = gix::path::from_bstr(name.as_bstr()).map_err(|_| Error::UnsupportedEncoding)?;
+        match read(&repo.common_dir.join(file)) {
+            // A folder with the name of the branch has other branches.
+            Ok(None) | Err(Error::NotAFile) => {}
+            found => match target(&found?.unwrap_or_default())? {
+                Target::Commit(id) => return Ok(Some(id)),
+                Target::Name(next) => {
+                    name = next;
+                    continue;
+                }
+            },
+        }
+        let packed = read(&repo.common_dir.join("packed-refs"))?.unwrap_or_default();
+        let mut lines = packed.lines().filter_map(|line| line.split_once_str(" "));
+        let id = lines.find(|(_, n)| *n == name.as_slice());
+        return Ok(id.and_then(|(id, _)| ObjectId::from_hex(id).ok()));
+    }
+    Err(Error::LinkCycle)
 }
 
 /// The folder of the nearest repository, from `folder` up.
@@ -290,7 +345,7 @@ pub(crate) fn workdir(folder: &Path) -> Result<Option<PathBuf>, Error> {
 }
 
 /// Turns the content of a file that names a folder into the real path of that folder.
-fn join_to(base: &Path) -> impl Fn(&[u8]) -> Result<PathBuf, Error> {
+pub(crate) fn join_to(base: &Path) -> impl Fn(&[u8]) -> Result<PathBuf, Error> {
     move |target| {
         let target = gix::path::from_byte_slice(target.trim_end())
             .map_err(|_| Error::UnsupportedEncoding)?;
@@ -302,7 +357,7 @@ fn join_to(base: &Path) -> impl Fn(&[u8]) -> Result<PathBuf, Error> {
 }
 
 /// `None` when the file does not exist.
-fn read(file: &Path) -> Result<Option<Vec<u8>>, Error> {
+pub(crate) fn read(file: &Path) -> Result<Option<Vec<u8>>, Error> {
     let real = match local(file) {
         Err(Error::NotFound | Error::NotAFolder) => return Ok(None),
         real => real?,
@@ -318,48 +373,63 @@ fn read(file: &Path) -> Result<Option<Vec<u8>>, Error> {
     Ok(Some(bytes))
 }
 
-/// `core.excludesFile`, or `git/ignore` in the configuration folder of the person.
-fn excludes_file(repo: &Repo, local_config: &File) -> Result<Option<PathBuf>, Error> {
+/// The configuration of the person and of the system.
+pub(crate) fn global_config(repo: &Repo) -> Result<File, Error> {
     let env = &mut |name: &str| std::env::var_os(name);
     let home = gix::path::env::home_dir();
-    let key = "core.excludesFile";
+    let sources = [
+        (Source::System, system_config()),
+        (Source::Git, Source::Git.storage_location(env)),
+        (Source::User, Source::User.storage_location(env)),
+    ];
+    let files = sources
+        .into_iter()
+        .filter(|(_, path)| path.as_ref().is_some_and(|p| p.is_file()))
+        .map(|(source, path)| Metadata {
+            path,
+            ..Metadata::from(source)
+        });
+    let paths = gix::config::path::interpolate::Context {
+        home_dir: home.as_deref(),
+        ..Default::default()
+    };
+    let conditions = includes::conditional::Context {
+        git_dir: Some(&repo.git_dir),
+        branch_name: None,
+    };
+    let options = init::Options {
+        includes: includes::Options::follow(paths, conditions),
+        ..Default::default()
+    };
+    let config =
+        File::from_paths_metadata(files, options).map_err(|e| Error::Other(e.to_string()))?;
+    Ok(config.unwrap_or_default())
+}
+
+/// The file in `key`, such as `core.excludesFile`, or the one with this name in the `git` folder of the
+/// configuration of the person.
+pub(crate) fn file_of_person(
+    repo: &Repo,
+    local_config: &File,
+    key: &str,
+    name: &str,
+) -> Result<Option<PathBuf>, Error> {
+    let global;
     let mut value = local_config.path(key);
     let from_project = value.is_some();
     if value.is_none() {
-        let sources = [
-            (Source::System, system_config()),
-            (Source::Git, Source::Git.storage_location(env)),
-            (Source::User, Source::User.storage_location(env)),
-        ];
-        let files = sources
-            .into_iter()
-            .filter(|(_, path)| path.as_ref().is_some_and(|p| p.is_file()))
-            .map(|(source, path)| Metadata {
-                path,
-                ..Metadata::from(source)
-            });
-        let paths = gix::config::path::interpolate::Context {
-            home_dir: home.as_deref(),
-            ..Default::default()
-        };
-        let conditions = includes::conditional::Context {
-            git_dir: Some(&repo.git_dir),
-            branch_name: None,
-        };
-        let options = init::Options {
-            includes: includes::Options::follow(paths, conditions),
-            ..Default::default()
-        };
-        let global =
-            File::from_paths_metadata(files, options).map_err(|e| Error::Other(e.to_string()))?;
-        value = global.and_then(|g| g.path(key));
+        global = global_config(repo)?;
+        value = global.path(key);
     }
     let Some(value) = value else {
-        return Ok(gix::path::env::xdg_config("ignore", env));
+        return Ok(gix::path::env::xdg_config(name, &mut |name| {
+            std::env::var_os(name)
+        }));
     };
     if value.is_empty() {
         return Ok(None);
     }
+    let home = gix::path::env::home_dir();
     let file = value
         .interpolate(gix::config::path::interpolate::Context {
             home_dir: home.as_deref(),
@@ -374,7 +444,7 @@ fn excludes_file(repo: &Repo, local_config: &File) -> Result<Option<PathBuf>, Er
 
 /// Where the installed Git keeps the system configuration, found from the place of its program. `gix` may
 /// run `git` to answer this, and Readtree never does.
-fn system_config() -> Option<PathBuf> {
+pub(crate) fn system_config() -> Option<PathBuf> {
     if let Some(file) = std::env::var_os("GIT_CONFIG_SYSTEM") {
         return Some(file.into());
     }
@@ -387,7 +457,7 @@ fn system_config() -> Option<PathBuf> {
 }
 
 /// The list of tracked files. `None` in a repository where nothing was added yet.
-fn index(repo: &Repo, local_config: &File) -> Result<Option<gix::index::File>, Error> {
+pub(crate) fn index(repo: &Repo, local_config: &File) -> Result<Option<gix::index::File>, Error> {
     let file = match local(&repo.git_dir.join("index")) {
         Err(Error::NotFound) => return Ok(None),
         file => file?,
@@ -406,17 +476,18 @@ fn index(repo: &Repo, local_config: &File) -> Result<Option<gix::index::File>, E
     if !fs::symlink_metadata(&file)?.is_file() {
         return Err(Error::NotAFile);
     }
-    let sha256 = local_config
-        .string("extensions.objectFormat")
-        .is_some_and(|f| f.eq_ignore_ascii_case(b"sha256"));
-    let hash = if sha256 {
-        gix::hash::Kind::Sha256
-    } else {
-        gix::hash::Kind::Sha1
-    };
-    gix::index::File::at(file, hash, false, Default::default())
+    gix::index::File::at(file, hash_kind(local_config), false, Default::default())
         .map(Some)
         .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Which hash names the objects of the repository.
+pub(crate) fn hash_kind(local_config: &File) -> gix::hash::Kind {
+    let format = local_config.string("extensions.objectFormat");
+    match format.is_some_and(|f| f.eq_ignore_ascii_case(b"sha256")) {
+        true => gix::hash::Kind::Sha256,
+        false => gix::hash::Kind::Sha1,
+    }
 }
 
 #[cfg(test)]

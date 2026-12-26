@@ -86,7 +86,9 @@ impl Main {
                     // On macOS and Windows, GPUI Kit reads it only when the app opens.
                     gpui_kit::base::apply_system_reduce_motion(cx);
                     if let Some(project) = this.active() {
-                        project.clone().update(cx, |p, cx| p.on_window_active(cx));
+                        project
+                            .clone()
+                            .update(cx, |p, cx| p.on_window_active(window, cx));
                     }
                 }
             });

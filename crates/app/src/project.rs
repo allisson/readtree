@@ -2,7 +2,7 @@
 
 use crate::document::{self, Document};
 use crate::window::{CloseProject, NextPanel, PreviousPanel};
-use crate::{language, outside, search::SearchPanel, settings, text};
+use crate::{changes::ChangesPanel, language, outside, search::SearchPanel, settings, text};
 use gpui::prelude::*;
 use gpui::{
     App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels,
@@ -27,7 +27,7 @@ use readtree_core::{
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Over this size a file opens without colors (docs/spec.md, section 6).
 const MAX_COLORED_BYTES: usize = 5 * 1024 * 1024;
@@ -185,6 +185,11 @@ pub struct ProjectView {
     /// The disk may have changed since `files`.
     pub files_old: bool,
     search: Option<Entity<SearchPanel>>,
+    changes: Entity<ChangesPanel>,
+    reading_status: Task<()>,
+    is_reading_status: bool,
+    /// The disk may have changed since the app started to read the changes.
+    status_old: bool,
     side: Side,
     side_hidden: bool,
     /// Every project has the same width.
@@ -212,6 +217,8 @@ impl ProjectView {
         // GPUI Kit leaves the tree out of the Tab order.
         let _ = tree.focus_handle(cx).tab_stop(true);
         let events = cx.subscribe_in(&tree, window, Self::on_tree_event);
+        let view = cx.weak_entity();
+        let changes = cx.new(|cx| ChangesPanel::new(view, window, cx));
         let root = Node {
             entry: Entry {
                 name: core.name(id),
@@ -242,6 +249,10 @@ impl ProjectView {
             files: None,
             files_old: true,
             search: None,
+            changes,
+            reading_status: Task::ready(()),
+            is_reading_status: false,
+            status_old: false,
             side: Side::Files,
             side_hidden: false,
             panels,
@@ -291,6 +302,7 @@ impl ProjectView {
                         this.refresh_tree(cx);
                         if this.active {
                             this.start_watch(window, cx);
+                            this.read_status(window, cx);
                             if was_missing && has_keyboard {
                                 this.take_keyboard(window, cx);
                             }
@@ -334,6 +346,7 @@ impl ProjectView {
             Folder::Found => {
                 // It starts by reading again what may have changed meanwhile.
                 self.start_watch(window, cx);
+                self.read_status(window, cx);
                 self.take_keyboard(window, cx);
                 self.settle(window, cx);
             }
@@ -380,14 +393,47 @@ impl ProjectView {
         }
         self.watching = Task::ready(());
         self.watch = None;
+        self.reading_status = Task::ready(());
+        self.is_reading_status = false;
     }
 
-    pub fn on_window_active(&self, cx: &mut Context<Self>) {
+    /// Lists the changes outside the interface thread. While it does, another call only makes it read again.
+    fn read_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.status_old = true;
+        if !self.active || self.is_reading_status {
+            return;
+        }
+        self.is_reading_status = true;
+        let (core, id) = (self.core.clone(), self.id);
+        self.reading_status = cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            loop {
+                let again = this.update(cx, |this, _| {
+                    this.is_reading_status = this.status_old;
+                    std::mem::take(&mut this.status_old)
+                });
+                if !matches!(again, Ok(true)) {
+                    return;
+                }
+                let (core, start) = (core.clone(), Instant::now());
+                let read = background.spawn(async move { core.status(id) }).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let changes = this.changes.clone();
+                    changes.update(cx, |changes, cx| changes.show(read, window, cx));
+                });
+                // A build may change files all the time, and this leaves most of the computer to it.
+                background.timer(start.elapsed() * 2).await;
+            }
+        });
+    }
+
+    pub fn on_window_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(watch) = &self.watch else { return };
         if watch.is_partial() {
             return watch.refresh();
         }
         // The `.git` of a worktree is outside the project, where nothing watches it.
+        self.read_status(window, cx);
         let (core, id) = (self.core.clone(), self.id);
         let head = cx.background_spawn(async move { core.head(id) });
         cx.spawn(async move |this, cx| {
@@ -447,8 +493,9 @@ impl ProjectView {
                     }
                 };
                 let (listed, head) = background.spawn(list).await;
-                let updated = this.update(cx, |this, cx| {
+                let updated = this.update_in(cx, |this, window, cx| {
                     this.set_head(head, cx);
+                    this.read_status(window, cx);
                     let mut different = false;
                     for (ix, listed) in listed {
                         different |= this.set_children(ix, listed);
@@ -1095,23 +1142,6 @@ impl ProjectView {
         message(title, body, cx).child(buttons)
     }
 
-    fn changes(&self, cx: &Context<Self>) -> gpui::Div {
-        // Before that, nobody knows if there is a repository.
-        let found = matches!(self.folder, Folder::Found);
-        let text = found.then(|| text::changes(self.head.as_ref()));
-        v_flex().size_full().children(text.map(|text| {
-            div()
-                .id("changes")
-                .test_support()
-                .role(Role::Group)
-                .aria_label(text)
-                .p_3()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(text)
-        }))
-    }
-
     fn content(&self, cx: &Context<Self>) -> gpui::Div {
         let Some(tab) = self.tabs.get(self.front) else {
             return message(text::NO_FILE, text::NO_FILE_HINT, cx);
@@ -1439,7 +1469,7 @@ impl Render for ProjectView {
                 .font_features(settings::font_features(&self.core.settings()))
                 .child(self.search_panel(window, cx))
                 .into_any_element(),
-            Side::Changes => self.changes(cx).into_any_element(),
+            Side::Changes => self.changes.clone().into_any_element(),
             Side::Files => div()
                 .id("files")
                 .aria_label(text::FILES)

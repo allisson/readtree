@@ -126,7 +126,7 @@ The riskiest phase. Get the list right first, then make the diff look good.
 - [x] Recognize the repository and show the branch, including detached HEAD, subfolders and worktrees (G1, G2).
 - [x] Create the Changes panel, with the explanation for folders without Git (P3).
 - [x] Create test repositories for each case in the spec: conflict, rename, submodule, subfolder, worktree, permission and type change, CRLF (also set in the system configuration), LFS, external filters, `working-tree-encoding`, partial clone, sparse checkout, untracked repository inside the project, SHA-256, reftable, another owner, binary file, unsupported encoding and no commits. The one of another owner is only simulated: Git is told that the owner is another, because the tests cannot give a file to another person.
-- [ ] List changes in conflict, unstaged and staged (G3, G4). For now, the panel says that this version does not list them.
+- [x] List changes in conflict, unstaged and staged (G3, G4). A click opens the file, until there is a diff to show.
 - [ ] Show the number of changed files on each project icon.
 - [ ] Open a file in conflict as text, with the notice and the conflict lines marked.
 - [ ] Show the unified diff, then the side-by-side one (G5).
@@ -134,8 +134,8 @@ The riskiest phase. Get the list right first, then make the diff look good.
 - [ ] Ask for confirmation before opening a diff over 5,000 changed lines or of a file over 50 MB, and show the message for files that cannot be shown as text.
 - [ ] Mark changed lines in the code (C7).
 - [ ] Add the diff format and the lines around each change to the settings.
-- [ ] Update the list and the diff when the disk changes (G6). Watch the `.git` of a worktree or of a subfolder too, which is outside the project.
-- [ ] Show the branch of a reftable repository. For now, the footer says that it could not be read.
+- [ ] Update the diff when the disk changes (G6). The list already does. Watch the `.git` of a worktree or of a subfolder too, which is outside the project.
+- [ ] Show the branch and the changes of a reftable repository. For now, the footer says that the branch could not be read, and Changes that the format is not supported.
 - [ ] Extend the read-only test to every test repository, and add the test that proves no configured program runs.
 
 **Exit when:** the list matches the reference command in the spec (G3) in every test repository, except for the differences the spec accepts, and `.git` is identical after use.

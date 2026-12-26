@@ -166,6 +166,8 @@ The footer shows the branch, `main, no commits yet` without commits, and `Detach
 
 Without Git, Changes says that the folder is not a repository and that its files can still be read. If the core cannot read the repository, it says so. Both follow the disk, like the branch. **[Proposed]**
 
+Each row of Changes has the name of the file, its folder and the letter of the type, which becomes the full name in the selected row. The arrows go through the groups, and Enter opens the file and keeps the keyboard in the list. The app reads the list again after each change in the project, and then waits twice the time that it took, so that a build does not compete with it. **[Proposed]**
+
 Cases v1 must handle:
 
 - **Subfolder of a repository:** Changes lists only what is inside the opened folder and says that the repository is larger. **[Proposed]**
@@ -176,9 +178,9 @@ Cases v1 must handle:
 - **Line endings:** CRLF-only differences follow the repository configuration.
 - **File encoding set in Git:** when `.gitattributes` defines `working-tree-encoding`, the core converts the file before comparing it. If it cannot, the file shows "Could not compare". **[Proposed]**
 - **Git LFS:** if the content was not downloaded, shows the pointer and says so. If it was downloaded, the core compares its size and SHA-256 hash with the pointer, without running the LFS program.
-- **Other external filters:** the app does not run them. When the file cannot be compared without the filter, it shows "Could not compare" instead of a type of change.
+- **Other external filters:** the app does not run them. When the file cannot be compared without the filter, it shows "Could not compare" instead of a type of change. A file with the same date and size as in the index counts as not changed.
 - **Partial clone:** if a Git object is missing locally, the app says so and never downloads it.
-- **Sparse checkout:** a file left out of the working folder by Git does not show as deleted.
+- **Sparse checkout:** a file left out of the working folder by Git does not show as deleted. This also works with a sparse index.
 - **Untracked repository inside the project:** shows as a single item, as in the reference command, without listing its files.
 - **SHA-256 and reftable repositories:** Git plans to make both formats the default for new repositories. If the chosen library cannot read one, Changes says the format is not supported and reading files still works. **[Proposed]**
 - **Repository owned by another user:** Git refuses to open it unless `safe.directory` allows it. The app shows its changes, because it never runs programs from the repository, and does not read `safe.directory`. **[Proposed]**
@@ -292,7 +294,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 | Need | Choice | What the code must take care of |
 | --- | --- | --- |
 | Interface | `gpui` and `gpui-kit`, with fixed versions | GPUI limits a window without focus to 30 frames per second by default |
-| Git | `gix`, with `git2` (libgit2) only to resolve `HEAD` in reftable repositories | Remove every `filter.*` section from the configuration in memory, or `gix` runs external programs. Keep its `git_binary` permission off. Compare CRLF files by the hash of the converted content. Check submodules in the core for reftable repositories. Sparse index is not supported by either library: say so in Changes |
+| Git | `gix`, with `git2` (libgit2) only to resolve `HEAD` in reftable repositories | Do not open a repository with `gix`, which follows paths written in `.git` and runs external programs. The core uses only its parts that read the index, the objects, the attributes and the conversions, with no filter program, checks each path before, and compares the files itself. It compares CRLF files by the hash of the converted content, and expands a sparse index |
 | Code display | The editor from `gpui-kit`, read-only | Very long lines, see section 6 |
 | Diff display | The diff component from `gpui-kit` | The core computes the diff and sends it as a patch, so it matches the changed-line marks (C7). Right after opening a large diff, the wheel was ignored for about 0.3 s: find the cause |
 | Project search | `regex`, on the folders and the text that the core already reads | The file list and the Git ignore rules are the ones of C5, and the lines are the ones on the screen. `ignore` and `grep-searcher` would bring their own rules and their own reading of UTF-16 |
