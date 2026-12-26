@@ -19,7 +19,8 @@ install -Dm644 LICENSE "$files/usr/share/doc/readtree/copyright"
 python3 packaging/notices.py "$(rustc -vV | sed -n 's/host: //p')" > "$out/THIRD-PARTY.txt"
 install -Dm644 "$out/THIRD-PARTY.txt" -t "$files/usr/share/doc/readtree"
 
-# Vulkan is loaded by name when the app starts, so neither tool finds it in the executable.
+# Vulkan is loaded by name when the app starts, so neither tool finds it in the executable. The
+# fonts are the ones the app falls back to: with none of them installed, it does not start.
 printf 'Source: readtree\n\nPackage: readtree\nArchitecture: any\n' > "$out/debian/control"
 libraries=$(cd "$out" && dpkg-shlibdeps -O files/usr/bin/readtree-app files/usr/bin/readtree | sed 's/shlibs:Depends=//')
 cat > "$files/DEBIAN/control" <<CONTROL
@@ -30,7 +31,7 @@ Maintainer: Allisson Azevedo <allisson@gmail.com>
 Section: devel
 Priority: optional
 Homepage: https://github.com/allisson/readtree
-Depends: $libraries, libvulkan1
+Depends: $libraries, libvulkan1, fonts-dejavu-core
 Recommends: mesa-vulkan-drivers
 Description: $summary
  A desktop app that shows the files, the documents and the Git changes of a
@@ -46,7 +47,7 @@ Release: 1
 Summary: $summary
 License: MIT
 URL: https://github.com/allisson/readtree
-Requires: libvulkan.so.1()(64bit)
+Requires: libvulkan.so.1()(64bit), font(dejavusans), font(dejavusansmono)
 Recommends: mesa-vulkan-drivers
 %description
 A desktop app that shows the files, the documents and the Git changes of a
