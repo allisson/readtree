@@ -52,7 +52,9 @@ fn each_project_keeps_its_place() {
     app.tell("key tab tab down enter");
     app.until(editor, |e| e["value"] == text.as_str());
     app.tell("wait 500");
-    app.tell("key tab tab");
+    // The list, the tabs, the button and the file.
+    app.until("find role:button label:'View changes'", |e| !e.is_null());
+    app.tell("key tab tab tab");
     let fold = "find role:button label:Fold";
     let top = |e: &Value| e["bounds"]["y"].as_f64();
     // The cursor stays at the end, and the wheel goes back to the only function, 294 lines of 21 pixels up.
@@ -340,6 +342,57 @@ fn a_change_opens_its_diff() {
     app.until("find role:multilinetextinput", |e| e["value"] == "echo\n");
     let tabs = app.tell("find role:tab label:'main.rs (changes)'");
     assert_eq!(tabs["count"], 0);
+}
+
+#[test]
+fn a_changed_file_leads_to_its_diff() {
+    let dir = TempDir::new("marks");
+    let home = TempDir::new("marks-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let lines = |skip: usize| -> String {
+        let all = (1..20).filter(|n| *n != skip);
+        all.map(|n| format!("let line_{n} = {n};\n")).collect()
+    };
+    fs::write(repo.join("main.rs"), lines(0)).unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    fs::write(repo.join("new.rs"), "").unwrap();
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:treeitem label:main.rs");
+    let editor = "find role:multilinetextinput";
+    app.until(editor, |e| !e.is_null());
+    let button = "find role:button label:'View changes'";
+    assert_eq!(app.tell(button)["count"], 0);
+    // The file changes while it is open: one line goes away, one is another and two are new.
+    let changed = lines(6).replace("line_3 ", "third ") + "// new\n// new\n";
+    fs::write(repo.join("main.rs"), &changed).unwrap();
+    app.until(button, |e| !e.is_null());
+    app.until(editor, |e| e["value"] == changed.as_str());
+    if let Ok(folder) = std::env::var("DIFF_PICTURES") {
+        app.tell("wait 1000");
+        app.tell(&format!("screenshot {folder}/marks.png"));
+    }
+    app.tell("click role:button label:'View changes'");
+    app.until("find role:group", |e| {
+        e["label"] == "3 lines added, 2 removed"
+    });
+    // Git does not know this one.
+    app.tell("click role:treeitem label:new.rs");
+    app.until(editor, |e| e["value"] == "");
+    assert_eq!(app.tell(button)["count"], 0);
+    // There is nothing left to compare with the index.
+    app.tell("click role:treeitem label:main.rs");
+    app.until(button, |e| !e.is_null());
+    git(&repo, &["add", "main.rs"]);
+    app.until(button, Value::is_null);
 }
 
 #[test]

@@ -86,6 +86,7 @@ pub const CONFLICT_WITHOUT_LINES: &str = "In conflict, but nothing in the file s
 pub const UNIFIED: &str = "Unified";
 pub const SIDE_BY_SIDE: &str = "Side by side";
 pub const VIEW_FILE: &str = "View file";
+pub const VIEW_CHANGES: &str = "View changes";
 pub const NO_CHANGED_LINES: &str = "No changed lines";
 pub const NO_CHANGED_LINES_HINT: &str = "Both versions have the same text.";
 pub const LINE_NUMBERS: &str = "Line numbers";

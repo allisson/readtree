@@ -173,12 +173,14 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         editor["elements"][0]["value"],
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
-    // Before the editor come the tabs of the files, where only the current one stops. After it come the
-    // fold button of the current line, the six buttons of the top bar, the three of the sidebar, the
-    // divider, the tabs of the side panel and the tree.
+    // Before the editor come the tabs of the files, where only the current one stops, and View changes,
+    // because this file changed after the commit. After it come the fold button of the current line, the
+    // six buttons of the top bar, the three of the sidebar, the divider, the tabs of the side panel and the
+    // tree.
+    app.until("find role:button label:'View changes'", |e| !e.is_null());
     for keys in [
-        "key shift-tab shift-tab",
-        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
+        "key shift-tab shift-tab shift-tab",
+        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
     ] {
         app.tell(keys);
         assert_eq!(

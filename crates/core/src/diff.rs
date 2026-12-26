@@ -13,6 +13,7 @@ use gix::objs::Kind;
 use gix_imara_diff::{Algorithm, Diff, InternedInput, sources::lines};
 use std::collections::HashMap;
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 
 /// Up to this size, the patch has the whole file, so that the person can show the unchanged lines.
@@ -77,20 +78,7 @@ pub(crate) fn diff(
     file: &RelPath,
     large: bool,
 ) -> Result<FileDiff, Error> {
-    let limit = limit(large);
-    let loaded = Loaded::of(root)?.ok_or(Error::NotFound)?;
-    let mut path = loaded.prefix.clone();
-    path.extend_from_slice(&bytes_of(file.as_path())?);
-    let path = path.as_bstr();
-    let (objects, index) = (&loaded.objects, &loaded.index);
-    // Of a file with this flag, Git knows only the name.
-    let entry = (index.entry_by_path(path)).filter(|e| !e.flags.contains(Flags::INTENT_TO_ADD));
-    let entry = entry.map(|e| (e.mode, e.id));
-    let in_index = entry.map(|(mode, id)| recorded(objects, mode, &id, limit));
-    let (old, new) = match group {
-        Group::Staged => (committed(&loaded, path, limit)?, in_index.transpose()?),
-        _ => (in_index.transpose()?, on_disk(&loaded, path, entry, limit)?),
-    };
+    let (old, new) = versions(root, group, file, limit(large))?;
     if old.is_none() && new.is_none() {
         return Err(Error::NotFound);
     }
@@ -127,6 +115,47 @@ pub(crate) fn diff(
         old_mode,
         new_mode,
         not_text,
+    })
+}
+
+/// The lines of the file on the disk, from zero, that are not in the index. An empty range is the place
+/// where lines went away. They are the same changes as the ones of [`diff`].
+pub(crate) fn changed_lines(
+    root: &Path,
+    file: &RelPath,
+    large: bool,
+) -> Result<Vec<Range<usize>>, Error> {
+    let (old, new) = versions(root, Group::Unstaged, file, limit(large))?;
+    // The text on the screen is not the one of the link.
+    let Some(new) = new.filter(|new| new.mode != Mode::SYMLINK && new.mode != Mode::COMMIT) else {
+        return Ok(vec![]);
+    };
+    let old = decode(old.map_or(vec![], |old| old.content))?;
+    let new = decode(new.content)?;
+    let diff = compare(&InternedInput::new(lines(&old), lines(&new)));
+    let changes = diff.hunks().map(|change| change.after);
+    Ok(changes.map(|c| c.start as usize..c.end as usize).collect())
+}
+
+/// The old and the new version of a file in one group. `None` for one that does not exist.
+fn versions(
+    root: &Path,
+    group: Group,
+    file: &RelPath,
+    limit: u64,
+) -> Result<(Option<Side>, Option<Side>), Error> {
+    let loaded = Loaded::of(root)?.ok_or(Error::NotFound)?;
+    let mut path = loaded.prefix.clone();
+    path.extend_from_slice(&bytes_of(file.as_path())?);
+    let path = path.as_bstr();
+    let (objects, index) = (&loaded.objects, &loaded.index);
+    // Of a file with this flag, Git knows only the name.
+    let entry = (index.entry_by_path(path)).filter(|e| !e.flags.contains(Flags::INTENT_TO_ADD));
+    let entry = entry.map(|e| (e.mode, e.id));
+    let in_index = entry.map(|(mode, id)| recorded(objects, mode, &id, limit));
+    Ok(match group {
+        Group::Staged => (committed(&loaded, path, limit)?, in_index.transpose()?),
+        _ => (in_index.transpose()?, on_disk(&loaded, path, entry, limit)?),
     })
 }
 
@@ -237,6 +266,12 @@ fn on_disk(
     Ok(Some(Side::whole(mode, content)))
 }
 
+fn compare(input: &InternedInput<&str>) -> Diff {
+    let mut diff = Diff::compute(Algorithm::Myers, input);
+    diff.postprocess_lines(input);
+    diff
+}
+
 /// `None` for a version that does not exist.
 fn patch(
     name: &str,
@@ -256,12 +291,11 @@ fn patch(
         false => CONTEXT,
     };
     let input = InternedInput::new(lines(old), lines(new));
-    let mut diff = Diff::compute(Algorithm::Myers, &input);
+    let diff = compare(&input);
     let (added, removed) = (diff.count_additions(), diff.count_removals());
     if added.saturating_add(removed) > max_changes {
         return Err(Error::ManyChanges { added, removed });
     }
-    diff.postprocess_lines(&input);
     let changes: Vec<_> = diff.hunks().collect();
     let lines = |side: &[_]| -> Vec<&str> { side.iter().map(|&t| input.interner[t]).collect() };
     let (old, new) = (lines(&input.before), lines(&input.after));

@@ -132,7 +132,7 @@ The riskiest phase. Get the list right first, then make the diff look good.
 - [x] Show the unified diff, then the side-by-side one (G5).
 - [x] Move between changes in the diff with F7 and Shift+F7.
 - [x] Ask for confirmation before opening a diff over 5,000 changed lines or of a file over 50 MB, and show the message for files that cannot be shown as text.
-- [ ] Mark changed lines in the code (C7).
+- [x] Mark changed lines in the code (C7).
 - [ ] Add the diff format and the lines around each change to the settings.
 - [ ] Update the diff when the disk changes (G6). The list already does. Watch the `.git` of a worktree or of a subfolder too, which is outside the project.
 - [ ] Show the branch and the changes of a reftable repository. For now, the footer says that the branch could not be read, and Changes that the format is not supported.
