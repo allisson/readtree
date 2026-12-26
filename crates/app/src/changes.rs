@@ -9,7 +9,7 @@ use gpui::{
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, Theme, h_flex, v_flex};
 use readtree_core::{Change, ChangeKind, Error, Group, Status};
 use std::collections::HashSet;
 
@@ -103,8 +103,7 @@ impl ChangesPanel {
     }
 }
 
-fn color(kind: ChangeKind, cx: &App) -> Hsla {
-    let theme = cx.theme();
+pub fn color(kind: ChangeKind, theme: &Theme) -> Hsla {
     match kind {
         ChangeKind::Modified | ChangeKind::Type => theme.blue,
         // The green alone has little contrast on white.
@@ -166,7 +165,7 @@ impl ListDelegate for Rows {
             .id("kind")
             .flex_none()
             .text_xs()
-            .text_color(color(change.kind, cx))
+            .text_color(color(change.kind, theme))
             .when(shown == letter && letter != kind, |letter| {
                 letter
                     .font_family(theme.mono_font_family.clone())

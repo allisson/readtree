@@ -223,7 +223,7 @@ Options other than language, font and theme are **[Proposed]**.
 | Diff | Format | Unified, side by side | Unified |
 | Diff | Lines around each change | 3, 10, whole file | 3 |
 
-- The settings take the place of the project on the screen, and the project comes back as it was. Ctrl+, and the button in the sidebar open and close them, and Esc closes them. Going to a project also does. In the list of sections, the arrows open each one. **[Proposed]**
+- The settings take the place of the project on the screen, and the project comes back as it was. Ctrl+, and the button in the sidebar open and close them, and Esc closes them, from the top bar and the sidebar too. Going to a project also does. In the list of sections, the arrows open each one, and Page Up and Page Down scroll the shortcuts, which have nothing for Tab to stop at. **[Proposed]**
 - Restoring the defaults reaches every section and does not ask first. **[Proposed]**
 - To start empty, the projects of the last time become recent ones, without their tabs. **[Proposed]**
 - The app does not include or download fonts. The interface always uses the system font.
@@ -281,7 +281,7 @@ The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` a
 - **Large diffs [Proposed]:** over 5,000 changed lines, added and removed, show the summary and open the diff only after confirmation. The tab does not ask again until it closes, even if the file grows past 50 MB.
 - **Watching the disk:** only the active project is watched, with its `.git` even when that is outside the project folder. The others update when they become active again. If the system refuses to watch the whole folder, such as when Linux reaches its watch limit, the app says so and updates when the window gets focus.
 
-**Accessibility:** everything works from the keyboard, with visible focus, a minimum text contrast of 4.5:1 and support for the reduced motion option of the system. On macOS and Windows, a change of this option applies when the window becomes active again. The type of change never depends on color alone. Screen reader support is not guaranteed.
+**Accessibility:** everything works from the keyboard, with visible focus, a minimum text contrast of 4.5:1 and support for the reduced motion option of the system. On macOS and Windows, a change of this option applies when the window becomes active again. The type of change never depends on color alone, and the `+` and `−` of the diff have the same contrast as the text. A test measures both themes: the text on every background where it shows, such as a changed word, a selected row or what a search found, and at least 3:1 for what shows the focus, which is a solid line. The colors are the ones of GPUI Kit, changed only where they have less than that. Screen reader support is not guaranteed.
 
 ## 7. Architecture
 

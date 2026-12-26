@@ -18,6 +18,7 @@ The app never changes a project it opens. Section 5 of the spec has the full lis
 - Slow work, such as reading the disk, runs outside the interface thread.
 - Every text on the screen goes in `crates/app/src/text.rs`, in English.
 - Everything works from the keyboard, with visible focus.
+- The colors come from the theme, in `crates/app/src/colors.json`. Do not fade a text with `opacity`. A new pair of text and background goes in the test of `colors.rs`.
 - Look for a component in `gpui-kit` before you write one.
 - `gpui` and `gpui-kit` have fixed versions. Update them only in a separate change. Ask before you add a dependency.
 - A comment says why, not what. Mark a known limit with `shortcut: <the limit>, <when to fix it>`.

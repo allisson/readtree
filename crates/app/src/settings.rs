@@ -146,6 +146,8 @@ pub fn screen(
         main,
         window: window.window_handle(),
     };
+    let shortcuts = shortcuts(window);
+    let shortcuts_groups = shortcuts.len();
     let pages = [
         page(text::GENERAL, general(&link), &link),
         page(text::APPEARANCE, appearance(&link, typed_fonts, cx), &link),
@@ -153,9 +155,9 @@ pub fn screen(
         page(text::DIFF, diff(&link), &link),
         SettingPage::new(text::SHORTCUTS)
             .resettable(false)
-            .group(SettingGroup::new().items(shortcuts(window))),
+            .groups(shortcuts),
     ];
-    let last = pages.len() - 1;
+    let (last, last_group) = (pages.len() - 1, shortcuts_groups - 1);
     let sections = state.focus_handle(cx);
     let ring = match sections.is_focused(window) && window.last_input_was_keyboard() {
         true => cx.theme().ring,
@@ -170,23 +172,28 @@ pub fn screen(
     let state = state.clone();
     div()
         .size_full()
-        .key_context("Settings")
         // GPUI Kit moves the keyboard to a section and waits for Enter, but cuts off the border that
         // shows where it is. So the section opens right away.
         .capture_key_down(move |event, window, cx| {
             let now = state.read(cx).selected_index().page_ix;
+            // The shortcuts have nothing for Tab to stop at, so these are how the keyboard scrolls them.
+            // shortcut: GPUI Kit then marks no section as the open one, fix it when the page can scroll by itself.
+            let group = state.read(cx).selected_index().group_ix.unwrap_or(0);
+            let group_ix = match event.keystroke.key.as_str() {
+                "pageup" if now == last => Some(group.saturating_sub(1)),
+                "pagedown" if now == last => Some(last_group.min(group + 1)),
+                _ => None,
+            };
             let page_ix = match event.keystroke.key.as_str() {
                 _ if !sections.is_focused(window) || event.keystroke.modifiers.modified() => return,
                 "up" => now.saturating_sub(1),
                 "down" => last.min(now + 1),
                 "home" => 0,
                 "end" => last,
+                _ if group_ix.is_some() => now,
                 _ => return,
             };
-            let index = SelectIndex {
-                page_ix,
-                group_ix: None,
-            };
+            let index = SelectIndex { page_ix, group_ix };
             state.update(cx, |state, cx| state.set_selected_index(index, cx));
         })
         .child(view)
@@ -321,7 +328,7 @@ fn diff(link: &Link) -> Vec<SettingItem> {
 }
 
 /// The keys come from what `main.rs` binds, so the list always tells the truth.
-fn shortcuts(window: &Window) -> Vec<SettingItem> {
+fn shortcuts(window: &Window) -> Vec<SettingGroup> {
     let actions: [(&str, &[&dyn Action]); 13] = [
         (text::GO_TO_FILE, &[&window::GoToFile]),
         (text::FIND_IN_FILE, &[&window::FindInFile]),
@@ -357,7 +364,12 @@ fn shortcuts(window: &Window) -> Vec<SettingItem> {
             SettingItem::new(name, field)
         })
     };
-    actions.into_iter().filter_map(row).collect()
+    let mut rows = actions.into_iter().filter_map(row).peekable();
+    let mut groups = vec![];
+    while rows.peek().is_some() {
+        groups.push(SettingGroup::new().items(rows.by_ref().take(4)));
+    }
+    groups
 }
 
 fn preview(settings: &Settings, cx: &App) -> gpui::Div {

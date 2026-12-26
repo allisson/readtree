@@ -148,7 +148,7 @@ Before starting, decide on signing, the Homebrew channel and the Linux package f
 - [ ] Build installers for macOS, Windows and Linux, with the terminal command available after installing.
 - [ ] Apply the signing decision to the installers.
 - [ ] Distribute through Homebrew, in the chosen channel, and winget, which handle updates, and in the chosen format for Linux.
-- [ ] Do a full review of keyboard use and contrast.
+- [x] Do a full review of keyboard use and contrast.
 - [ ] Complete English and Brazilian Portuguese and enable the language choice (S3).
 - [ ] Publish the site at `readtree.allisson.dev`, on Cloudflare Pages with the Git integration, as in `pdfmerge-js`.
 - [ ] Write the contribution guide, with the list of what is out of scope.

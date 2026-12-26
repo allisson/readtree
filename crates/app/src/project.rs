@@ -1361,12 +1361,20 @@ impl ProjectView {
         self.settle(window, cx);
     }
 
-    fn row(&self, ix: usize, entry: &TreeEntry, selected: bool, view: Entity<Self>) -> ListItem {
+    fn row(
+        &self,
+        ix: usize,
+        entry: &TreeEntry,
+        selected: bool,
+        view: Entity<Self>,
+        cx: &App,
+    ) -> ListItem {
+        let muted = cx.theme().muted_foreground;
         let indent = px(8. + 14. * entry.depth() as f32);
         let row = ListItem::new(ix).selected(selected).pl(indent).py_0p5();
         let label = div().truncate().text_sm().child(entry.item().label.clone());
         let Some(node_ix) = node_index(&entry.item().id) else {
-            return row.child(label.italic().opacity(0.7));
+            return row.child(label.italic().text_color(muted));
         };
         let entry_shown = &self.nodes[node_ix].entry;
         let (icon, note) = match entry_shown.kind {
@@ -1378,11 +1386,11 @@ impl ProjectView {
             Kind::LinkOutside => (IconName::ExternalLink, Some(text::LINK_OUTSIDE)),
             Kind::LinkBroken => (IconName::TriangleAlert, Some(text::LINK_BROKEN)),
         };
-        let note = note.map(|n| div().flex_none().text_xs().opacity(0.7).child(n));
+        let note = note.map(|n| div().flex_none().text_xs().text_color(muted).child(n));
         row.child(
             h_flex()
                 .gap_1p5()
-                .when(entry_shown.ignored, |row| row.opacity(0.5))
+                .when(entry_shown.ignored, |row| row.text_color(muted))
                 .child(Icon::new(icon).size_4())
                 .child(label)
                 .children(note),
@@ -1898,7 +1906,7 @@ impl Render for ProjectView {
                 .capture_action(cx.listener(Self::on_confirm))
                 .child(
                     tree(&self.tree, move |ix, entry, selected, _, cx| {
-                        view.read(cx).row(ix, entry, selected, view.clone())
+                        view.read(cx).row(ix, entry, selected, view.clone(), cx)
                     })
                     .size_full(),
                 )
