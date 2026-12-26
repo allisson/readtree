@@ -39,6 +39,8 @@ actions!(
         CloseTab,
         NextTab,
         PreviousTab,
+        NextChange,
+        PreviousChange,
         NextPanel,
         PreviousPanel,
         ToggleSettings
@@ -826,6 +828,12 @@ impl Render for Main {
             }))
             .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
                 this.in_project(cx, |project, cx| project.go_to_tab(-1, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &NextChange, _, cx| {
+                this.in_project(cx, |project, cx| project.go_to_change(true, cx))
+            }))
+            .on_action(cx.listener(|this, _: &PreviousChange, _, cx| {
+                this.in_project(cx, |project, cx| project.go_to_change(false, cx))
             }))
             .child(self.top_bar(window, cx))
             .child(

@@ -304,7 +304,7 @@ fn reading(link: &Link) -> Vec<SettingItem> {
 
 /// The keys come from what `main.rs` binds, so the list always tells the truth.
 fn shortcuts(window: &Window) -> Vec<SettingItem> {
-    let actions: [(&str, &[&dyn Action]); 11] = [
+    let actions: [(&str, &[&dyn Action]); 13] = [
         (text::GO_TO_FILE, &[&window::GoToFile]),
         (text::FIND_IN_FILE, &[&window::FindInFile]),
         (text::SEARCH_PROJECT, &[&window::SearchProject]),
@@ -314,6 +314,8 @@ fn shortcuts(window: &Window) -> Vec<SettingItem> {
         ),
         (text::NEXT_TAB, &[&window::NextTab]),
         (text::PREVIOUS_TAB, &[&window::PreviousTab]),
+        (text::NEXT_CHANGE, &[&window::NextChange]),
+        (text::PREVIOUS_CHANGE, &[&window::PreviousChange]),
         (text::CLOSE_TAB, &[&window::CloseTab]),
         (text::TOGGLE_SIDE, &[&window::ToggleSide]),
         (text::OPEN_PROJECT, &[&window::OpenProject]),

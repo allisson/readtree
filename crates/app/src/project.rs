@@ -715,6 +715,12 @@ impl ProjectView {
         }
     }
 
+    pub fn go_to_change(&self, forward: bool, cx: &mut App) {
+        if let Some(diff) = self.diff().filter(|_| !self.is_missing()) {
+            diff.go_to_change(forward, cx);
+        }
+    }
+
     /// How many lines changed, when that is on the screen.
     pub fn summary(&self) -> Option<String> {
         self.diff()
