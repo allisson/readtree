@@ -175,6 +175,14 @@ pub fn unavailable(name: &str) -> String {
     format!("{name}, unavailable")
 }
 
+/// The name of a project in the sidebar when it has changes.
+pub fn with_changes(name: &str, count: usize) -> String {
+    match count {
+        1 => format!("{name}, 1 changed file"),
+        _ => format!("{name}, {count} changed files"),
+    }
+}
+
 /// `again` when it is not there for the second time.
 pub fn folder_was_at(name: &str, folder: &str, again: bool) -> String {
     let start = match again {
