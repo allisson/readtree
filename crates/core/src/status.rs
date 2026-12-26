@@ -115,10 +115,6 @@ impl Loaded {
             return Ok(None);
         };
         let Opened { repo, config, .. } = &*rules.opened;
-        let storage = config.string("extensions.refStorage");
-        if storage.is_some_and(|s| s.eq_ignore_ascii_case(b"reftable")) {
-            return Err(Error::UnsupportedRepository);
-        }
         let objects = Objects::open(repo, hash_kind(config))?;
         let index = match index(repo, config)? {
             Some(file) => expanded(file.into_parts().0, &objects)?,

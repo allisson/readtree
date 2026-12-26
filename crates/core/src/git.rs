@@ -4,7 +4,7 @@
 //! the project can name another computer in many places, and each path is checked here before it is used.
 
 use crate::path::{is_remote, local};
-use crate::{Entry, Error, Kind, LARGE_FILE_BYTES};
+use crate::{Entry, Error, Kind, LARGE_FILE_BYTES, reftable};
 use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::config::{File, Source, file::Metadata, file::includes, file::init};
@@ -262,9 +262,6 @@ fn local_config(repo: &Repo) -> Result<File, Error> {
 }
 
 /// Where the repository of `folder` is now. `None` without Git.
-///
-/// shortcut: a reftable repository gives an error, because its `HEAD` file only has a name that is not
-/// valid. Read its tables when the changes of these repositories show on the screen (G3).
 pub(crate) fn head(folder: &Path) -> Result<Option<Head>, Error> {
     /// Git may show more, when two commits start with the same ones.
     const SHORT: usize = 7;
@@ -293,32 +290,60 @@ pub(crate) fn head_commit(repo: &Repo) -> Result<Option<ObjectId>, Error> {
 }
 
 /// What `HEAD` or a branch has inside.
-enum Target {
+pub(crate) enum Target {
     Commit(ObjectId),
     /// The full name of a branch, with no `..`, drive or `\`, so it stays in the folder of the repository.
     Name(BString),
 }
 
+/// Whether the references are in tables. If not, each one is in a file or in `packed-refs`.
+fn has_tables(repo: &Repo) -> Result<bool, Error> {
+    match local_config(repo)?.string("extensions.refStorage") {
+        None => Ok(false),
+        Some(format) if format.eq_ignore_ascii_case(b"files") => Ok(false),
+        Some(format) if format.eq_ignore_ascii_case(b"reftable") => Ok(true),
+        // It may also name another folder for them.
+        Some(_) => Err(Error::UnsupportedRepository),
+    }
+}
+
 fn head_of(repo: &Repo) -> Result<Target, Error> {
+    if has_tables(repo)? {
+        // The `HEAD` file has a name that is not valid, for the programs that do not know the format.
+        return reftable::find(&repo.git_dir, b"HEAD")?.ok_or(Error::NotFound);
+    }
     target(&read(&repo.git_dir.join("HEAD"))?.ok_or(Error::NotFound)?)
 }
 
 fn target(content: &[u8]) -> Result<Target, Error> {
     let content = content.trim();
     match content.strip_prefix(b"ref:") {
-        Some(name) => gix::validate::reference::name(name.trim().as_bstr())
-            .map(|name| Target::Name(name.to_owned()))
-            .map_err(|e| Error::Other(e.to_string())),
+        Some(name) => name_target(name.trim()),
         None => ObjectId::from_hex(content)
             .map(Target::Commit)
             .map_err(|_| Error::Other("a reference is not valid".into())),
     }
 }
 
-/// Git keeps a branch in a file of its own or in a list with the others.
+pub(crate) fn name_target(name: &[u8]) -> Result<Target, Error> {
+    gix::validate::reference::name(name.as_bstr())
+        .map(|name| Target::Name(name.to_owned()))
+        .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Git keeps a branch in a file of its own, in a list with the others or in tables.
 fn commit_of(repo: &Repo, mut name: BString) -> Result<Option<ObjectId>, Error> {
+    let has_tables = has_tables(repo)?;
     // A name may lead to another. Git has the same limit.
     for _ in 0..5 {
+        if has_tables {
+            match reftable::find(&repo.common_dir, &name)? {
+                Some(Target::Name(next)) => name = next,
+                Some(Target::Commit(id)) => return Ok(Some(id)),
+                None => return Ok(None),
+            }
+            continue;
+        }
         let file = gix::path::from_bstr(name.as_bstr()).map_err(|_| Error::UnsupportedEncoding)?;
         match read(&repo.common_dir.join(file)) {
             // A folder with the name of the branch has other branches.

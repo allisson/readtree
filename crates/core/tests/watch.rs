@@ -114,10 +114,17 @@ fn reading_and_what_is_outside_are_not_changes() {
 /// The `.git` of a worktree and the one of a subfolder are outside the project.
 #[test]
 fn reports_what_git_changes_outside_the_project() {
-    let dir = TempDir::new("watch-git");
+    for format in ["files", "reftable"] {
+        check_git_outside(format);
+    }
+}
+
+fn check_git_outside(format: &str) {
+    let dir = TempDir::new(&format!("watch-git-{format}"));
     let (repo, tree) = (dir.0.join("repo"), dir.0.join("tree"));
     fs::create_dir_all(repo.join("sub")).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
+    let format = format!("--ref-format={format}");
+    git(&repo, &["init", "-q", "-b", "main", &format]);
     fs::write(repo.join("sub/a.txt"), "a\n").unwrap();
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "first"]);
@@ -141,7 +148,10 @@ fn reports_what_git_changes_outside_the_project() {
         settle(&watch);
         // Git writes these without changing the list.
         git(project, &["hash-object", "-w", "new.txt"]);
-        git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        // The tables have all the references together.
+        if !format.contains("reftable") {
+            git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        }
         fs::write(repo.join(".git/index.lock"), "").unwrap();
         fs::remove_file(repo.join(".git/index.lock")).unwrap();
         sleep(Duration::from_millis(300));
