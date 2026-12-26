@@ -188,7 +188,7 @@ Cases v1 must handle:
 - **Partial clone:** if a Git object is missing locally, the app says so and never downloads it.
 - **Sparse checkout:** a file left out of the working folder by Git does not show as deleted. This also works with a sparse index.
 - **Untracked repository inside the project:** shows as a single item, as in the reference command, without listing its files.
-- **SHA-256 and reftable repositories:** Git plans to make both formats the default for new repositories. If the chosen library cannot read one, Changes says the format is not supported and reading files still works. **[Proposed]**
+- **SHA-256 and reftable repositories:** Git plans to make both formats the default for new repositories, and both work like the others. If the repository keeps its references in another format, or names another folder for them, Changes says the format is not supported and reading files still works.
 - **Repository owned by another user:** Git refuses to open it unless `safe.directory` allows it. The app shows its changes, because it never runs programs from the repository, and does not read `safe.directory`. **[Proposed]**
 - **File that cannot be shown as text:** for a binary file or an unsupported encoding, the diff tab says so and shows the old and the new size in bytes, as Git keeps the file, without the content. One such version is enough. **[Proposed]**
 - **Very large file:** if either version is over 50 MB, the diff gives the same warning as section 6 before opening. A binary file says that it is binary instead. **[Proposed]**
@@ -300,7 +300,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 | Need | Choice | What the code must take care of |
 | --- | --- | --- |
 | Interface | `gpui` and `gpui-kit`, with fixed versions | GPUI limits a window without focus to 30 frames per second by default |
-| Git | `gix`, with `git2` (libgit2) only to resolve `HEAD` in reftable repositories | Do not open a repository with `gix`, which follows paths written in `.git` and runs external programs. The core uses only its parts that read the index, the objects, the attributes and the conversions, with no filter program, checks each path before, and compares the files itself. It compares CRLF files by the hash of the converted content, and expands a sparse index |
+| Git | `gix`, and a small reader in the core for the references of reftable repositories, which `gix` cannot read | Do not open a repository with `gix`, which follows paths written in `.git` and runs external programs. The core uses only its parts that read the index, the objects, the attributes and the conversions, with no filter program, checks each path before, and compares the files itself. It compares CRLF files by the hash of the converted content, and expands a sparse index |
 | Code display | The editor from `gpui-kit`, read-only | Very long lines, see section 6 |
 | Diff | `gix-imara-diff`, on the two versions that the core reads | It only compares texts, and chooses the lines like Git. The `blob-diff` feature of `gix` would also bring code that runs programs and writes temporary files |
 | Diff display | The diff component from `gpui-kit` | The core computes the diff and sends it as a patch, so it matches the changed-line marks (C7). Right after opening a large diff, the wheel was ignored for about 0.3 s: find the cause |

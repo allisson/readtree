@@ -14,6 +14,7 @@ mod nesting;
 mod objects;
 mod path;
 mod read;
+mod reftable;
 mod remote;
 mod search;
 mod session;

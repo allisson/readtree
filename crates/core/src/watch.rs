@@ -73,6 +73,8 @@ fn matters(inside: &Path) -> bool {
         "config",
         "config.worktree",
         "packed-refs",
+        // It changes with any reference, and not only with the branches.
+        "reftable/tables.list",
         "info/exclude",
         "info/attributes",
     ];
@@ -101,6 +103,7 @@ fn places(git_dir: &Path) -> impl Iterator<Item = (PathBuf, RecursiveMode)> {
     let inside = [
         ("info", RecursiveMode::NonRecursive),
         ("refs/heads", RecursiveMode::Recursive),
+        ("reftable", RecursiveMode::NonRecursive),
     ];
     let inside = inside.map(|(name, mode)| (git_dir.join(name), mode));
     // A link may lead to the whole disk.

@@ -149,13 +149,11 @@ fn each_repository_has_its_case() {
         let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
 
-        // The files can be read in all of them, and the branch in all that the core supports.
         let core = Core::default();
         let id = core.open_picked(&repo.folder).unwrap();
         assert!(!core.list(id, &RelPath::root()).unwrap().is_empty());
         let list = listed(&core, id);
         match repo.name {
-            "reftable" | "sha256-reftable" => assert_eq!(list, Err(Error::UnsupportedRepository)),
             // The accepted difference: comparing them needs the program.
             "filter" => {
                 let expected = ["unstaged ? changed.up", "unstaged ? touched.up"];
@@ -163,12 +161,9 @@ fn each_repository_has_its_case() {
             }
             name => assert_eq!(list, Ok(expected), "{name}"),
         }
-        if !repo.name.contains("reftable") {
-            check_diffs(&core, id, repo);
-        }
+        check_diffs(&core, id, repo);
         let head = core.head(id);
         match repo.name {
-            "reftable" | "sha256-reftable" => assert!(head.is_err()),
             "no-commits" => assert_eq!(head, Ok(Some(Head::NoCommits("main".into())))),
             "worktree" => assert_eq!(head, Ok(Some(Head::Branch("other".into())))),
             name => assert_eq!(head, Ok(Some(Head::Branch("main".into()))), "{name}"),

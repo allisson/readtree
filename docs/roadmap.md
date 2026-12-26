@@ -135,7 +135,7 @@ The riskiest phase. Get the list right first, then make the diff look good.
 - [x] Mark changed lines in the code (C7).
 - [x] Add the diff format and the lines around each change to the settings.
 - [x] Update the diff when the disk changes (G6), as the list does. Watch the `.git` of a worktree or of a subfolder too, which is outside the project.
-- [ ] Show the branch and the changes of a reftable repository. For now, the footer says that the branch could not be read, and Changes that the format is not supported.
+- [x] Show the branch and the changes of a reftable repository. The core reads the tables itself. `git2` would open the repository and follow the paths in its configuration.
 - [ ] Extend the read-only test to every test repository, and add the test that proves no configured program runs.
 
 **Exit when:** the list matches the reference command in the spec (G3) in every test repository, except for the differences the spec accepts, and `.git` is identical after use.
