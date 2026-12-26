@@ -1,0 +1,428 @@
+//! One small repository for each Git case of the spec (section 4.4), and what the real Git says of it.
+
+use crate::common::{git, link};
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+
+pub struct Repo {
+    pub name: &'static str,
+    /// The folder to open. It can be below the root of the repository.
+    pub folder: PathBuf,
+    /// What the reference command must say, so that a repository that lost its case is noticed.
+    pub changes: Vec<&'static str>,
+}
+
+/// Does what the LFS program does when Git reads a file: it gives the pointer, not the content.
+const LFS: &str = r#"f=$(mktemp); cat > "$f"
+if head -c 40 "$f" | grep -q '^version https://git-lfs'; then cat "$f"; else
+hash=$( (sha256sum < "$f" || shasum -a 256 < "$f") 2> /dev/null | cut -c 1-64)
+printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n' "$hash" "$(wc -c < "$f")"
+fi; rm "$f""#;
+
+fn write(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) {
+    let file = dir.join(name);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, bytes).unwrap();
+}
+
+/// With another date, the index does not say if the file changed, and its content must be compared.
+fn touch(dir: &Path, name: &str) {
+    let file = File::options().write(true).open(dir.join(name)).unwrap();
+    let date = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    file.set_modified(date).unwrap();
+}
+
+fn commit(dir: &Path) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "c"]);
+}
+
+/// The path as an address that Git clones from. On Windows, the path does not start with `/`.
+fn address(path: &Path) -> String {
+    let path = path.to_str().unwrap().replace('\\', "/");
+    format!("file:///{}", path.trim_start_matches('/'))
+}
+
+/// Git itself writes `a.txt`, so the index has its size with CRLF. With another size, Git says that a
+/// file changed without a look at its content, unless the file is as new as the index.
+fn checkout_crlf(dir: &Path) {
+    fs::remove_file(dir.join("a.txt")).unwrap();
+    git(dir, &["checkout", "-q", "--", "a.txt"]);
+    assert_eq!(fs::read(dir.join("a.txt")).unwrap(), b"one\r\ntwo\r\n");
+    touch(dir, "a.txt");
+}
+
+fn utf16(text: &str) -> Vec<u8> {
+    let units = std::iter::once(0xFEFF).chain(text.encode_utf16());
+    units.flat_map(u16::to_le_bytes).collect()
+}
+
+/// Changes the environment, so the test must be the only one of its process.
+pub fn build(base: &Path) -> Vec<Repo> {
+    // The one of the system turns on CRLF, as Git for Windows does. Only `crlf-system` accepts it.
+    write(base, "system", "[core]\nautocrlf = true\n");
+    write(base, "global", "[protocol \"file\"]\nallow = always\n");
+    // SAFETY: before any thread of the test, see above.
+    unsafe {
+        std::env::set_var("GIT_CONFIG_SYSTEM", base.join("system"));
+        std::env::set_var("GIT_CONFIG_GLOBAL", base.join("global"));
+    }
+    git(base, &["config", "--global", "filter.lfs.clean", LFS]);
+
+    let mut all = vec![];
+    let mut add = |name, folder: &Path, changes: &[&'static str]| {
+        all.push(Repo {
+            name,
+            folder: folder.to_path_buf(),
+            changes: changes.to_vec(),
+        })
+    };
+    let empty = |name: &str, options: &[&str]| {
+        let dir = base.join(name);
+        fs::create_dir(&dir).unwrap();
+        git(&dir, &[&["init", "-q", "-b", "main"], options].concat());
+        git(&dir, &["config", "core.autocrlf", "false"]);
+        dir
+    };
+    let repo = |name: &str, files: &[(&str, &[u8])]| {
+        let dir = empty(name, &[]);
+        for (name, bytes) in files {
+            write(&dir, name, bytes);
+        }
+        commit(&dir);
+        dir
+    };
+    let text: &[(&str, &[u8])] = &[
+        ("a.txt", b"one\ntwo\n"),
+        ("b.txt", b"b\n"),
+        ("dir/c.txt", b"c\n"),
+    ];
+
+    for (name, options) in [
+        ("sha1", &[][..]),
+        ("sha256", &["--object-format=sha256"]),
+        ("reftable", &["--ref-format=reftable"]),
+        (
+            "sha256-reftable",
+            &["--object-format=sha256", "--ref-format=reftable"],
+        ),
+    ] {
+        let dir = empty(name, options);
+        for (name, bytes) in text {
+            write(&dir, name, bytes);
+        }
+        commit(&dir);
+        write(&dir, "a.txt", "one\nTWO\n");
+        fs::remove_file(dir.join("b.txt")).unwrap();
+        write(&dir, "dir/c.txt", "staged\n");
+        write(&dir, "added.txt", "a\n");
+        git(&dir, &["add", "dir/c.txt", "added.txt"]);
+        write(&dir, "dir/c.txt", "both\n");
+        write(&dir, "new folder/ção.txt", "n\n");
+        write(&dir, ".gitignore", "ignored\n");
+        write(&dir, "ignored", "x\n");
+        let changes = [
+            "staged A added.txt",
+            "staged M dir/c.txt",
+            "unstaged D b.txt",
+            "unstaged M a.txt",
+            "unstaged M dir/c.txt",
+            "unstaged U .gitignore",
+            "unstaged U new folder/ção.txt",
+        ];
+        add(name, &dir, &changes);
+    }
+
+    let dir = empty("no-commits", &[]);
+    write(&dir, "staged.txt", "s\n");
+    write(&dir, "later.txt", "l\n");
+    git(&dir, &["add", "staged.txt"]);
+    // Git knows the file, and not yet its content.
+    git(&dir, &["add", "-N", "later.txt"]);
+    write(&dir, "new.txt", "n\n");
+    let changes = [
+        "staged A staged.txt",
+        "unstaged A later.txt",
+        "unstaged U new.txt",
+    ];
+    add("no-commits", &dir, &changes);
+
+    let dir = repo("conflict", text);
+    git(&dir, &["switch", "-q", "-c", "other"]);
+    write(&dir, "a.txt", "other\n");
+    write(&dir, "both.txt", "other\n");
+    git(&dir, &["rm", "-q", "b.txt"]);
+    commit(&dir);
+    git(&dir, &["switch", "-q", "main"]);
+    write(&dir, "a.txt", "main\n");
+    write(&dir, "both.txt", "main\n");
+    write(&dir, "b.txt", "changed\n");
+    commit(&dir);
+    let mut merge = Command::new("git");
+    merge.args(["-c", "user.name=t", "-c", "user.email=t@t", "merge"]);
+    let merge = merge.arg("other").current_dir(&dir).output().unwrap();
+    assert_eq!(merge.status.code(), Some(1), "the merge has a conflict");
+    let changes = [
+        "conflict C a.txt",
+        "conflict C b.txt",
+        "conflict C both.txt",
+    ];
+    add("conflict", &dir, &changes);
+
+    let dir = repo("rename", text);
+    git(&dir, &["mv", "a.txt", "z.txt"]);
+    fs::rename(dir.join("b.txt"), dir.join("y.txt")).unwrap();
+    let changes = [
+        "staged A z.txt",
+        "staged D a.txt",
+        "unstaged D b.txt",
+        "unstaged U y.txt",
+    ];
+    add("rename", &dir, &changes);
+
+    let source = repo("submodule-source", text);
+    let dir = repo("submodule", text);
+    for name in ["moved", "dirty", "absent"] {
+        git(
+            &dir,
+            &["submodule", "--quiet", "add", &address(&source), name],
+        );
+    }
+    commit(&dir);
+    git(&dir, &["submodule", "--quiet", "deinit", "absent"]);
+    git(
+        &dir.join("moved"),
+        &["commit", "-q", "--allow-empty", "-m", "2"],
+    );
+    write(&dir, "dirty/a.txt", "x\n");
+    write(&dir, "dirty/new.txt", "x\n");
+    add("submodule", &dir, &["unstaged M moved"]);
+
+    let dir = repo("subfolder", text);
+    write(&dir, "a.txt", "outside\n");
+    write(&dir, "dir/c.txt", "x\n");
+    write(&dir, "dir/new.txt", "n\n");
+    // Its name only starts like the one of the open folder.
+    write(&dir, "directory/new.txt", "n\n");
+    write(&dir, "dir/deep/new.txt", "n\n");
+    let changes = [
+        "unstaged M c.txt",
+        "unstaged U deep/new.txt",
+        "unstaged U new.txt",
+    ];
+    add("subfolder", &dir.join("dir"), &changes);
+    add(
+        "deep subfolder",
+        &dir.join("dir/deep"),
+        &["unstaged U new.txt"],
+    );
+
+    let dir = repo("worktree-main", text);
+    let tree = base.join("worktree");
+    let path = tree.to_str().unwrap();
+    git(&dir, &["worktree", "add", "-q", "-b", "other", path]);
+    write(&tree, "a.txt", "x\n");
+    write(&tree, "new.txt", "n\n");
+    git(&tree, &["add", "new.txt"]);
+    let changes = ["staged A new.txt", "unstaged M a.txt"];
+    add("worktree", &tree, &changes);
+    add("worktree-main", &dir, &[]);
+
+    let dir = repo("permission", text);
+    git(&dir, &["update-index", "--chmod=+x", "b.txt"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for name in ["a.txt", "b.txt"] {
+            let executable = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(dir.join(name), executable).unwrap();
+        }
+    }
+    // Windows has no such permission, and there Git looks only at the index.
+    let changes = ["staged M b.txt", "unstaged M a.txt"];
+    add("permission", &dir, &changes[..1 + usize::from(cfg!(unix))]);
+
+    let dir = repo("type", text);
+    git(&dir, &["config", "core.symlinks", "true"]);
+    for name in ["b.txt", "dir/c.txt"] {
+        fs::remove_file(dir.join(name)).unwrap();
+        link("a.txt", &dir.join(name), false);
+    }
+    git(&dir, &["add", "dir/c.txt"]);
+    add("type", &dir, &["staged T dir/c.txt", "unstaged T b.txt"]);
+
+    // Without permission to create links, Git on Windows writes the target of each one in a file.
+    let dir = repo("link-as-text", text);
+    git(&dir, &["config", "core.symlinks", "false"]);
+    write(&dir, "same", "a.txt");
+    write(&dir, "changed", "a.txt");
+    let hash = String::from_utf8(git(&dir, &["hash-object", "-w", "same"])).unwrap();
+    for name in ["same", "changed"] {
+        let entry = format!("120000,{},{name}", hash.trim());
+        git(&dir, &["update-index", "--add", "--cacheinfo", &entry]);
+    }
+    git(&dir, &["commit", "-q", "-m", "links"]);
+    write(&dir, "changed", "b.txt");
+    add("link-as-text", &dir, &["unstaged M changed"]);
+
+    for (name, option) in [
+        ("crlf", &["config", "core.autocrlf", "true"][..]),
+        ("crlf-system", &["config", "--unset", "core.autocrlf"]),
+    ] {
+        let dir = repo(name, text);
+        git(&dir, option);
+        checkout_crlf(&dir);
+        write(&dir, "b.txt", "changed\r\n");
+        add(name, &dir, &["unstaged M b.txt"]);
+    }
+    let dir = repo("crlf-attribute", text);
+    write(&dir, ".gitattributes", "a.txt text eol=crlf\n");
+    commit(&dir);
+    checkout_crlf(&dir);
+    write(&dir, "b.txt", "b\r\n");
+    add("crlf-attribute", &dir, &["unstaged M b.txt"]);
+
+    let rules = "*.bin filter=lfs diff=lfs merge=lfs -text\n";
+    let dir = repo(
+        "lfs",
+        &[
+            (".gitattributes", rules.as_bytes()),
+            ("downloaded.bin", b"d\0\n"),
+            ("changed.bin", b"c\0\n"),
+            ("pointer.bin", b"p\0\n"),
+        ],
+    );
+    let pointer = git(&dir, &["show", "HEAD:pointer.bin"]);
+    // The SHA-256 hash of the three bytes, as in a real pointer.
+    let expected = "version https://git-lfs.github.com/spec/v1\noid sha256:d6229e8cea4edb699b54501aef8d05a73ceeef9341a6d239b150b0a784d87b49\nsize 3\n";
+    assert_eq!(String::from_utf8_lossy(&pointer), expected);
+    write(&dir, "pointer.bin", pointer);
+    // As after a clone without the LFS program: the index has the size of the pointer.
+    git(&dir, &["add", "pointer.bin"]);
+    // The same size, so only the hash tells.
+    write(&dir, "changed.bin", b"C\0\n");
+    touch(&dir, "downloaded.bin");
+    touch(&dir, "pointer.bin");
+    add("lfs", &dir, &["unstaged M changed.bin"]);
+
+    // The app does not run the filter. It cannot compare the last two, and says so (docs/spec.md, 4.4).
+    let dir = empty("filter", &[]);
+    git(&dir, &["config", "filter.upper.clean", "tr a-z A-Z"]);
+    write(&dir, ".gitattributes", "*.up filter=upper\n");
+    for name in ["same.up", "touched.up", "changed.up"] {
+        write(&dir, name, "text\n");
+    }
+    commit(&dir);
+    touch(&dir, "touched.up");
+    write(&dir, "changed.up", "other\n");
+    add("filter", &dir, &["unstaged M changed.up"]);
+
+    let rules = "*.txt text working-tree-encoding=UTF-16\n";
+    let old = utf16("olá\nx\n");
+    let dir = repo(
+        "encoding",
+        &[
+            (".gitattributes", rules.as_bytes()),
+            ("same.txt", &old),
+            ("changed.txt", &old),
+        ],
+    );
+    touch(&dir, "same.txt");
+    write(&dir, "changed.txt", utf16("olá\ny\n"));
+    add("encoding", &dir, &["unstaged M changed.txt"]);
+
+    let source = repo("partial-source", text);
+    git(&source, &["config", "uploadpack.allowFilter", "true"]);
+    let dir = base.join("partial");
+    let address = address(&source);
+    let clone = ["clone", "-q", "-c", "core.autocrlf=false", "--no-checkout"];
+    let clone = [&clone[..], &["--filter=blob:none", &address, "partial"]].concat();
+    git(base, &clone);
+    git(&dir, &["reset", "-q"]);
+    write(&dir, "a.txt", "changed\n");
+    write(&dir, "b.txt", "b\n");
+    let changes = ["unstaged D dir/c.txt", "unstaged M a.txt"];
+    add("partial", &dir, &changes);
+    // The content of the three files is missing, or this is not a partial clone.
+    let missing = ["rev-list", "--objects", "--missing=print", "HEAD"];
+    let missing = String::from_utf8(git(&dir, &missing)).unwrap();
+    assert_eq!(missing.lines().filter(|l| l.starts_with('?')).count(), 3);
+
+    for (name, option) in [
+        ("sparse", "--no-sparse-index"),
+        ("sparse-index", "--sparse-index"),
+    ] {
+        let dir = repo(name, &[("in/a.txt", b"a\n"), ("out/b.txt", b"b\n")]);
+        git(&dir, &["sparse-checkout", "set", option, "in"]);
+        assert!(!dir.join("out").exists());
+        // The sparse index keeps only the name of the folder.
+        let index = String::from_utf8(git(&dir, &["ls-files", "--sparse"])).unwrap();
+        assert_eq!(index.contains("out/b.txt"), name == "sparse", "{index}");
+        write(&dir, "in/a.txt", "x\n");
+        add(name, &dir, &["unstaged M in/a.txt"]);
+    }
+
+    let dir = repo("nested", text);
+    fs::create_dir(dir.join("inner")).unwrap();
+    git(&dir.join("inner"), &["init", "-q"]);
+    write(&dir, "inner/a.txt", "a\n");
+    commit(&dir.join("inner"));
+    write(&dir, "inner/new.txt", "n\n");
+    add("nested", &dir, &["unstaged U inner/"]);
+
+    let dir = repo(
+        "not-text",
+        &[("a.bin", b"\0\x01"), ("latin1.txt", b"\xE9\n")],
+    );
+    write(&dir, "a.bin", b"\0\x02\x03");
+    write(&dir, "latin1.txt", b"\xE0\n");
+    let changes = ["unstaged M a.bin", "unstaged M latin1.txt"];
+    add("not-text", &dir, &changes);
+    all
+}
+
+/// The reference command of the spec (G3). `-z` only keeps the names as they are.
+pub fn reference(folder: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.env("LC_ALL", "C")
+        .current_dir(folder)
+        .args(["--no-optional-locks", "status", "--porcelain=v2", "-z"])
+        .args(["--no-renames", "--untracked-files=all"])
+        .args(["--ignore-submodules=dirty", "--", "."]);
+    git
+}
+
+/// What the reference command says, as `group type path`, with the path inside the open folder.
+pub fn changes(folder: &Path) -> BTreeSet<String> {
+    let out = reference(folder).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let prefix = String::from_utf8(git(folder, &["rev-parse", "--show-prefix"])).unwrap();
+    let mut all = BTreeSet::new();
+    for line in String::from_utf8(out.stdout)
+        .unwrap()
+        .split_terminator('\0')
+    {
+        // With `-z`, the paths start at the root of the repository.
+        let mut add = |group: &str, kind: &str, path: &str| {
+            let path = path.strip_prefix(prefix.trim_end()).unwrap();
+            assert!(all.insert(format!("{group} {kind} {path}")));
+        };
+        match line.split_at(2) {
+            ("? ", path) => add("unstaged", "U", path),
+            ("u ", rest) => add("conflict", "C", rest.splitn(10, ' ').last().unwrap()),
+            ("1 ", rest) => {
+                let path = rest.splitn(8, ' ').last().unwrap();
+                for (group, kind) in [("staged", &rest[..1]), ("unstaged", &rest[1..2])] {
+                    if kind != "." {
+                        add(group, kind, path);
+                    }
+                }
+            }
+            _ => panic!("{line}"),
+        }
+    }
+    all
+}
