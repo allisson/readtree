@@ -144,7 +144,7 @@ The riskiest phase. Get the list right first, then make the diff look good.
 
 Before starting, decide on signing, the Homebrew channel and the Linux package format (spec, section 9).
 
-- [ ] Design the icon.
+- [x] Design the icon. It is `assets/icon.svg`. The installers still have to make the formats of each system from it.
 - [ ] Build installers for macOS, Windows and Linux, with the terminal command available after installing.
 - [ ] Apply the signing decision to the installers.
 - [ ] Distribute through Homebrew, in the chosen channel, and winget, which handle updates, and in the chosen format for Linux.

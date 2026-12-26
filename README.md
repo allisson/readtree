@@ -28,5 +28,6 @@ This opens a real window for about ten seconds, uses it from the keyboard, and c
 | --- | --- |
 | `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files |
 | `crates/app` | The interface, with GPUI. A test fails if it uses the disk, the network or other programs. The terminal command is in `command` |
+| `assets` | The icon |
 | `docs` | Specification, roadmap, measurements and prototype |
 | `spikes` | Throwaway code from phase 0 |
