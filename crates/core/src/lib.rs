@@ -38,6 +38,7 @@ pub use status::{Change, ChangeKind, Group, Status};
 pub use watch::{Changes, Watch};
 
 use std::fs::File;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock, Weak};
 use std::{fmt, io};
@@ -193,6 +194,17 @@ impl Core {
         large: bool,
     ) -> Result<FileDiff, Error> {
         diff::diff(&self.roots(id).0, group, file, large)
+    }
+
+    /// The lines of a file, from zero, that are not in the index. An empty range is the place where lines
+    /// went away. `large` says that the person agreed to open a large file.
+    pub fn changed_lines(
+        &self,
+        id: ProjectId,
+        file: &RelPath,
+        large: bool,
+    ) -> Result<Vec<Range<usize>>, Error> {
+        diff::changed_lines(&self.roots(id).0, file, large)
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops

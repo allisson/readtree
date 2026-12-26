@@ -11,6 +11,7 @@ use common::{TempDir, git, snapshot};
 use readtree_core::{Change, ChangeKind, Core, Error, Group, Head, NotText, ProjectId, RelPath};
 use std::collections::BTreeSet;
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 
 /// The list of the core, written like the one of Git.
@@ -67,6 +68,29 @@ fn reference(folder: &Path, change: &Change) -> (Vec<String>, [Option<u32>; 2]) 
     lines(&patch, [mode(&raw[1..7]), mode(&raw[8..14])])
 }
 
+/// The lines of the new version that Git says that changed.
+fn changed_lines(folder: &Path, change: &Change, mode: Option<u32>) -> Vec<Range<usize>> {
+    if !matches!(mode, Some(0o100644 | 0o100755)) {
+        return vec![];
+    }
+    let path = change.path.to_string();
+    let args = ["--no-optional-locks", "diff", "--no-ext-diff", "-U0", "--"];
+    let patch = String::from_utf8(git(folder, &[&args[..], &[&path]].concat())).unwrap();
+    let hunks = patch.lines().filter(|l| l.starts_with("@@ "));
+    let ranges = hunks.map(|hunk| {
+        let new = hunk.split(' ').nth(2).unwrap().trim_start_matches('+');
+        let (start, count) = new.split_once(',').unwrap_or((new, "1"));
+        let [start, count] = [start, count].map(|n| n.parse::<usize>().unwrap());
+        // Without lines, it is the one before.
+        let start = start - count.min(1);
+        start..start + count
+    });
+    let ranges: Vec<_> = ranges.collect();
+    // Git shows a change of type as two files.
+    let skip = usize::from(change.kind == ChangeKind::Type);
+    ranges[skip..].into()
+}
+
 /// Compares each diff with the one of Git.
 fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
     for change in core.status(id).unwrap().unwrap().changes {
@@ -106,6 +130,11 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
                 let diff = diff.unwrap_or_else(|e| panic!("{name}: {e}"));
                 let ours = lines(&diff.patch, [diff.old_mode, diff.new_mode]);
                 assert_eq!(ours, reference(&repo.folder, &change), "{name}");
+                if change.group == Group::Unstaged {
+                    let lines = core.changed_lines(id, &change.path, false);
+                    let expected = changed_lines(&repo.folder, &change, diff.new_mode);
+                    assert_eq!(lines, Ok(expected), "{name}");
+                }
             }
         }
     }

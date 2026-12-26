@@ -14,20 +14,20 @@ use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    BufferPoint, DisplayPoint, Editor, EditorState, LineDecoration, LineDecorationCollection,
-    LineDecorationProvider, RopeExt as _, TabSize,
+    BufferPoint, DisplayPoint, Editor, EditorState, GutterDecoration, GutterDecorationCollection,
+    LineDecoration, LineDecorationCollection, LineDecorationProvider, RopeExt as _, TabSize,
 };
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex};
 use readtree_core::{
-    Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath, Settings,
-    Watch, conflict_lines,
+    ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath,
+    Settings, Watch, conflict_lines,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -120,6 +120,10 @@ struct FileTab {
     conflict_lines: Rc<[usize]>,
     /// Paints them in the editor.
     marks: Option<LineDecorationCollection>,
+    /// The lines that are not in the index of Git. An empty range is where lines went away.
+    changed_lines: Vec<Range<usize>>,
+    /// Marks them next to the numbers of the editor.
+    changed_marks: Option<GutterDecorationCollection>,
     /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
@@ -144,6 +148,8 @@ impl FileTab {
             in_conflict: false,
             conflict_lines: Rc::new([]),
             marks: None,
+            changed_lines: vec![],
+            changed_marks: None,
             scroll: None,
             opening: Task::ready(()),
         }
@@ -176,6 +182,32 @@ impl FileTab {
             None => {
                 self.marks = Some(state.update(cx, |state, cx| {
                     state.create_line_decorations_collection(lines, cx)
+                }));
+            }
+        }
+    }
+
+    /// Marks the changed lines, all in one color: the type of a change never depends on color alone. Where
+    /// lines went away, the mark has another shape.
+    fn mark_changes(&mut self, cx: &mut App) {
+        let Shown::File(state, _) = &self.shown else {
+            return;
+        };
+        let (changed, removed) = (cx.theme().blue, cx.theme().red);
+        let text = state.read(cx).text();
+        // The file may have changed since it was compared.
+        let start = |line| text.line_start_offset(line).min(text.len());
+        let mark = |lines: &Range<usize>| {
+            let color = if lines.is_empty() { removed } else { changed };
+            GutterDecoration::new(start(lines.start)..start(lines.end)).with_color(color)
+        };
+        let marks = self.changed_lines.iter().map(mark).collect();
+        match &self.changed_marks {
+            Some(old) => old.set(marks, cx),
+            // Even with no marks, so that the text does not move when the first one comes.
+            None => {
+                self.changed_marks = Some(state.update(cx, |state, cx| {
+                    state.create_gutter_decorations_collection(marks, cx)
                 }));
             }
         }
@@ -241,6 +273,10 @@ pub struct ProjectView {
     changes: Entity<ChangesPanel>,
     /// The files in conflict, as of the last time that the app read the changes.
     conflicts: Vec<RelPath>,
+    /// The files that are not the same as in the index, without the ones that Git does not know.
+    unstaged: HashSet<RelPath>,
+    /// Dropping it cancels the comparison of the file on the screen.
+    comparing: Task<()>,
     reading_status: Task<()>,
     is_reading_status: bool,
     /// The disk may have changed since the app started to read the changes.
@@ -256,6 +292,7 @@ pub struct ProjectView {
     last_focus: Option<FocusHandle>,
     focus: FocusHandle,
     _tree_events: Subscription,
+    _theme: Subscription,
 }
 
 impl ProjectView {
@@ -272,6 +309,12 @@ impl ProjectView {
         // GPUI Kit leaves the tree out of the Tab order.
         let _ = tree.focus_handle(cx).tab_stop(true);
         let events = cx.subscribe_in(&tree, window, Self::on_tree_event);
+        // The editor keeps the colors of the marks.
+        let theme = cx.observe_global::<Theme>(|this, cx| {
+            for tab in &mut this.tabs {
+                tab.mark_changes(cx);
+            }
+        });
         let view = cx.weak_entity();
         let changes = cx.new(|cx| ChangesPanel::new(view, window, cx));
         let root = Node {
@@ -306,6 +349,8 @@ impl ProjectView {
             search: None,
             changes,
             conflicts: vec![],
+            unstaged: HashSet::new(),
+            comparing: Task::ready(()),
             reading_status: Task::ready(()),
             is_reading_status: false,
             status_old: false,
@@ -317,6 +362,7 @@ impl ProjectView {
             last_focus: None,
             focus: cx.focus_handle(),
             _tree_events: events,
+            _theme: theme,
         };
         view.tabs_scroll.scroll_to_item(front);
         view.find_folder(false, window, cx);
@@ -485,7 +531,17 @@ impl ProjectView {
                     return;
                 }
                 let (core, start) = (core.clone(), Instant::now());
-                let read = background.spawn(async move { core.status(id) }).await;
+                let read = async move {
+                    let read = core.status(id);
+                    let status = read.as_ref().ok().and_then(Option::as_ref);
+                    let unstaged = status.into_iter().flat_map(|s| &s.changes).filter(|c| {
+                        let kinds = [ChangeKind::Modified, ChangeKind::Added, ChangeKind::Type];
+                        c.group == Group::Unstaged && kinds.contains(&c.kind)
+                    });
+                    let unstaged = unstaged.map(|c| c.path.clone()).collect();
+                    (read, unstaged)
+                };
+                let (read, unstaged) = background.spawn(read).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     let changes = this.changes.clone();
                     let status = read.as_ref().ok().and_then(Option::as_ref);
@@ -494,6 +550,8 @@ impl ProjectView {
                     let conflicts = conflicts.map(|c| c.path.clone()).collect();
                     changes.update(cx, |changes, cx| changes.show(read, window, cx));
                     this.set_conflicts(conflicts, window, cx);
+                    this.unstaged = unstaged;
+                    this.compare_front(cx);
                 });
                 // A build may change files all the time, and this leaves most of the computer to it.
                 background.timer(start.elapsed() * 2).await;
@@ -524,6 +582,35 @@ impl ProjectView {
             self.focus_content(window, cx);
         }
         cx.notify();
+    }
+
+    /// Finds the changed lines of the file on the screen. The others wait until they come to it.
+    fn compare_front(&mut self, cx: &mut Context<Self>) {
+        self.comparing = Task::ready(());
+        let front = self.tabs.get_mut(self.front);
+        let Some(tab) = front.filter(|t| self.active && t.group.is_none()) else {
+            return;
+        };
+        cx.notify();
+        if !self.unstaged.contains(&tab.path) {
+            tab.changed_lines = vec![];
+            tab.mark_changes(cx);
+            return;
+        }
+        let (core, id) = (self.core.clone(), self.id);
+        let (path, large) = (tab.path.clone(), tab.large);
+        self.comparing = cx.spawn(async move |this, cx| {
+            let file = path.clone();
+            let lines = cx.background_spawn(async move { core.changed_lines(id, &file, large) });
+            // View changes says what went wrong.
+            let lines = lines.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                if let Some(ix) = this.find_tab(&path, None) {
+                    this.tabs[ix].changed_lines = lines;
+                    this.tabs[ix].mark_changes(cx);
+                }
+            });
+        });
     }
 
     pub fn on_window_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -953,6 +1040,7 @@ impl ProjectView {
             self.focus_content(window, cx);
         }
         self.settle(window, cx);
+        self.compare_front(cx);
         cx.notify();
     }
 
@@ -1219,6 +1307,7 @@ impl ProjectView {
             (shown, Err(e)) => *shown = Shown::Problem(e),
         }
         tab.mark_conflict(cx);
+        tab.mark_changes(cx);
         self.settle(window, cx);
     }
 
@@ -1692,6 +1781,21 @@ impl Render for ProjectView {
                         .label(text::VIEW_FILE)
                         .on_click(open)
                 }))
+                .when(
+                    tab.group.is_none() && self.unstaged.contains(&tab.path),
+                    |bar| {
+                        let path = tab.path.clone();
+                        let open = cx.listener(move |this, _, window, cx| {
+                            this.open_diff(path.clone(), Group::Unstaged, true, window, cx)
+                        });
+                        bar.child(
+                            Button::new("view-changes")
+                                .small()
+                                .label(text::VIEW_CHANGES)
+                                .on_click(open),
+                        )
+                    },
+                )
         });
         let content = v_flex()
             .size_full()
