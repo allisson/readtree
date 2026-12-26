@@ -2,7 +2,7 @@
 
 use crate::git::{Opened, bytes_of, head_commit, repo_at};
 use crate::path::RelPath;
-use crate::read::{check_size, decode};
+use crate::read::{check_size, decode, limit, starts_binary};
 use crate::status::{Compare, Group, Loaded, Setup, has_folder, is_missing, mode_of, rel};
 use crate::{Error, objects::Objects};
 use gix::ObjectId;
@@ -21,6 +21,9 @@ const MAX_WHOLE_BYTES: usize = 5 * 1024 * 1024;
 /// How many unchanged lines come around each change in a larger file.
 const CONTEXT: u32 = 3;
 
+/// Over this many added and removed lines, the person has to agree first (docs/spec.md, section 6).
+const MAX_CHANGED_LINES: u32 = 5_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDiff {
     /// In the unified format. It has no `@@` when no line changed.
@@ -29,20 +32,52 @@ pub struct FileDiff {
     pub old_mode: Option<u32>,
     /// `None` when the file does not exist anymore.
     pub new_mode: Option<u32>,
+    /// Then the patch has no lines.
+    pub not_text: Option<NotText>,
+}
+
+/// A version that changed cannot be shown as text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotText {
+    /// [`Error::Binary`] or [`Error::UnsupportedEncoding`].
+    pub why: Error,
+    /// In bytes, as Git keeps the file. `None` when it did not exist.
+    pub old_size: Option<u64>,
+    /// `None` when the file does not exist anymore.
+    pub new_size: Option<u64>,
 }
 
 /// One version of the file.
 struct Side {
     mode: Mode,
+    size: u64,
+    /// All of it, except in a large binary file, which has one zero here.
     content: Vec<u8>,
+}
+
+impl Side {
+    fn whole(mode: Mode, content: Vec<u8>) -> Self {
+        let size = content.len() as u64;
+        Self {
+            mode,
+            size,
+            content,
+        }
+    }
+
+    /// A large binary file has no content to compare.
+    fn is_same(&self, other: &Self) -> bool {
+        self.size == self.content.len() as u64 && self.content == other.content
+    }
 }
 
 pub(crate) fn diff(
     root: &Path,
     group: Group,
     file: &RelPath,
-    limit: u64,
+    large: bool,
 ) -> Result<FileDiff, Error> {
+    let limit = limit(large);
     let loaded = Loaded::of(root)?.ok_or(Error::NotFound)?;
     let mut path = loaded.prefix.clone();
     path.extend_from_slice(&bytes_of(file.as_path())?);
@@ -61,20 +96,37 @@ pub(crate) fn diff(
     }
     let mode = |side: &Option<Side>| side.as_ref().map(|side| side.mode.bits());
     let (old_mode, new_mode) = (mode(&old), mode(&new));
-    let content = |side: Option<Side>| side.map(|side| side.content);
-    let (old, new) = (content(old), content(new));
-    let patch = match old == new {
+    let size = |side: &Option<Side>| side.as_ref().map(|side| side.size);
+    let (old_size, new_size) = (size(&old), size(&new));
+    let is_same = matches!((&old, &new), (Some(old), Some(new)) if old.is_same(new));
+    let text = |side: Option<Side>| side.map(|side| decode(side.content)).transpose();
+    let same = (Some(String::new()), Some(String::new()));
+    let ((old, new), not_text) = match is_same {
         // Such as a binary file with another permission.
-        true => patch(&file.to_string(), Some(""), Some("")),
-        false => {
-            let (old, new) = (old.map(decode).transpose()?, new.map(decode).transpose()?);
-            patch(&file.to_string(), old.as_deref(), new.as_deref())
-        }
+        true => (same, None),
+        false => match text(old).and_then(|old| Ok((old, text(new)?))) {
+            Ok(texts) => (texts, None),
+            Err(why) => {
+                let not_text = NotText {
+                    why,
+                    old_size,
+                    new_size,
+                };
+                (same, Some(not_text))
+            }
+        },
     };
+    let max_changes = if large { u32::MAX } else { MAX_CHANGED_LINES };
     Ok(FileDiff {
-        patch,
+        patch: patch(
+            &file.to_string(),
+            old.as_deref(),
+            new.as_deref(),
+            max_changes,
+        )?,
         old_mode,
         new_mode,
+        not_text,
     })
 }
 
@@ -85,9 +137,13 @@ fn recorded(objects: &Objects, mode: Mode, id: &ObjectId, limit: u64) -> Result<
         content = submodule(id);
     } else {
         let size = objects.read(id, Kind::Blob, &mut content)?.len();
-        check_size(size as u64, limit)?;
+        if let Err(refused) = check_size(size as u64, limit)
+            && !starts_binary(&*content)?
+        {
+            return Err(refused);
+        }
     }
-    Ok(Side { mode, content })
+    Ok(Side::whole(mode, content))
 }
 
 /// Git shows a submodule as a file with this line.
@@ -131,21 +187,17 @@ fn on_disk(
         return match entry {
             Some((Mode::COMMIT, id)) => {
                 let now = repo_at(&file)?.map(|repo| head_commit(&repo)).transpose()?;
-                Ok(Some(Side {
-                    mode: Mode::COMMIT,
-                    // Without its files, it is still the recorded one.
-                    content: submodule(&now.flatten().unwrap_or(id)),
-                }))
+                // Without its files, it is still the recorded one.
+                let content = submodule(&now.flatten().unwrap_or(id));
+                Ok(Some(Side::whole(Mode::COMMIT, content)))
             }
             Some(_) => Ok(None),
             None => Err(Error::NotAFile),
         };
     }
     if meta.is_symlink() {
-        return Ok(Some(Side {
-            mode: Mode::SYMLINK,
-            content: bytes_of(&fs::read_link(&file)?)?.into(),
-        }));
+        let content = bytes_of(&fs::read_link(&file)?)?.into();
+        return Ok(Some(Side::whole(Mode::SYMLINK, content)));
     }
     if !meta.is_file() {
         return Err(Error::NotAFile);
@@ -167,14 +219,31 @@ fn on_disk(
             let id = entry
                 .map(|(_, id)| id)
                 .filter(|_| was != Some(Mode::COMMIT));
-            Compare::new(repo, &setup)?.content(id.as_ref(), path, limit)?
+            match Compare::new(repo, &setup)?.content(id.as_ref(), path, limit) {
+                // Nobody should agree to open a large file only to read that it is binary.
+                Err(Error::Large(size) | Error::TooLarge(size))
+                    if starts_binary(fs::File::open(&file)?)? =>
+                {
+                    return Ok(Some(Side {
+                        mode,
+                        size,
+                        content: vec![0],
+                    }));
+                }
+                content => content?,
+            }
         }
     };
-    Ok(Some(Side { mode, content }))
+    Ok(Some(Side::whole(mode, content)))
 }
 
 /// `None` for a version that does not exist.
-fn patch(name: &str, old: Option<&str>, new: Option<&str>) -> String {
+fn patch(
+    name: &str,
+    old: Option<&str>,
+    new: Option<&str>,
+    max_changes: u32,
+) -> Result<String, Error> {
     let name = name.replace(char::is_control, "?");
     let header = |sign: &str, side: Option<&str>, folder: &str| match side {
         Some(_) => format!("{sign} {folder}/{name}\n"),
@@ -188,6 +257,10 @@ fn patch(name: &str, old: Option<&str>, new: Option<&str>) -> String {
     };
     let input = InternedInput::new(lines(old), lines(new));
     let mut diff = Diff::compute(Algorithm::Myers, &input);
+    let (added, removed) = (diff.count_additions(), diff.count_removals());
+    if added.saturating_add(removed) > max_changes {
+        return Err(Error::ManyChanges { added, removed });
+    }
     diff.postprocess_lines(&input);
     let changes: Vec<_> = diff.hunks().collect();
     let lines = |side: &[_]| -> Vec<&str> { side.iter().map(|&t| input.interner[t]).collect() };
@@ -232,7 +305,7 @@ fn patch(name: &str, old: Option<&str>, new: Option<&str>) -> String {
         }
         add(' ', &old[at as usize..(at + after) as usize]);
     }
-    patch
+    Ok(patch)
 }
 
 #[cfg(test)]
@@ -243,7 +316,7 @@ mod tests {
     fn writes_a_patch() {
         let head = "--- a/x\n+++ b/x\n";
         let is = |old, new, hunks: &str| {
-            assert_eq!(patch("x", old, new), format!("{head}{hunks}"));
+            assert_eq!(patch("x", old, new, 9).unwrap(), format!("{head}{hunks}"));
         };
         is(Some("a\n"), Some("a\n"), "");
         is(
@@ -258,9 +331,10 @@ mod tests {
         );
         is(Some("a\r\n"), Some("a\n"), "@@ -1,1 +1,1 @@\n-a\r\n+a\n");
         is(Some(""), Some("a\n"), "@@ -0,0 +1,1 @@\n+a\n");
-        assert_eq!(patch("x", None, Some("")), "--- /dev/null\n+++ b/x\n");
+        let empty = patch("x", None, Some(""), 9).unwrap();
+        assert_eq!(empty, "--- /dev/null\n+++ b/x\n");
         assert_eq!(
-            patch("a\nb", Some("a\n"), None),
+            patch("a\nb", Some("a\n"), None, 9).unwrap(),
             "--- a/a?b\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-a\n"
         );
     }
@@ -270,9 +344,18 @@ mod tests {
         let line = "x".repeat(99) + "\n";
         let same = line.repeat(20_000);
         let text = |a: &str, b: &str| format!("{a}\n{same}{b}\n{same}");
-        let patch = patch("x", Some(&text("a", "b")), Some(&text("A", "B")));
+        let (old, new) = (text("a", "b"), text("A", "B"));
+        let patch = patch("x", Some(&old), Some(&new), 4).unwrap();
         let hunks: Vec<_> = patch.lines().filter(|l| l.starts_with("@@")).collect();
         assert_eq!(hunks, ["@@ -1,4 +1,4 @@", "@@ -19999,7 +19999,7 @@"]);
         assert_eq!(patch.lines().count(), 2 + 2 + 5 + 8);
+    }
+
+    #[test]
+    fn many_changes_need_an_agreement() {
+        let (added, removed) = (2, 1);
+        let is = |max| patch("x", Some("a\n"), Some("b\nc\n"), max);
+        assert!(is(3).is_ok());
+        assert_eq!(is(2), Err(Error::ManyChanges { added, removed }));
     }
 }

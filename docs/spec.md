@@ -188,8 +188,8 @@ Cases v1 must handle:
 - **Untracked repository inside the project:** shows as a single item, as in the reference command, without listing its files.
 - **SHA-256 and reftable repositories:** Git plans to make both formats the default for new repositories. If the chosen library cannot read one, Changes says the format is not supported and reading files still works. **[Proposed]**
 - **Repository owned by another user:** Git refuses to open it unless `safe.directory` allows it. The app shows its changes, because it never runs programs from the repository, and does not read `safe.directory`. **[Proposed]**
-- **File that cannot be shown as text:** for a binary file or an unsupported encoding, the diff tab says so and shows the old and the new size, without the content. **[Proposed]**
-- **Very large file:** if either version is over 50 MB, the diff gives the same warning as section 6 before opening. **[Proposed]**
+- **File that cannot be shown as text:** for a binary file or an unsupported encoding, the diff tab says so and shows the old and the new size in bytes, as Git keeps the file, without the content. One such version is enough. **[Proposed]**
+- **Very large file:** if either version is over 50 MB, the diff gives the same warning as section 6 before opening. A binary file says that it is binary instead. **[Proposed]**
 
 ### 4.5 Settings
 
@@ -276,7 +276,7 @@ The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` a
 
 - **Large files [Proposed]:** over 5 MB, open without colors. Over 50 MB, warn before opening, with a button to open it anyway. Over 500 MB, say that it is too large and do not open it, because a file on the screen takes about six times its size in memory. A file that is already open and grows past 50 MB does not ask again. A binary file over 50 MB says that it is binary, if its first 8 KB show it.
 - **Very long lines [Proposed]:** a minified file can be under 5 MB and still have a single huge line. It must open without freezing the interface. The editor shows no colors in lines over 10,000 bytes, and this is also what counts as a very long line. When the person turns wrapping on in the settings, it stays off for such a file, with a notice, even if the line comes after the file opened, because with wrapping on, resizing the window froze with a 3 MB line.
-- **Large diffs [Proposed]:** over 5,000 changed lines, show the summary and open the diff only after confirmation.
+- **Large diffs [Proposed]:** over 5,000 changed lines, added and removed, show the summary and open the diff only after confirmation. The tab does not ask again until it closes, even if the file grows past 50 MB.
 - **Watching the disk:** only the active project is watched. The others update when they become active again. If the system refuses to watch the whole folder, such as when Linux reaches its watch limit, the app says so and updates when the window gets focus.
 
 **Accessibility:** everything works from the keyboard, with visible focus, a minimum text contrast of 4.5:1 and support for the reduced motion option of the system. On macOS and Windows, a change of this option applies when the window becomes active again. The type of change never depends on color alone. Screen reader support is not guaranteed.

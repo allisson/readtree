@@ -7,7 +7,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::diff::{Diff, DiffFile, DiffHunkSeparator, DiffMode, DiffState};
 use gpui_kit::component::v_flex;
-use readtree_core::{Core, Error, Group, ProjectId, RelPath, Settings};
+use readtree_core::{Core, Error, Group, NotText, ProjectId, RelPath, Settings};
 use std::sync::Arc;
 
 /// The mode that Git gives to a submodule.
@@ -18,6 +18,7 @@ pub struct Compared {
     file: DiffFile,
     old_mode: Option<u32>,
     new_mode: Option<u32>,
+    not_text: Option<NotText>,
     /// It does not wrap, like a file with such a line.
     long_line: bool,
 }
@@ -43,6 +44,7 @@ pub async fn compare(
             file: file.with_language(language),
             old_mode: diff.old_mode,
             new_mode: diff.new_mode,
+            not_text: diff.not_text,
             long_line: project::has_long_line(&diff.patch),
         })
     };
@@ -108,7 +110,7 @@ impl DiffView {
         text::changed_lines(self.now.file.additions(), self.now.file.deletions())
     }
 
-    pub fn view<T>(&self, settings: &Settings, cx: &Context<T>) -> gpui::Div {
+    pub fn view<T>(&self, name: &str, settings: &Settings, cx: &Context<T>) -> gpui::Div {
         let modes = self.now.old_mode.zip(self.now.new_mode);
         let mode = modes.filter(|(old, new)| old != new).map(|(old, new)| {
             let text = text::mode_changed(old, new);
@@ -120,8 +122,20 @@ impl DiffView {
                 .aria_label(text.clone())
                 .child(project::banner(Alert::info("alert", text), cx))
         });
-        let lines = match self.has_lines() {
-            true => Diff::new(&self.state)
+        let lines = match &self.now.not_text {
+            Some(not_text) => {
+                let (title, text) = (text::not_text_title(name), text::not_text(not_text));
+                // The driver of the tests sees only an element with a role.
+                div()
+                    .id("not-text")
+                    .test_support()
+                    .role(Role::Group)
+                    .aria_label(text.clone())
+                    .size_full()
+                    .child(project::message(title, text, cx))
+                    .into_any_element()
+            }
+            None if self.has_lines() => Diff::new(&self.state)
                 // The tab and the bar already have the name.
                 .header_visible(false)
                 .hunk_separator(DiffHunkSeparator::LineInfo)
@@ -130,7 +144,7 @@ impl DiffView {
                 .font_features(settings::font_features(settings))
                 .border_0()
                 .into_any_element(),
-            false => project::message(text::NO_CHANGED_LINES, text::NO_CHANGED_LINES_HINT, cx)
+            None => project::message(text::NO_CHANGED_LINES, text::NO_CHANGED_LINES_HINT, cx)
                 .into_any_element(),
         };
         v_flex()

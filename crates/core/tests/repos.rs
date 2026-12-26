@@ -8,7 +8,7 @@ mod common;
 mod repos;
 
 use common::{TempDir, git, snapshot};
-use readtree_core::{Change, ChangeKind, Core, Error, Group, Head, ProjectId, RelPath};
+use readtree_core::{Change, ChangeKind, Core, Error, Group, Head, NotText, ProjectId, RelPath};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -78,11 +78,18 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
             (_, ChangeKind::NotCompared) => assert_eq!(diff, Err(Error::NeedsFilter), "{name}"),
             ("partial", _) => assert_eq!(diff, Err(Error::MissingObject), "{name}"),
             ("not-text", _) => {
-                let error = match change.path.name() == "a.bin" {
-                    true => Error::Binary,
-                    false => Error::UnsupportedEncoding,
+                let (why, old, new) = match change.path.name() == "a.bin" {
+                    true => (Error::Binary, 2, 3),
+                    false => (Error::UnsupportedEncoding, 2, 2),
                 };
-                assert_eq!(diff, Err(error), "{name}");
+                let not_text = NotText {
+                    why,
+                    old_size: Some(old),
+                    new_size: Some(new),
+                };
+                let diff = diff.unwrap();
+                assert_eq!(diff.not_text, Some(not_text), "{name}");
+                assert!(!diff.patch.contains("@@"), "{name}");
             }
             _ if change.is_folder => assert_eq!(diff, Err(Error::NotAFile), "{name}"),
             // Git does not compare the ones that it does not know.

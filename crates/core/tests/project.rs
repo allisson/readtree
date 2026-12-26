@@ -1,8 +1,8 @@
 mod common;
 
-use common::{TempDir, build, snapshot};
+use common::{TempDir, build, git, snapshot};
 use readtree_core::{
-    Core, Entry, Error, Hit, ImageKind, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress,
+    Core, Entry, Error, Group, Hit, ImageKind, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress,
     ProjectId, RelPath,
 };
 use std::collections::BTreeMap;
@@ -261,4 +261,51 @@ fn a_search_stops_at_the_limit() {
     let (lines, progress) = o.search("needle", true);
     assert_eq!((lines.len(), progress.more), (2000, true));
     assert_eq!((progress.hits, progress.files), (2000, 2));
+}
+
+#[test]
+fn a_large_diff_asks_first() {
+    let dir = TempDir::new("large-diff");
+    let root = &dir.0;
+    let write = |name: &str, content: &[u8]| fs::write(root.join(name), content).unwrap();
+    git(root, &["init", "-q"]);
+    git(root, &["config", "core.autocrlf", "false"]);
+    write("a.bin", b"\0a");
+    write("grown.txt", b"a\n");
+    write("many.txt", b"");
+    write("shrunk.bin", &vec![0; LARGE_FILE_BYTES as usize + 1]);
+    git(root, &["add", "."]);
+    let large = LARGE_FILE_BYTES + 1;
+    // Without content, so that it takes no disk where the system allows it.
+    fs::File::create(root.join("a.bin"))
+        .unwrap()
+        .set_len(large)
+        .unwrap();
+    write("grown.txt", &vec![b'a'; large as usize]);
+    write("many.txt", "a\n".repeat(5_001).as_bytes());
+    write("shrunk.bin", b"\0");
+
+    let core = Core::default();
+    let id = core.open_picked(root).unwrap();
+    let diff = |name: &str, agreed: bool| {
+        let file = RelPath::parse(name).unwrap();
+        core.diff(id, Group::Unstaged, &file, agreed)
+    };
+    // Nobody agrees to open a file that has nothing to show.
+    for (name, old, new) in [("a.bin", 2, large), ("shrunk.bin", large, 1)] {
+        let not_text = diff(name, false).unwrap().not_text.unwrap();
+        assert_eq!(not_text.why, Error::Binary);
+        assert_eq!(
+            (not_text.old_size, not_text.new_size),
+            (Some(old), Some(new))
+        );
+    }
+    assert_eq!(diff("grown.txt", false), Err(Error::Large(large)));
+    let (added, removed) = (5_001, 0);
+    let many = Err(Error::ManyChanges { added, removed });
+    assert_eq!(diff("many.txt", false), many);
+    let agreed = diff("many.txt", true).unwrap();
+    assert_eq!(agreed.patch.lines().filter(|l| *l == "+a").count(), 5_001);
+    write("many.txt", "a\n".repeat(5_000).as_bytes());
+    assert!(diff("many.txt", false).is_ok());
 }

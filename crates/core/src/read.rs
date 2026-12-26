@@ -109,11 +109,9 @@ pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
     let open = File::open(real)?;
     if let Err(refused) = check_size(meta.len(), limit) {
         // Nobody should agree to open a large file only to read that it is binary.
-        let mut start = vec![];
-        open.take(8 * 1024).read_to_end(&mut start)?;
-        return Err(match decode(start) {
-            Err(Error::Binary) => Error::Binary,
-            _ => refused,
+        return Err(match starts_binary(open)? {
+            true => Error::Binary,
+            false => refused,
         });
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
@@ -121,6 +119,13 @@ pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
     open.take(limit + 1).read_to_end(&mut bytes)?;
     check_size(bytes.len() as u64, limit)?;
     decode(bytes)
+}
+
+/// If the first 8 KB show a binary file.
+pub(crate) fn starts_binary(file: impl Read) -> Result<bool, Error> {
+    let mut start = vec![];
+    file.take(8 * 1024).read_to_end(&mut start)?;
+    Ok(decode(start) == Err(Error::Binary))
 }
 
 pub(crate) fn check_size(size: u64, limit: u64) -> Result<(), Error> {

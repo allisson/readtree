@@ -1,6 +1,6 @@
 //! Every text of the interface, in one place, to translate later (docs/spec.md, S3).
 
-use readtree_core::{ChangeKind, Error, Group, Head, MAX_FILE_BYTES, Progress, Status};
+use readtree_core::{ChangeKind, Error, Group, Head, MAX_FILE_BYTES, NotText, Progress, Status};
 
 pub const APP: &str = "Readtree";
 pub const QUIT: &str = "Quit Readtree";
@@ -18,6 +18,7 @@ pub const REMOVE_PROJECT: &str = "Remove from sidebar";
 pub const NO_FILE: &str = "No open file";
 pub const NO_FILE_HINT: &str = "Choose a file in the tree.";
 pub const OPEN_ANYWAY: &str = "Open anyway";
+pub const SHOW_DIFF: &str = "Show diff";
 pub const LAST_CONTENT: &str = "This is the last content read.";
 pub const NOT_WATCHED: &str = "The system does not report every change here. The app updates when you come back to its window.";
 pub const EMPTY_FOLDER: &str = "Empty folder";
@@ -261,6 +262,7 @@ pub fn changes_of(name: &str, group: Group) -> String {
 
 pub fn changed_lines(added: usize, removed: usize) -> String {
     let lines = if added == 1 { "line" } else { "lines" };
+    let (added, removed) = (thousands(added as u64), thousands(removed as u64));
     format!("{added} {lines} added, {removed} removed")
 }
 
@@ -281,6 +283,45 @@ pub fn mode_changed(old: u32, new: u32) -> String {
 
 pub fn large_file(name: &str) -> String {
     format!("Large file: {name}")
+}
+
+pub fn large_diff(name: &str) -> String {
+    format!("Large diff: {name}")
+}
+
+pub fn not_text_title(name: &str) -> String {
+    format!("Cannot show the changes of {name} as text")
+}
+
+pub fn not_text(n: &NotText) -> String {
+    let why = match n.why {
+        Error::Binary => "It is a binary file, or was one.",
+        _ => {
+            "The encoding of a version is not supported. UTF-8 works, and UTF-16 with a byte order mark."
+        }
+    };
+    let sizes = match (n.old_size, n.new_size) {
+        (Some(old), Some(new)) => format!("Old size: {}. New size: {}.", bytes(old), bytes(new)),
+        (Some(old), None) => format!("Old size: {}. The file was deleted.", bytes(old)),
+        (None, Some(new)) => format!("The file is new. Size: {}.", bytes(new)),
+        (None, None) => String::new(),
+    };
+    format!("{why} {sizes}")
+}
+
+/// Exact, because the two sizes may differ by little.
+fn bytes(count: u64) -> String {
+    match count {
+        1 => "1 byte".into(),
+        _ => format!("{} bytes", thousands(count)),
+    }
+}
+
+fn thousands(n: u64) -> String {
+    match n {
+        0..1000 => n.to_string(),
+        _ => format!("{},{:03}", thousands(n / 1000), n % 1000),
+    }
 }
 
 pub fn error(e: &Error) -> String {
@@ -308,6 +349,10 @@ pub fn error(e: &Error) -> String {
                 megabytes(bytes)
             )
         }
+        Error::ManyChanges { added, removed } => format!(
+            "{}. It may take a while to open.",
+            changed_lines(*added as usize, *removed as usize)
+        ),
         Error::MissingObject => "Part of the Git data is not on this computer.".into(),
         Error::NeedsFilter => {
             "Git compares it with the help of another program, and Readtree does not run it.".into()
@@ -328,9 +373,8 @@ pub fn progress(p: &Progress) -> String {
     };
     let mut parts = vec![match (p.hits, p.done) {
         (_, true) if p.more => format!(
-            "Showing the first {},{:03} results. Type a longer term to see fewer.",
-            p.hits / 1000,
-            p.hits % 1000
+            "Showing the first {} results. Type a longer term to see fewer.",
+            thousands(p.hits as u64)
         ),
         (0, true) => "No results.".into(),
         (0, false) => "Searching…".into(),
