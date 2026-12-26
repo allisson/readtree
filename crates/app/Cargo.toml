@@ -61,6 +61,10 @@ harness = true
 required-features = ["driver"]
 
 [[test]]
+name = "repos"
+required-features = ["driver"]
+
+[[test]]
 name = "session"
 harness = true
 required-features = ["driver"]

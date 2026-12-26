@@ -445,6 +445,121 @@ pub fn build(base: &Path) -> Vec<Repo> {
     all
 }
 
+/// What `programs` configures. Each one leaves a file with its name when it runs.
+pub const PROGRAMS: [&str; 8] = [
+    "clean",
+    "command",
+    "fetch",
+    "fsmonitor",
+    "hook",
+    "process",
+    "smudge",
+    "textconv",
+];
+
+/// A repository that asks Git to run a program for almost everything (docs/spec.md, section 5), and the
+/// empty folder where they leave their traces. It needs the environment of `build`.
+pub fn programs(base: &Path, name: &str) -> (Repo, PathBuf) {
+    let (dir, traces) = (base.join(name), base.join(format!("{name}-traces")));
+    fs::create_dir(&dir).unwrap();
+    fs::create_dir(&traces).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["config", "core.autocrlf", "false"]);
+    let rules = "clean.txt filter=clean\nprocess.txt filter=process\n\
+                 textconv.txt diff=textconv\ncommand.txt diff=command\n";
+    write(&dir, ".gitattributes", rules);
+    let files = ["clean", "command", "missing", "process", "textconv"].map(|n| format!("{n}.txt"));
+    for file in &files {
+        write(&dir, file, format!("{file}\n"));
+    }
+    commit(&dir);
+    for file in &files {
+        write(&dir, file, "changed\n");
+    }
+    // Git would ask the other repository for this one.
+    let hash = String::from_utf8(git(&dir, &["rev-parse", "HEAD:missing.txt"])).unwrap();
+    let (folder, file) = hash.trim().split_at(2);
+    let object = dir.join(".git/objects").join(folder).join(file);
+    // Git makes it read-only, and Windows does not delete such a file.
+    fs::rename(object, base.join(format!("{name}-object"))).unwrap();
+
+    // Only now, so that nothing above runs them.
+    let run = |program: &str, then: &str| {
+        let trace = traces.join(program);
+        let trace = trace.to_str().unwrap().replace('\\', "/");
+        format!("echo ran >> '{trace}'; {then}")
+    };
+    let source = dir.to_str().unwrap().replace('\\', "/");
+    for (key, value) in [
+        ("filter.clean.clean", run("clean", "cat")),
+        ("filter.clean.smudge", run("smudge", "cat")),
+        ("filter.process.process", run("process", "false")),
+        ("diff.textconv.textconv", run("textconv", "cat")),
+        ("diff.command.command", run("command", "true")),
+        ("core.fsmonitor", run("fsmonitor", "false")),
+        ("core.repositoryFormatVersion", "1".into()),
+        ("extensions.partialClone", "origin".into()),
+        ("remote.origin.promisor", "true".into()),
+        ("remote.origin.url", source),
+        ("remote.origin.uploadpack", run("fetch", "false")),
+    ] {
+        git(&dir, &["config", key, &value]);
+    }
+    let hook = dir.join(".git/hooks/post-index-change");
+    let text = format!("#!/bin/sh\n{}\n", run("hook", "true"));
+    write(&dir, ".git/hooks/post-index-change", text);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert!(hook.is_file());
+    let changes = vec![
+        "unstaged ? clean.txt",
+        "unstaged ? process.txt",
+        "unstaged M command.txt",
+        "unstaged M missing.txt",
+        "unstaged M textconv.txt",
+    ];
+    let repo = Repo {
+        name: "programs",
+        folder: dir,
+        changes,
+    };
+    (repo, traces)
+}
+
+/// Uses the real Git in a repository like the one of the test. A trap that Git does not fall into would
+/// prove nothing.
+pub fn check_that_programs_run(base: &Path) {
+    let (repo, traces) = programs(base, "programs-control");
+    assert_eq!(ran(&traces), Vec::<String>::new());
+    for args in [
+        // The regular one, which also writes the index.
+        &["status"][..],
+        &["diff", "--", "clean.txt", "command.txt", "textconv.txt"],
+        // Older versions of Git, such as 2.47, see the change in the size and do not filter it above.
+        &["diff", "--", "process.txt"],
+        &["cat-file", "--filters", "HEAD:clean.txt"],
+        &["cat-file", "-p", "HEAD:missing.txt"],
+        &["add", "textconv.txt"],
+    ] {
+        // Some fail, because the programs do nothing useful.
+        let mut git = Command::new("git");
+        git.args(args).current_dir(&repo.folder).output().unwrap();
+    }
+    assert_eq!(ran(&traces), PROGRAMS);
+}
+
+/// The programs that left a trace.
+pub fn ran(traces: &Path) -> Vec<String> {
+    let names = fs::read_dir(traces).unwrap();
+    let names = names.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
+}
+
 /// The reference command of the spec (G3). `-z` only keeps the names as they are.
 pub fn reference(folder: &Path) -> Command {
     let mut git = Command::new("git");
