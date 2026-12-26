@@ -79,6 +79,9 @@ pub const WRAP_LINES: &str = "Wrap long lines";
 pub const WRAP_LINES_HINT: &str = "Avoids scrolling sideways.";
 pub const NOT_WRAPPED: &str =
     "Wrapping is off in this file. It has a very long line, which also shows without colors.";
+pub const CONFLICT: &str = "In conflict. The marked lines separate the versions. Resolve it in another program, because Readtree only reads files.";
+/// Such as when one side deleted the file, or after someone resolved it without telling Git.
+pub const CONFLICT_WITHOUT_LINES: &str = "In conflict, but nothing in the file separates the versions. Resolve it in another program, because Readtree only reads files.";
 pub const LINE_NUMBERS: &str = "Line numbers";
 pub const SOURCE: &str = "Source";
 /// The size is `MAX_BYTES` in `document.rs`.

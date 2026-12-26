@@ -13,7 +13,8 @@ use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    BufferPoint, DisplayPoint, Editor, EditorState, RopeExt as _, TabSize,
+    BufferPoint, DisplayPoint, Editor, EditorState, LineDecoration, LineDecorationCollection,
+    LineDecorationProvider, RopeExt as _, TabSize,
 };
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -22,10 +23,12 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use readtree_core::{
-    Changes, Core, Entry, Error, Files, Head, Kind, Opened, ProjectId, RelPath, Settings, Watch,
+    Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath, Settings,
+    Watch, conflict_lines,
 };
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -107,6 +110,12 @@ struct FileTab {
     settings: Settings,
     /// The file has a line over [`MAX_LINE_BYTES`].
     long_line: bool,
+    /// Git says so.
+    in_conflict: bool,
+    /// The lines of the file that separate the versions of a conflict. Another program may write them too.
+    conflict_lines: Rc<[usize]>,
+    /// Paints them in the editor.
+    marks: Option<LineDecorationCollection>,
     /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
@@ -127,6 +136,9 @@ impl FileTab {
             not_opened: None,
             settings,
             long_line: false,
+            in_conflict: false,
+            conflict_lines: Rc::new([]),
+            marks: None,
             scroll: None,
             opening: Task::ready(()),
         }
@@ -139,11 +151,47 @@ impl FileTab {
 
     /// `settings` are the ones of now, and not the ones that the editor uses.
     fn reads(&self, settings: &Settings) -> bool {
-        self.reading.unwrap_or(settings.open_reading)
+        // The marks of a conflict only make sense in the source.
+        self.reading
+            .unwrap_or(settings.open_reading && !self.in_conflict)
+    }
+
+    /// Paints the lines of the conflict, or takes the paint away.
+    fn mark_conflict(&mut self, cx: &mut App) {
+        let Shown::File(state, _) = &self.shown else {
+            return;
+        };
+        let lines = match self.in_conflict {
+            true => self.conflict_lines.clone(),
+            false => Rc::new([]),
+        };
+        let lines = Rc::new(ConflictLines(lines));
+        match &self.marks {
+            Some(marks) => marks.set_provider(lines, cx),
+            None => {
+                self.marks = Some(state.update(cx, |state, cx| {
+                    state.create_line_decorations_collection(lines, cx)
+                }));
+            }
+        }
     }
 
     fn wraps(&self) -> bool {
         self.settings.wrap_lines && !self.long_line
+    }
+}
+
+/// In order.
+struct ConflictLines(Rc<[usize]>);
+
+impl LineDecorationProvider for ConflictLines {
+    fn line_decorations(&self, rows: Range<usize>, cx: &App) -> Vec<LineDecoration> {
+        let color = cx.theme().warning.opacity(0.25);
+        let start = self.0.partition_point(|&row| row < rows.start);
+        let shown = self.0[start..].iter().take_while(|&&row| row < rows.end);
+        shown
+            .map(|&row| LineDecoration::new(row).with_background(color))
+            .collect()
     }
 }
 
@@ -186,6 +234,8 @@ pub struct ProjectView {
     pub files_old: bool,
     search: Option<Entity<SearchPanel>>,
     changes: Entity<ChangesPanel>,
+    /// The files in conflict, as of the last time that the app read the changes.
+    conflicts: Vec<RelPath>,
     reading_status: Task<()>,
     is_reading_status: bool,
     /// The disk may have changed since the app started to read the changes.
@@ -250,6 +300,7 @@ impl ProjectView {
             files_old: true,
             search: None,
             changes,
+            conflicts: vec![],
             reading_status: Task::ready(()),
             is_reading_status: false,
             status_old: false,
@@ -423,12 +474,42 @@ impl ProjectView {
                 let read = background.spawn(async move { core.status(id) }).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     let changes = this.changes.clone();
+                    let status = read.as_ref().ok().and_then(Option::as_ref);
+                    let all = status.into_iter().flat_map(|s| &s.changes);
+                    let conflicts = all.filter(|c| c.group == Group::Conflict);
+                    let conflicts = conflicts.map(|c| c.path.clone()).collect();
                     changes.update(cx, |changes, cx| changes.show(read, window, cx));
+                    this.set_conflicts(conflicts, window, cx);
                 });
                 // A build may change files all the time, and this leaves most of the computer to it.
                 background.timer(start.elapsed() * 2).await;
             }
         });
+    }
+
+    /// Tells the open files which ones are in conflict now.
+    fn set_conflicts(
+        &mut self,
+        conflicts: Vec<RelPath>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.conflicts == conflicts {
+            return;
+        }
+        self.conflicts = conflicts;
+        let in_text = self.content_focus(cx).contains_focused(window, cx);
+        self.keep_scroll(cx);
+        for tab in &mut self.tabs {
+            tab.in_conflict = self.conflicts.contains(&tab.path);
+            tab.mark_conflict(cx);
+        }
+        // A document may have changed for its source, or the other way.
+        self.settle(window, cx);
+        if in_text && self.active {
+            self.focus_content(window, cx);
+        }
+        cx.notify();
     }
 
     pub fn on_window_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -895,7 +976,9 @@ impl ProjectView {
     ) {
         let open = self.tabs.iter().position(|t| t.path == path);
         let ix = open.unwrap_or_else(|| {
-            self.tabs.push(FileTab::new(path, self.core.settings()));
+            let mut tab = FileTab::new(path, self.core.settings());
+            tab.in_conflict = self.conflicts.contains(&tab.path);
+            self.tabs.push(tab);
             self.tabs.len() - 1
         });
         // Or bringing it would read it too.
@@ -994,6 +1077,7 @@ impl ProjectView {
         let wrapped = tab.wraps();
         if let Ok(text) = &read {
             tab.long_line = text.split('\n').any(|line| line.len() > MAX_LINE_BYTES);
+            tab.conflict_lines = conflict_lines(text).into();
             match &mut tab.document {
                 _ if !formatted => tab.document = None,
                 Some(document) => document.set_text(text, cx),
@@ -1044,6 +1128,7 @@ impl ProjectView {
             }
             (shown, Err(e)) => *shown = Shown::Problem(e),
         }
+        tab.mark_conflict(cx);
         self.settle(window, cx);
     }
 
@@ -1169,7 +1254,7 @@ impl ProjectView {
                 .size_full()
                 .children(problem.as_ref().map(|e| {
                     let text = format!("{} {}", text::LAST_CONTENT, text::error(e));
-                    Alert::warning("last-content", text).banner()
+                    banner(Alert::warning("last-content", text), cx)
                 }))
                 .map(|file| match tab.document(&settings) {
                     Some(document) => file
@@ -1186,7 +1271,7 @@ impl ProjectView {
                                 .test_support()
                                 .role(Role::Group)
                                 .aria_label(text.clone())
-                                .child(Alert::warning("alert", text).banner().on_close(close))
+                                .child(banner(Alert::warning("alert", text), cx).on_close(close))
                         }))
                         .children(blocked_images(document, cx))
                         .child(
@@ -1204,11 +1289,29 @@ impl ProjectView {
                         .when(
                             tab.document.is_none() && document::is_markdown(&name),
                             |file| {
-                                file.child(Alert::info("only-source", text::ONLY_SOURCE).banner())
+                                file.child(banner(
+                                    Alert::info("only-source", text::ONLY_SOURCE),
+                                    cx,
+                                ))
                             },
                         )
+                        .when(tab.in_conflict, |file| {
+                            let text = match tab.conflict_lines.is_empty() {
+                                true => text::CONFLICT_WITHOUT_LINES,
+                                false => text::CONFLICT,
+                            };
+                            // The driver of the tests does not see the alert.
+                            file.child(
+                                div()
+                                    .id("conflict")
+                                    .test_support()
+                                    .role(Role::Group)
+                                    .aria_label(text)
+                                    .child(banner(Alert::warning("alert", text), cx)),
+                            )
+                        })
                         .when(settings.wrap_lines && tab.long_line, |file| {
-                            file.child(Alert::info("not-wrapped", text::NOT_WRAPPED).banner())
+                            file.child(banner(Alert::info("not-wrapped", text::NOT_WRAPPED), cx))
                         })
                         .child(
                             div().flex_1().min_h_0().child(
@@ -1234,6 +1337,11 @@ async fn can_show(
         Ok(text) => document::can_show(file, text, background).await,
         Err(_) => false,
     }
+}
+
+/// A notice above the file. The yellow of GPUI Kit is hard to read on white.
+fn banner(alert: Alert, cx: &App) -> Alert {
+    alert.banner().text_color(cx.theme().foreground)
 }
 
 /// Offers to load the images of other sites.
