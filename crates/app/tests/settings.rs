@@ -63,17 +63,12 @@ fn the_keyboard_closes_the_settings_and_scrolls_the_shortcuts() {
     app.until(close, |e| !e.is_null());
     app.tell("wait 200");
     app.tell("key end");
-    let mut shown = |key: &str| {
-        app.tell(&format!("key {key}"));
-        app.tell("wait 300");
-        let picture = home.0.join("picture.png");
-        app.tell(&format!("screenshot '{}'", picture.display()));
-        fs::read(picture).unwrap()
-    };
-    let second = shown("pagedown");
-    let third = shown("pagedown");
-    assert!(third != second);
-    assert!(shown("pageup") != third);
+    let first = "find role:group label:'Go to file'";
+    let top = app.until(first, |e| !e.is_null());
+    app.tell("key pagedown");
+    app.until(first, |e| e.is_null() || at(e, "y") < at(&top, "y"));
+    app.tell("key pageup");
+    app.until(first, |e| !e.is_null() && at(e, "y") == at(&top, "y"));
 }
 
 #[test]

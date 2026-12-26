@@ -4,9 +4,10 @@ use crate::text;
 use crate::window::{self, Main};
 use gpui::prelude::*;
 use gpui::{
-    Action, AnyWindowHandle, App, Entity, Focusable as _, FontFeatures, Pixels, SharedString,
+    Action, AnyWindowHandle, App, Entity, Focusable as _, FontFeatures, Pixels, Role, SharedString,
     StyleRefinement, WeakEntity, Window, div, font, px,
 };
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
@@ -353,7 +354,12 @@ fn shortcuts(window: &Window) -> Vec<SettingGroup> {
         let keys: Vec<_> = actions.iter().filter_map(find).collect();
         (!keys.is_empty()).then(|| {
             let field = SettingField::render(move |_, _, _| {
-                let mut row = h_flex().gap_1p5();
+                let mut row = h_flex()
+                    .id(name)
+                    .test_support()
+                    .role(Role::Group)
+                    .aria_label(name)
+                    .gap_1p5();
                 for (ix, key) in keys.iter().enumerate() {
                     row = row
                         .when(ix > 0, |r| r.child(div().text_sm().child(text::TO)))
