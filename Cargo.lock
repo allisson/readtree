@@ -6956,6 +6956,7 @@ dependencies = [
 name = "readtree"
 version = "0.0.0"
 dependencies = [
+ "embed-resource",
  "gpui",
  "gpui-kit",
  "readtree-core",

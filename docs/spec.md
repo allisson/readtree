@@ -309,6 +309,22 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 | Remote images | `ureq`, with `rustls` | Only in `remote.rs` of the core. Allow only `https`, set the limits of section 4.3, and keep no connection open. `native-tls` is smaller, but has no TLS 1.3 on macOS and needs OpenSSL on Linux |
 | Watching the disk | `notify`, with the `EventKindMask::CORE` filter | Without the filter, Linux reports the app's own reads. When it returns `MaxFilesWatch`, update when the window gets focus |
 
+### Packages
+
+Decided on December 26, 2026. The scripts are in `packaging`, and each one runs on its own system. `packages.yml` builds the packages, installs them on clean systems and opens the app.
+
+| System | Package | The `readtree` command | Signing |
+| --- | --- | --- | --- |
+| macOS | A zip with `Readtree.app`, for arm64 and x64 together | Inside the app. The Homebrew cask links it | Not notarized. macOS blocks it the first time, until the person allows it in System Settings |
+| Windows | An installer made with Inno Setup, for one user and without administrator rights | The installer adds its folder to the `Path` of the user, and the uninstaller removes it | Not signed. SmartScreen shows a warning, and Smart App Control may block it |
+| Linux | A deb and an rpm, for x64 and arm64, built on Ubuntu 24.04 | In `/usr/bin` | None |
+
+- **Homebrew:** our own tap. The official casks [require passing Gatekeeper](https://docs.brew.sh/Acceptable-Casks), and 225 stars, 90 forks or 90 watchers [when the author submits](https://docs.brew.sh/Package-Acceptance-Policy).
+- **Signing later:** the free certificate of the [SignPath Foundation](https://signpath.org/terms) for Windows can be requested after the first version. Notarizing on macOS costs US$ 99 a year.
+- **AppImage and Flatpak are out:** the first does not install the command, and the second isolates an app that has to open any folder.
+- Every package has the licenses of the crates inside the app, which `packaging/notices.py` lists.
+- On Windows, the C runtime is inside the executables, so nothing else has to be installed.
+
 ### Technical risks
 
 - **Young framework:** GPUI is before 1.0 and [announces breaking changes](https://github.com/zed-industries/zed/blob/main/crates/gpui/README.md), and GPUI Kit reached 1.0 in December 2026. Fix both versions and update them on purpose, in a separate change.
@@ -328,7 +344,7 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Footer:** project, branch, language or diff summary, and "Read-only".
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
-- **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`, and the format of each system comes from it. The app on macOS and Windows gets its icon from the installed package or executable, so it shows only after the installers exist.
+- **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`. `assets/icon.icns` and `assets/icon.ico` are made from it and have to be made again when it changes.
 - **Languages [Proposed]:** English and Brazilian Portuguese, with the text kept out of the code from the start.
 
 ### Prototype screens
@@ -394,9 +410,6 @@ In the prototype, Ctrl+P, Ctrl+F, Ctrl+Shift+F, Ctrl+, and Esc work, with the fo
 | Decision | Options | Recommendation | Deadline |
 | --- | --- | --- | --- |
 | Performance targets | Values in section 6 | Adjust with measurements of the real app | End of phase 1 |
-| macOS signing and Homebrew | Sign and notarize, or start with our own Homebrew tap | Decide together. The official cask repository [requires passing Gatekeeper](https://docs.brew.sh/Acceptable-Casks) and has a [popularity threshold](https://docs.brew.sh/Package-Acceptance-Policy), higher when the author submits | Before phase 5 |
-| Windows signing | Sign or not | Weigh the cost against the installation warnings | Before phase 5 |
-| Linux package format | AppImage, deb, rpm or Flatpak | Choose one that also installs the terminal command | Before phase 5 |
 
 ### Why the sidebar
 

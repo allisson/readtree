@@ -11,6 +11,10 @@ license = "MIT"
 repository = "https://github.com/allisson/readtree"
 publish = false
 
+# The packages would carry about twice the size.
+[profile.release]
+strip = true
+
 # Without this, the tests with large documents take minutes.
 [profile.dev.package.markdown]
 opt-level = 3
