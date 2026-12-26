@@ -211,11 +211,42 @@ fn the_changes_panel_follows_the_repository() {
     app.until(editor, |e| e["value"] == "changed");
     app.tell("key down enter");
     app.until(editor, |e| e["value"] == "staged");
+    // A file that is both staged and unstaged counts once.
+    let button = |label: &str| format!("find role:button label:'{label}'");
+    fs::write(plain.join("staged.txt"), "again").unwrap();
+    app.until(
+        "find role:listitem label:'Unstaged: staged.txt, Modified'",
+        |e| !e.is_null(),
+    );
+    app.until(&button("plain, 2 changed files"), |e| !e.is_null());
     if let Ok(picture) = std::env::var("CHANGES_PICTURE") {
         app.tell(&format!("screenshot {picture}"));
     }
+    // Away from the screen, a project keeps its last number.
+    app.tell(&format!("key {KEY}-1"));
+    app.until("find role:tree", |e| !e.is_null());
+    fs::write(plain.join("new.txt"), "new").unwrap();
+    app.tell("wait 1000");
+    app.until(&button("plain, 2 changed files"), |e| !e.is_null());
+    app.tell(&format!("key {KEY}-2"));
+    app.until(&button("plain, 3 changed files"), |e| !e.is_null());
+    // After the app opens, the number is there before the project comes to the screen.
+    app.tell(&format!("key {KEY}-1"));
+    app.tell("quit");
+    app.child.wait().unwrap();
+    let mut command = Command::new(APP);
+    command.args([&plain, &other]);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.until("find role:treeitem label:file.txt", |e| !e.is_null());
+    // The one on the screen has no Git, and so no branch.
+    assert_eq!(app.tell("find role:status")["count"], 0);
+    app.until(&button("plain, 3 changed files"), |e| !e.is_null());
+    app.tell("click role:button label:'plain, 3 changed files'");
+    app.tell("click role:tab label:Changes");
     fs::write(plain.join(".git/HEAD"), "ref: refs/heads/.invalid\n").unwrap();
     says(&mut app, "The Git repository could not be read.");
+    app.until(&button("plain"), |e| !e.is_null());
 }
 
 #[test]

@@ -314,7 +314,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 
 The prototype is the reference for behavior. Visuals and wording can still change. Its source is in `docs/prototype`, copied on December 24, 2026 from a Claude design artifact. It needs the runtime of that artifact (`support.js`), which is not in the repository, so the files do not open by themselves. [Pictures of every screen](prototype/README.md) are next to the source.
 
-- **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update), the open project button and, at the bottom, the settings. The icon is the first letter of the name, on a color that no other open project has while there are up to six. The name shows on hover and on focus. Ctrl+1 to Ctrl+9 follow the order of the sidebar.
+- **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update, which is the one when the app opens if the project has not been on the screen since), the open project button and, at the bottom, the settings. The icon is the first letter of the name, on a color that no other open project has while there are up to six. A file that is both staged and unstaged counts once, no number shows without changes, and above 99 it shows "99+". The name shows on hover and on focus, with the exact number. Ctrl+1 to Ctrl+9 follow the order of the sidebar.
 - **Top bar:** current project, with a button to close it, go to file, text size and theme.
 - **Side panel:** switches between Files, Changes and Search, and can be hidden.
 - **Main area:** tabs, file path, actions for the type of content, and the content itself.

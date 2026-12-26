@@ -300,9 +300,10 @@ impl ProjectView {
                         this.head = head.transpose();
                         this.set_children(0, listed);
                         this.refresh_tree(cx);
+                        // Once for a project that is not on the screen, for its number in the sidebar.
+                        this.read_status(window, cx);
                         if this.active {
                             this.start_watch(window, cx);
-                            this.read_status(window, cx);
                             if was_missing && has_keyboard {
                                 this.take_keyboard(window, cx);
                             }
@@ -329,6 +330,11 @@ impl ProjectView {
 
     pub fn name(&self) -> SharedString {
         self.nodes[0].entry.name.clone().into()
+    }
+
+    /// As of the last time that the app read them.
+    pub fn changed_files(&self, cx: &App) -> usize {
+        self.changes.read(cx).count
     }
 
     /// The system does not report every change of the disk.
@@ -393,14 +399,12 @@ impl ProjectView {
         }
         self.watching = Task::ready(());
         self.watch = None;
-        self.reading_status = Task::ready(());
-        self.is_reading_status = false;
     }
 
     /// Lists the changes outside the interface thread. While it does, another call only makes it read again.
     fn read_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status_old = true;
-        if !self.active || self.is_reading_status {
+        if self.is_reading_status {
             return;
         }
         self.is_reading_status = true;

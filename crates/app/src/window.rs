@@ -545,9 +545,15 @@ impl Main {
             let project = project.read(cx);
             let missing = project.is_missing();
             let letter = initial(&project.name());
-            let name = match missing {
-                true => text::unavailable(&project.name()).into(),
-                false => project.name(),
+            let changed = if missing {
+                0
+            } else {
+                project.changed_files(cx)
+            };
+            let name = match (missing, changed) {
+                (true, _) => text::unavailable(&project.name()).into(),
+                (false, 0) => project.name(),
+                (false, _) => text::with_changes(&project.name(), changed).into(),
             };
             let active = self.active == Some(ix) && !self.in_settings;
             // The tooltip shows only with the mouse.
@@ -586,7 +592,13 @@ impl Main {
                 0..9 => button.tooltip_with_action(name.clone(), &GoToProject(ix), None),
                 _ => button.tooltip(name.clone()),
             };
-            button
+            let mark = match (missing, changed) {
+                (true, _) => Some("!".into()),
+                (false, 0) => None,
+                (false, 1..100) => Some(changed.to_string()),
+                (false, _) => Some("99+".into()),
+            };
+            let button = button
                 .child(
                     h_flex()
                         .size(px(34.))
@@ -600,13 +612,26 @@ impl Main {
                         .when(missing, |tile| tile.opacity(0.5))
                         .child(letter),
                 )
-                .when(missing, |button| {
-                    let mark = div().absolute().top_0().right_0().size_4().rounded_full();
-                    let mark = mark.flex().items_center().justify_center().text_xs();
-                    let (back, front) = (cx.theme().foreground, cx.theme().background);
-                    button.child(mark.bg(back).text_color(front).child("!"))
-                })
-                .children(name_on_focus)
+                .children(name_on_focus);
+            // Out of the button, which would cut what does not fit in it.
+            div()
+                .relative()
+                .child(button)
+                .children(mark.map(|mark: String| {
+                    h_flex()
+                        .absolute()
+                        .right(px(-3.))
+                        .bottom(px(-2.))
+                        .h_4()
+                        .min_w_4()
+                        .px_1()
+                        .justify_center()
+                        .rounded_full()
+                        .text_size(px(10.))
+                        .bg(cx.theme().foreground)
+                        .text_color(cx.theme().background)
+                        .child(mark)
+                }))
         };
         let projects = v_flex()
             .id("projects")

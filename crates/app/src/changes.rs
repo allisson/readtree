@@ -11,6 +11,7 @@ use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListSta
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
 use readtree_core::{Change, ChangeKind, Error, Group, Status};
+use std::collections::HashSet;
 
 /// The changes, or `None` without Git.
 pub type Read = Result<Option<Status>, Error>;
@@ -18,6 +19,8 @@ pub type Read = Result<Option<Status>, Error>;
 pub struct ChangesPanel {
     /// Empty until the first time.
     read: Option<Read>,
+    /// The files with changes. One that is both staged and unstaged counts once.
+    pub count: usize,
     list: Entity<ListState<Rows>>,
     _chosen: Subscription,
 }
@@ -62,6 +65,7 @@ impl ChangesPanel {
         });
         Self {
             read: None,
+            count: 0,
             list,
             _chosen: chosen,
         }
@@ -76,6 +80,11 @@ impl ChangesPanel {
             Ok(Some(status)) => &*status.changes,
             _ => &[],
         };
+        self.count = changes
+            .iter()
+            .map(|c| &c.path)
+            .collect::<HashSet<_>>()
+            .len();
         let groups = changes.chunk_by(|a, b| a.group == b.group);
         let groups = groups.map(|g| (g[0].group, g.to_vec())).collect();
         self.list.update(cx, |list, cx| {
