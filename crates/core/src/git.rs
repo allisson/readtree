@@ -30,7 +30,7 @@ pub enum Head {
 pub(crate) struct Repo {
     /// The folder with the `.git` entry.
     pub workdir: PathBuf,
-    git_dir: PathBuf,
+    pub git_dir: PathBuf,
     /// Different from `git_dir` in a worktree: the configuration, the objects and `info` are here.
     pub common_dir: PathBuf,
 }
@@ -201,7 +201,7 @@ pub(crate) fn bytes_of(path: &Path) -> Result<BString, Error> {
 }
 
 /// The nearest repository, from `folder` up. It may be above the project (docs/spec.md, section 5).
-fn find(folder: &Path) -> Result<Option<Repo>, Error> {
+pub(crate) fn find(folder: &Path) -> Result<Option<Repo>, Error> {
     let found = folder.ancestors().find_map(|dir| repo_at(dir).transpose());
     found.transpose()
 }

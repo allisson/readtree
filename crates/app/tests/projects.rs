@@ -140,7 +140,7 @@ fn the_footer_follows_the_branch() {
     app.tell("quit");
     app.child.wait().unwrap();
 
-    // The `.git` of a worktree is outside it, so the branch updates with the next change in the project.
+    // The `.git` of a worktree is outside it.
     let path = tree.to_str().unwrap();
     git(&repo, &["worktree", "add", "-q", "-b", "in-tree", path]);
     let mut command = Command::new(APP);
@@ -150,7 +150,6 @@ fn the_footer_follows_the_branch() {
     app.until(branch, |e| e["label"] == "in-tree");
     app.tell("wait 1000");
     git(&tree, &["switch", "-q", "-c", "next"]);
-    fs::write(tree.join("file.txt"), "x").unwrap();
     app.until(branch, |e| e["label"] == "next");
 }
 
@@ -393,6 +392,106 @@ fn a_changed_file_leads_to_its_diff() {
     app.until(button, |e| !e.is_null());
     git(&repo, &["add", "main.rs"]);
     app.until(button, Value::is_null);
+}
+
+#[test]
+fn an_open_diff_follows_the_disk() {
+    let dir = TempDir::new("follow");
+    let home = TempDir::new("follow-home");
+    let (repo, tree) = (dir.0.join("repo"), dir.0.join("tree"));
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    // The changes are far from each other, and each one is taller than the window.
+    let text = |first: &str, last: &str| -> String {
+        let same = |name: &str| -> String { (0..60).map(|n| format!("{name} {n}\n")).collect() };
+        let (a, b, c) = (same("a"), same("b"), same("c"));
+        format!("{a}{first}{b}{last}{c}")
+    };
+    let file = tree.join("main.txt");
+    fs::write(repo.join("main.txt"), text("", "")).unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    // The repository of the project is outside it.
+    let name = tree.to_str().unwrap();
+    git(&repo, &["worktree", "add", "-q", "-b", "other", name]);
+    let (first, last) = ("first\n".repeat(100), "last\n".repeat(100));
+    fs::write(&file, text(&first, &last)).unwrap();
+
+    let mut command = Command::new(APP);
+    command.arg(&tree);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:tab label:Changes");
+    let row = "listitem label:'Unstaged: main.txt, Modified'";
+    app.until(&format!("find role:{row}"), |e| !e.is_null());
+    app.tell(&format!("click role:{row}"));
+    let says = |app: &mut App, label: &str| {
+        app.until("find role:group", |e| e["label"] == label);
+    };
+    says(&mut app, "200 lines added, 0 removed");
+    app.tell("wait 500");
+    let folds = |app: &mut App| -> Vec<String> {
+        app.tell("wait 500");
+        let found = app.tell("find role:button");
+        (found["elements"].as_array().unwrap().iter())
+            .filter_map(|e| e["label"].as_str().filter(|l| l.starts_with("Expand ")))
+            .map(String::from)
+            .collect()
+    };
+    // At the start it stays there, with the button of the first lines on the screen.
+    let start = ["Expand 57 unchanged lines"];
+    assert_eq!(folds(&mut app), start);
+    fs::write(&file, text(&first, &format!("{last}more\n"))).unwrap();
+    says(&mut app, "201 lines added, 0 removed");
+    assert_eq!(folds(&mut app), start);
+    // In the middle of the second change there is no button.
+    app.tell("key f7");
+    app.tell("key f7");
+    assert_eq!(folds(&mut app), Vec::<String>::new());
+    fs::write(&file, text(&first, &last)).unwrap();
+    says(&mut app, "200 lines added, 0 removed");
+    assert_eq!(folds(&mut app), Vec::<String>::new());
+
+    // Only Git changes something, outside the project.
+    app.tell("click role:tab label:'main.txt (changes)'");
+    git(&tree, &["add", "main.txt"]);
+    app.until("find role:tab label:Unified", Value::is_null);
+    let staged = "listitem label:'Staged: main.txt, Modified'";
+    app.until(&format!("find role:{staged}"), |e| !e.is_null());
+    // The keyboard was in the lines, and shortcuts still work.
+    app.tell(&format!("key {KEY}-w"));
+    app.until("find role:tab label:'main.txt (changes)'", Value::is_null);
+    app.tell(&format!("click role:{staged}"));
+    says(&mut app, "200 lines added, 0 removed");
+    git(&tree, &["commit", "-q", "-m", "second"]);
+    app.until("find role:tab label:Unified", Value::is_null);
+    app.tell(&format!("key {KEY}-w"));
+
+    // A file in conflict has no two versions to compare.
+    fs::write(&file, text("mine\n", "")).unwrap();
+    app.until(&format!("find role:{row}"), |e| !e.is_null());
+    app.tell(&format!("click role:{row}"));
+    app.until("find role:tab label:Unified", |e| !e.is_null());
+    fs::write(&file, text("theirs\n", "")).unwrap();
+    git(&tree, &["commit", "-q", "-a", "-m", "theirs"]);
+    git(&tree, &["switch", "-q", "-c", "mine", "HEAD~"]);
+    fs::write(&file, text("mine\n", "")).unwrap();
+    git(&tree, &["commit", "-q", "-a", "-m", "mine"]);
+    let mut merge = Command::new("git");
+    merge.args(["-c", "user.name=t", "-c", "user.email=t@t", "merge"]);
+    let merge = merge.arg("other").current_dir(&tree).output().unwrap();
+    assert_eq!(merge.status.code(), Some(1), "the merge has a conflict");
+    app.until("find role:tab label:Unified", Value::is_null);
+    if let Ok(folder) = std::env::var("DIFF_PICTURES") {
+        app.tell("wait 500");
+        app.tell(&format!("screenshot {folder}/in-conflict.png"));
+    }
+    app.tell("click role:button label:'View file'");
+    app.until("find role:multilinetextinput", |e| {
+        e["value"].as_str().is_some_and(|t| t.contains("<<<<<<<"))
+    });
 }
 
 #[test]
