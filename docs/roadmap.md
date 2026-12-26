@@ -128,7 +128,7 @@ The riskiest phase. Get the list right first, then make the diff look good.
 - [x] Create test repositories for each case in the spec: conflict, rename, submodule, subfolder, worktree, permission and type change, CRLF (also set in the system configuration), LFS, external filters, `working-tree-encoding`, partial clone, sparse checkout, untracked repository inside the project, SHA-256, reftable, another owner, binary file, unsupported encoding and no commits. The one of another owner is only simulated: Git is told that the owner is another, because the tests cannot give a file to another person.
 - [x] List changes in conflict, unstaged and staged (G3, G4). A click opens the file, until there is a diff to show.
 - [x] Show the number of changed files on each project icon.
-- [ ] Open a file in conflict as text, with the notice and the conflict lines marked.
+- [x] Open a file in conflict as text, with the notice and the conflict lines marked.
 - [ ] Show the unified diff, then the side-by-side one (G5).
 - [ ] Move between changes in the diff with F7 and Shift+F7.
 - [ ] Ask for confirmation before opening a diff over 5,000 changed lines or of a file over 50 MB, and show the message for files that cannot be shown as text.

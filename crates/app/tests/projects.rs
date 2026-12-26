@@ -250,6 +250,89 @@ fn the_changes_panel_follows_the_repository() {
 }
 
 #[test]
+fn a_file_in_conflict_opens_as_text() {
+    let dir = TempDir::new("conflict");
+    let home = TempDir::new("conflict-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let write = |minutes: &str| {
+        let code = format!("fn main() {{\n    let minutes = {minutes};\n}}\n");
+        fs::write(repo.join("main.rs"), code).unwrap();
+        let text = format!("Title\n=======\n\nIt takes {minutes} minutes.\n");
+        fs::write(repo.join("README.md"), text).unwrap();
+        fs::write(repo.join("gone.txt"), minutes).unwrap();
+        git(&repo, &["add", "."]);
+    };
+    write("10");
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    git(&repo, &["switch", "-q", "-c", "other"]);
+    write("50");
+    git(&repo, &["rm", "-q", "-f", "gone.txt"]);
+    git(&repo, &["commit", "-q", "-m", "other"]);
+    git(&repo, &["switch", "-q", "main"]);
+    write("25");
+    git(&repo, &["commit", "-q", "-m", "main"]);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("click role:treeitem label:README.md");
+    // It shows as a document, which is not an editor.
+    app.until("find role:tab label:Reading", |e| !e.is_null());
+    let editor = "find role:multilinetextinput";
+    assert_eq!(app.tell(editor)["count"], 0);
+    assert_eq!(app.tell("find role:group")["count"], 0);
+    let mut merge = Command::new("git");
+    merge.args(["-c", "user.name=t", "-c", "user.email=t@t", "merge"]);
+    let merge = merge.arg("other").current_dir(&repo).output().unwrap();
+    assert_eq!(merge.status.code(), Some(1), "the merge has a conflict");
+
+    // The open document becomes its source, with the notice.
+    let says = |app: &mut App, start: &str| {
+        app.until("find role:group", |e| {
+            e["label"].as_str().is_some_and(|l| l.starts_with(start))
+        });
+    };
+    let marked = "In conflict. The marked lines";
+    let has_marks = |e: &Value| {
+        e["value"]
+            .as_str()
+            .is_some_and(|v| v.contains("<<<<<<< HEAD"))
+    };
+    app.until(editor, has_marks);
+    says(&mut app, marked);
+    app.tell("click role:tab label:Changes");
+    app.until("find role:listitem", |e| {
+        e["label"] == "In conflict: README.md, In conflict"
+    });
+    app.tell("click role:listitem label:'In conflict: gone.txt, In conflict'");
+    app.until(editor, |e| e["value"] == "25");
+    says(&mut app, "In conflict, but nothing in the file");
+    app.tell("click role:listitem label:'In conflict: main.rs, In conflict'");
+    app.until(editor, |e| {
+        has_marks(e) && !e["value"].as_str().unwrap().contains("Title")
+    });
+    says(&mut app, marked);
+    if let Ok(picture) = std::env::var("CONFLICT_PICTURE") {
+        app.tell("wait 500");
+        app.tell(&format!("screenshot {picture}"));
+    }
+
+    // After it is resolved, the notice goes away and the document comes back.
+    write("30");
+    app.until(editor, |e| {
+        e["value"].as_str().is_some_and(|v| v.contains("= 30;"))
+    });
+    app.until("find role:group", Value::is_null);
+    app.tell("click role:tab label:README.md");
+    app.until(editor, Value::is_null);
+}
+
+#[test]
 fn go_to_file_reaches_every_project() {
     let dir = TempDir::new("go-to");
     let home = TempDir::new("go-to-home");

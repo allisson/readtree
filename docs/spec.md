@@ -172,7 +172,7 @@ Cases v1 must handle:
 
 - **Subfolder of a repository:** Changes lists only what is inside the opened folder and says that the repository is larger. **[Proposed]**
 - **Permission change:** shows as M, and the diff shows the old and the new mode.
-- **Merge conflict:** the file shows in the "In conflict" group. It opens as text, with a notice and the conflict lines marked.
+- **Merge conflict:** the file shows in the "In conflict" group. It opens as text, with a notice and the conflict lines marked: the ones with `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, only when they come in the order that Git writes them. A Markdown document in conflict shows its source, unless the person chose Reading in that tab. A file without these lines, such as when one side deleted it, has another notice. Both go away when Git no longer says that the file is in conflict. **[Proposed]**
 - **Renamed file:** it may show as deleted plus added. Rename detection is not required in v1.
 - **Submodule:** shows as a single item, and only when its commit differs from the recorded one. Changes to files inside it are not reported.
 - **Line endings:** CRLF-only differences follow the repository configuration.
