@@ -280,12 +280,11 @@ fn shorten(folder: &Path, home: Option<&Path>) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(unix)]
     fn the_folder_of_the_person_is_short() {
         let short = |folder: &str, home: &str| shorten(Path::new(folder), Some(Path::new(home)));
         assert_eq!(short("/home/ana/code/app", "/home/ana"), "~/code/app");
