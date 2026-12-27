@@ -9,7 +9,7 @@ It is made in Rust, with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit
   <img src="docs/images/diff-light.webp" alt="The Readtree window with the diff of a Rust file. The side panel lists two unstaged files and one staged file.">
 </picture>
 
-**The first version is not out yet.** Until then, [build it from the source](#build-it).
+**Version 0.9.0 is out, as a beta.** [Install it](#install), and [open an issue](https://github.com/allisson/readtree/issues) if something does not work.
 
 - [What it does to your project](#what-it-does-to-your-project)
 - [What you can do](#what-you-can-do)
@@ -77,15 +77,15 @@ To repeat it, on macOS, `packaging/bench.py` says how.
 
 ## Install
 
-The packages will be in the [releases](https://github.com/allisson/readtree/releases). They are not signed, so macOS and Windows warn you before the first run.
+Download the package from the [latest release](https://github.com/allisson/readtree/releases/latest). The packages are not signed, so macOS and Windows warn you before the first run.
 
 | System | Needs | How |
 | --- | --- | --- |
-| macOS | macOS 15 or later, Apple silicon or Intel | Unzip it, move Readtree to Applications, and allow it to open with the command below |
+| macOS | macOS 15 or later, Apple silicon or Intel | Unzip it, move Readtree to Applications and open it once. Then go to System Settings > Privacy & Security and choose **Open Anyway** |
 | Windows | Windows 11, x64 | Run the installer. If SmartScreen shows a warning, choose **More info** and then **Run anyway** |
 | Linux | glibc 2.39 or later, such as Ubuntu 24.04, x64 or arm64 | Install the `.deb` or the `.rpm` file |
 
-On macOS, this removes the mark that blocks an app that was downloaded and is not notarized:
+On macOS, this command does the same as **Open Anyway**. It removes the mark that blocks an app that was downloaded and is not notarized:
 
 ```sh
 /usr/bin/xattr -dr com.apple.quarantine /Applications/Readtree.app
