@@ -153,7 +153,7 @@ Every choice applies right away: the language (English or Brazilian Portuguese),
 
 ## Development
 
-The [specification](docs/spec.md) says what the app must do, and the [roadmap](docs/roadmap.md) says what comes next. Found a problem? [Open an issue](https://github.com/allisson/readtree/issues).
+The [specification](docs/spec.md) says what the app must do, and the [roadmap](docs/roadmap.md) says what comes next. To report a problem or send a change, read the [contribution guide](CONTRIBUTING.md).
 
 `cargo run --release -- path/to/folder` runs the app itself, without the `readtree` command.
 
