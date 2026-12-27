@@ -19,7 +19,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
 | Git scope in v1 | Local changes only: staged, unstaged and untracked | Decided |
-| Repository and site | `github.com/allisson/readtree`, and `readtree.allisson.dev` on Cloudflare Pages. No domain or GitHub organization of its own | Decided |
+| Repository and documentation | `github.com/allisson/readtree`, and its `README.md` is the documentation. No site, domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
 | Model | Open source, MIT license, one maintainer | Decided |
@@ -274,7 +274,7 @@ The numbers are **proposed targets**. Phase 0 measured part of them on a throwaw
 | Scrolling a 5 MB file or a diff of 5,000 lines | At most 2 of 90 frames over 25 ms, at 60 Hz |
 | CPU with the app idle | Close to 0% |
 
-The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` and the term `HashMap`: 65,717 files, 204 MB, 4,839 matching lines. Measure with a cold and a warm disk cache. The targets apply to the warm one. **[Proposed]** On December 24, 2026, the core measured up to 6.3 ms to the first results, up to 7.8 ms for each key in go to file, and about 2 s for a full search.
+The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` and the term `HashMap`: 65,717 files, 204 MB, 4,839 matching lines. Measure with a cold and a warm disk cache. The targets apply to the warm one. **[Proposed]** On December 24, 2026, the core measured up to 6.3 ms to the first results, up to 7.8 ms for each key in go to file, and about 2 s for a full search. On December 26, 2026, `packaging/bench.py` measured the real app, and the README has the results.
 
 - **Large files [Proposed]:** over 5 MB, open without colors. Over 50 MB, warn before opening, with a button to open it anyway. Over 500 MB, say that it is too large and do not open it, because a file on the screen takes about six times its size in memory. A file that is already open and grows past 50 MB does not ask again. A binary file over 50 MB says that it is binary, if its first 8 KB show it.
 - **Very long lines [Proposed]:** a minified file can be under 5 MB and still have a single huge line. It must open without freezing the interface. The editor shows no colors in lines over 10,000 bytes, and this is also what counts as a very long line. When the person turns wrapping on in the settings, it stays off for such a file, with a notice, even if the line comes after the file opened, because with wrapping on, resizing the window froze with a 3 MB line.
