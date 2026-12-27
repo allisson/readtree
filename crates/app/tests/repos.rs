@@ -14,7 +14,7 @@ mod driver;
 mod repos;
 
 use common::{TempDir, snapshot};
-use driver::{APP, App, KEY, set_home};
+use driver::{APP, App, KEY, PROJECT_MENU, set_home};
 use std::collections::BTreeSet;
 use std::process::Command;
 
@@ -136,9 +136,9 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
             // The content comes after the tab.
             app.tell("wait 100");
         }
-        app.tell("click role:button label:'Close project'");
+        app.close_project();
     }
-    app.until("find role:button label:'Close project'", |e| e.is_null());
+    app.until(&format!("find {PROJECT_MENU}"), |e| e.is_null());
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
     assert_eq!(repos::ran(&traces), Vec::<String>::new());

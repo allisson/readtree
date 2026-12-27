@@ -192,8 +192,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("key shift-tab shift-tab right");
     app.until("find role:tree", |e| width(e) == normal + 20.);
     app.tell("key left left left left left left left left left left");
-    app.until("find role:tree", |e| (150. ..=160.).contains(&width(e)));
-    app.tell("key right right right right right right tab tab");
+    app.until("find role:tree", |e| (134. ..=144.).contains(&width(e)));
+    app.tell("key right right right right right right right tab tab");
     let tree = app.until("find role:tree", |e| width(e) >= normal - 1.);
     assert_eq!(tree["focused"], true);
     // Hiding the side panel moves the keyboard to the file, or the second shortcut would not work.
@@ -203,7 +203,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     assert_eq!(editor["elements"][0]["focused"], true);
     app.tell(&format!("key {key}-b"));
     app.until("find role:tree", |e| !e.is_null());
-    // The line numbers grow with the text and push the fold button. The size stops at 13 and at 20.
+    // The line numbers grow with the text and push the fold button. The size stops at 13 and at 20. These
+    // quick clicks are also double ones, which would maximize the window from an empty part of the bar.
     let fold = "find role:button label:Fold";
     let left = |e: &Value| e["bounds"]["x"].as_f64();
     let normal = app.until(fold, |e| !e.is_null());

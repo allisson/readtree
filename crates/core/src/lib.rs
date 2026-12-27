@@ -165,7 +165,7 @@ impl Core {
 
     /// Where the project is, to show on the screen.
     pub fn folder(&self, id: ProjectId) -> String {
-        self.with(id, |p| p.named.to_string_lossy().into_owned())
+        self.with(id, |p| shorten(&p.named, std::env::home_dir().as_deref()))
     }
 
     /// Lists one folder: folders first, then by name. It does not read the folders inside it.
@@ -268,5 +268,28 @@ fn real_folder(folder: &Path) -> Result<PathBuf, Error> {
     match root.is_dir() {
         true => Ok(root),
         false => Err(Error::NotAFolder),
+    }
+}
+/// To show. The folder of the person is `~`, except on Windows, where nobody writes it.
+fn shorten(folder: &Path, home: Option<&Path>) -> String {
+    let inside = home.filter(|home| !cfg!(windows) && home.parent().is_some());
+    match inside.and_then(|home| folder.strip_prefix(home).ok()) {
+        Some(rest) if rest == Path::new("") => "~".into(),
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => folder.to_string_lossy().into_owned(),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_folder_of_the_person_is_short() {
+        let short = |folder: &str, home: &str| shorten(Path::new(folder), Some(Path::new(home)));
+        assert_eq!(short("/home/ana/code/app", "/home/ana"), "~/code/app");
+        assert_eq!(short("/home/ana", "/home/ana"), "~");
+        assert_eq!(short("/home/anabel/app", "/home/ana"), "/home/anabel/app");
+        assert_eq!(short("/srv/app", "/"), "/srv/app");
     }
 }

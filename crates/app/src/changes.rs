@@ -1,10 +1,11 @@
 //! What changed since the last commit (docs/spec.md, G3 and G4), in the side panel.
 
-use crate::{project::ProjectView, text};
+use crate::look::inner_ring;
+use crate::{icons, project::ProjectView, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, Focusable as _, Hsla, Role, SharedString, Subscription, WeakEntity,
-    Window, div,
+    Window, div, px,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
@@ -29,6 +30,8 @@ struct Rows {
     /// Only the ones with changes.
     groups: Vec<(Group, Vec<Change>)>,
     selected: Option<IndexPath>,
+    /// The person is using the list from the keyboard.
+    focused: bool,
 }
 
 impl Rows {
@@ -49,6 +52,7 @@ impl ChangesPanel {
         let rows = Rows {
             groups: vec![],
             selected: None,
+            focused: false,
         };
         let list = cx.new(|cx| ListState::new(rows, window, cx));
         // GPUI Kit leaves the list out of the Tab order.
@@ -103,13 +107,36 @@ impl ChangesPanel {
     }
 }
 
+/// How much of its color is behind the letter of a change.
+pub const TINT: f32 = 0.12;
+
+/// A row of a list in the side panel. The keyboard is in the list when it is `focused`.
+pub fn row(at: IndexPath, selected: bool, focused: bool, cx: &App) -> ListItem {
+    ListItem::new(at)
+        .selected(selected)
+        .px(px(10.))
+        .py_0()
+        .rounded(px(9.))
+        .when(selected && focused, |row| row.shadow(inner_ring(cx)))
+}
+
+/// If the keyboard is in the list, for who is using it.
+pub fn is_focused<D: ListDelegate>(list: &Entity<ListState<D>>, window: &Window, cx: &App) -> bool {
+    list.focus_handle(cx).is_focused(window) && window.last_input_was_keyboard()
+}
+
+/// What is behind the letter of a change.
+pub fn tint(kind: ChangeKind, theme: &Theme) -> Hsla {
+    match kind {
+        ChangeKind::Modified | ChangeKind::Type => theme.description_list_label,
+        _ => color(kind, theme).opacity(TINT),
+    }
+}
+
 pub fn color(kind: ChangeKind, theme: &Theme) -> Hsla {
     match kind {
         ChangeKind::Modified | ChangeKind::Type => theme.blue,
-        // The green alone has little contrast on white.
-        ChangeKind::Added | ChangeKind::Untracked => {
-            theme.green.blend(theme.foreground.opacity(0.3))
-        }
+        ChangeKind::Added | ChangeKind::Untracked => theme.green,
         ChangeKind::Deleted | ChangeKind::Conflict => theme.red,
         ChangeKind::NotCompared => theme.muted_foreground,
     }
@@ -133,16 +160,18 @@ impl ListDelegate for Rows {
         cx: &mut Context<ListState<Self>>,
     ) -> Option<impl IntoElement> {
         let (group, all) = self.groups.get(section)?;
-        let count = div().text_color(cx.theme().muted_foreground);
         Some(
             h_flex()
-                .px_3()
-                .pt_2()
-                .pb_0p5()
-                .gap_1p5()
-                .text_sm()
+                .px(px(10.))
+                // Away from the group above. GPUI Kit gives the same height to all.
+                .pt(px(14.))
+                .pb_1()
+                .gap_2()
+                .text_size(px(12.))
+                .line_height(px(15.))
+                .text_color(cx.theme().muted_foreground)
                 .child(div().font_semibold().child(text::group(*group)))
-                .child(count.child(all.len().to_string())),
+                .child(div().child(all.len().to_string())),
         )
     }
 
@@ -164,26 +193,36 @@ impl ListDelegate for Rows {
         let letter = div()
             .id("kind")
             .flex_none()
-            .text_xs()
+            .text_size(px(11.))
+            .line_height(px(14.))
+            .px(px(7.))
+            .py(px(2.))
+            .rounded(px(6.))
+            .font_bold()
             .text_color(color(change.kind, theme))
-            .when(shown == letter && letter != kind, |letter| {
-                letter
-                    .font_family(theme.mono_font_family.clone())
-                    .font_bold()
-            })
+            .bg(tint(change.kind, theme))
             .tooltip(move |window, cx| Tooltip::new(kind).build(window, cx))
             .child(shown);
         Some(
-            ListItem::new(at).selected(selected).px_3().py_0p5().child(
+            row(at, selected, self.focused, cx).my(px(1.)).child(
                 h_flex()
-                    .gap_1p5()
-                    .text_sm()
-                    .child(div().min_w_0().truncate().child(name))
+                    .h(px(32.))
+                    .gap_2()
+                    .text_size(px(13.5))
+                    .child(icons::file(&name, theme))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .when(selected, |name| name.font_semibold())
+                            .child(name),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
+                            .text_size(px(12.))
                             .text_color(theme.muted_foreground)
                             .child(folder),
                     )
@@ -219,11 +258,12 @@ impl ListDelegate for Rows {
 
 impl Render for ChangesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.list.focus_handle(cx).is_focused(window);
-        let ring = match focused && window.last_input_was_keyboard() {
-            true => cx.theme().ring,
-            false => gpui::transparent_black(),
-        };
+        let focused = is_focused(&self.list, window, cx);
+        let nothing_selected = self.list.update(cx, |list, _| {
+            let rows = list.delegate_mut();
+            rows.focused = focused;
+            rows.selected.is_none()
+        });
         let text = self.read.as_ref().and_then(text::changes_notice);
         v_flex()
             .size_full()
@@ -243,8 +283,11 @@ impl Render for ChangesPanel {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .border_1()
-                    .border_color(ring)
+                    .mt(px(-8.))
+                    .rounded(px(9.))
+                    .when(focused && nothing_selected, |list| {
+                        list.shadow(inner_ring(cx))
+                    })
                     .child(List::new(&self.list).size_full()),
             )
     }

@@ -7,7 +7,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, build, git, snapshot};
-use driver::{APP, App, KEY, set_home};
+use driver::{APP, App, KEY, PROJECT_MENU, set_home};
 use serde_json::Value;
 use std::fs;
 use std::process::Command;
@@ -57,8 +57,8 @@ fn each_project_keeps_its_place() {
     app.tell("key tab tab tab");
     let fold = "find role:button label:Fold";
     let top = |e: &Value| e["bounds"]["y"].as_f64();
-    // The cursor stays at the end, and the wheel goes back to the only function, 294 lines of 21 pixels up.
-    app.tell("scroll role:multilinetextinput 0 6174");
+    // The cursor stays at the end, and the wheel goes back to the only function, 294 lines of 23 pixels up.
+    app.tell("scroll role:multilinetextinput 0 6762");
     let line = app.until(fold, |e| !e.is_null());
     // The mouse goes to another project, and the keyboard goes with it.
     app.tell("click role:button label:two");
@@ -89,7 +89,7 @@ fn each_project_keeps_its_place() {
     app.tell("click role:tab label:Files");
     app.until(&file("main.rs"), |e| !e.is_null());
     // Closing it shows the next one, as it was.
-    app.tell("click role:button label:'Close project'");
+    app.close_project();
     app.until(editor, |e| e["value"] == "second.txt" || e.is_null());
     assert_eq!(app.tell("find role:button label:two")["count"], 1);
     app.tell(&format!("key {key}-2"));
@@ -97,15 +97,15 @@ fn each_project_keeps_its_place() {
     app.tell(&format!("key {key}-3"));
     app.until(editor, |e| e["value"] == "second.txt");
     for _ in 0..2 {
-        app.tell("click role:button label:'Close project'");
+        app.close_project();
     }
-    app.until("find role:button label:'Close project'", Value::is_null);
+    app.until(&format!("find {PROJECT_MENU}"), Value::is_null);
     assert_eq!(app.tell("find role:tree")["count"], 0);
     assert_eq!(before, snapshot(&dir.0));
 }
 
 #[test]
-fn the_footer_follows_the_branch() {
+fn the_top_bar_follows_the_branch() {
     let dir = TempDir::new("branch");
     let home = TempDir::new("branch-home");
     let [plain, repo, tree] = ["plain", "repo", "tree"].map(|name| dir.0.join(name));
@@ -130,13 +130,14 @@ fn the_footer_follows_the_branch() {
     app.until(branch, |e| e["label"] == "The Git branch could not be read");
     git(&repo, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     app.until(branch, |e| e["label"] == "main");
-    // Without Git there is no branch, and the settings are not about a project.
+    // Without Git there is no branch. The settings keep the one of the project.
     app.tell(&format!("key {KEY}-1"));
     app.until(branch, Value::is_null);
     app.tell(&format!("key {KEY}-2"));
     app.until(branch, |e| e["label"] == "main");
     app.tell(&format!("key {KEY}-,"));
-    app.until(branch, Value::is_null);
+    app.until("find role:treeitem label:General", |e| !e.is_null());
+    app.until(branch, |e| e["label"] == "main");
     app.tell("quit");
     app.child.wait().unwrap();
 
@@ -722,6 +723,8 @@ fn go_to_file_reaches_every_project() {
             let found = found["elements"].as_array().unwrap().iter();
             labels = found
                 .map(|e| e["label"].as_str().unwrap().to_string())
+                // The names of the projects, above their files.
+                .filter(|label| !["one", "two"].contains(&&**label))
                 .collect();
             if labels == wanted {
                 return;
@@ -863,7 +866,7 @@ fn the_next_time_starts_where_it_stopped() {
     app.until(editor, |e| e["value"] == "b.txt");
     assert_eq!(
         labels(&mut app, "tab"),
-        ["a.txt", "b.txt", "c.txt", "Files", "Changes", "Search"]
+        ["Files", "Changes", "Search", "a.txt", "b.txt", "c.txt"]
     );
     app.tell("click role:tab label:c.txt");
     app.until(editor, |e| e["value"] == "c.txt");
@@ -894,7 +897,7 @@ fn the_next_time_starts_where_it_stopped() {
     assert_eq!(app.tell(&button("gone, unavailable"))["count"], 0);
 
     // A closed project is a recent one, also the next time.
-    app.tell("click role:button label:'Close project'");
+    app.close_project();
     app.until(&button("gone"), Value::is_null);
     quit(app);
     let mut app = start(&["one"]);
@@ -917,7 +920,7 @@ fn the_next_time_starts_where_it_stopped() {
     assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
     // Without any project, the first screen has them, the last one closed first.
     for _ in 0..3 {
-        app.tell("click role:button label:'Close project'");
+        app.close_project();
     }
     app.until(&button("two"), |e| !e.is_null());
     if let Some(picture) = std::env::var_os("WELCOME_PICTURE") {

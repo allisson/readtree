@@ -2,13 +2,14 @@
 
 use crate::{language, project, settings, text};
 use gpui::prelude::*;
-use gpui::{App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, Role, div};
+use gpui::{App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, Role, div, px};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::diff::{
-    Diff, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide, DiffState,
+    Diff, DiffFile, DiffGutterMarker, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide,
+    DiffState,
 };
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use readtree_core::{Core, Error, Group, NotText, ProjectId, RelPath, Settings};
 use std::sync::Arc;
 
@@ -162,6 +163,28 @@ impl DiffView {
         text::changed_lines(self.now.file.additions(), self.now.file.deletions())
     }
 
+    /// The same as `summary`, to see at once. Only the drawing, because the footer has the words.
+    pub fn amount(&self, cx: &App) -> impl IntoElement {
+        const PARTS: usize = 6;
+        let (added, removed) = (self.now.file.additions(), self.now.file.deletions());
+        let theme = cx.theme();
+        let part = (added * PARTS).div_ceil((added + removed).max(1));
+        // One part at least for each side that has something.
+        let part = part.min(PARTS - usize::from(removed > 0));
+        let blocks = (0..PARTS).map(|ix| {
+            let color = if ix < part { theme.green } else { theme.red };
+            div().w(px(7.)).h(px(12.)).rounded(px(2.)).bg(color)
+        });
+        h_flex()
+            .gap_2()
+            .text_size(px(12.5))
+            .font_semibold()
+            .font_family(theme.mono_font_family.clone())
+            .child(div().text_color(theme.green).child(format!("+{added}")))
+            .child(div().text_color(theme.red).child(format!("−{removed}")))
+            .child(h_flex().gap(px(2.)).children(blocks))
+    }
+
     pub fn view<T>(&self, name: &str, settings: &Settings, cx: &Context<T>) -> gpui::Div {
         let modes = self.now.old_mode.zip(self.now.new_mode);
         let mode = modes.filter(|(old, new)| old != new).map(|(old, new)| {
@@ -188,6 +211,13 @@ impl DiffView {
                     .into_any_element()
             }
             None if self.has_lines() => Diff::new(&self.state)
+                // An empty lane, to separate the numbers from the text. Side by side has no room for it.
+                .when(!self.is_split(cx), |diff| {
+                    let first = self.now.file.source_lines().next();
+                    let lane = first.map(|(at, _)| DiffGutterMarker::new("lane", at));
+                    diff.gutter_markers(lane)
+                        .render_gutter_marker(|_, _, _| div())
+                })
                 // The tab and the bar already have the name.
                 .header_visible(false)
                 .hunk_separator(DiffHunkSeparator::LineInfo)

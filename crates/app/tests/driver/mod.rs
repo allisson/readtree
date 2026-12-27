@@ -43,6 +43,9 @@ pub struct App {
     stdout: BufReader<ChildStdout>,
 }
 
+/// Only while a project is on the screen.
+pub const PROJECT_MENU: &str = "role:button label:'Project menu'";
+
 impl App {
     pub fn start(mut command: Command) -> Self {
         command.env("GPUI_KIT_DRIVER", "stdin");
@@ -73,6 +76,18 @@ impl App {
     }
     /// Asks again until the first element, or null without one, passes `check`, and returns it.
     #[track_caller]
+    /// From the menu with the name of the project.
+    #[allow(dead_code)]
+    pub fn close_project(&mut self) {
+        self.tell(&format!("click {PROJECT_MENU}"));
+        let close = "role:menuitem label:'Close project'";
+        self.until(&format!("find {close}"), |e| !e.is_null());
+        // It slides in.
+        self.tell("wait 200");
+        self.tell(&format!("click {close}"));
+        self.until(&format!("find {close}"), Value::is_null);
+    }
+
     pub fn until(&mut self, line: &str, check: impl Fn(&Value) -> bool) -> Value {
         let mut reply = Value::Null;
         for _ in 0..100 {
