@@ -148,13 +148,14 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [x] Build installers for macOS, Windows and Linux, with the terminal command available after installing. On macOS, the Homebrew cask will link it.
 - [x] Apply the signing decision to the installers: none is signed for now.
 - [x] Prepare the distribution: a version tag makes a draft release with every package, and the files for Homebrew and winget.
-- [ ] After the first release, create the Homebrew tap and send the first version to winget.
+- [x] Publish version 0.9.0 in the releases of the repository.
+- [ ] Create the Homebrew tap and send the first version to winget.
 - [x] Do a full review of keyboard use and contrast.
 - [x] Complete English and Brazilian Portuguese and enable the language choice (S3).
 - [x] Make `README.md` the documentation of the project, with measurements of the real app. It takes the place of the site.
 - [x] Give the interface the look of the icon (docs/spec.md, section 8).
 - [x] Write the [contribution guide](../CONTRIBUTING.md), with the list of what is out of scope.
-- [ ] Publish and collect issues through the repository.
+- [ ] Collect issues through the repository.
 
 **Exit when:** people outside the project have used the app on all three systems, and there is no open issue about data loss, security or crashes.
 
@@ -189,4 +190,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: publish version 0.9 and collect issues.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: the Homebrew tap, winget, and collecting issues.
