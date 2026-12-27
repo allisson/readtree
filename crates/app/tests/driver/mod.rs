@@ -88,6 +88,15 @@ impl App {
         self.until(&format!("find {close}"), Value::is_null);
     }
 
+    /// Opens a file of the side panel in a tab to keep. With one click, the next file takes the tab.
+    #[allow(dead_code)]
+    #[track_caller]
+    pub fn double_click(&mut self, target: &str) {
+        for _ in 0..2 {
+            self.tell(&format!("click {target}"));
+        }
+    }
+
     pub fn until(&mut self, line: &str, check: impl Fn(&Value) -> bool) -> Value {
         let mut reply = Value::Null;
         for _ in 0..100 {

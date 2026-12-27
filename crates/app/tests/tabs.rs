@@ -49,12 +49,32 @@ fn each_tab_keeps_its_place() {
     let is = |text: &'static str| move |e: &Value| e["value"] == text;
     let is_long = |e: &Value| e["value"] == long.as_str();
 
-    // The tree keeps the keyboard. A file that is already open keeps its only tab.
+    // One click shows a file in a temporary tab, which the next one takes. The keyboard stays in the tree,
+    // where Enter on the same file keeps the tab.
     app.until("find role:treeitem label:one.txt", |e| !e.is_null());
-    for file in ["long.rs", "one.txt", "two.txt", "one.txt"] {
-        app.tell(&format!("click role:treeitem label:{file}"));
-        app.tell("wait 300");
+    app.tell("click role:treeitem label:one.txt");
+    app.until(editor, is("one.txt"));
+    app.tell("click role:treeitem label:long.rs");
+    app.until(editor, is_long);
+    assert_eq!(names(&mut app), ["long.rs"]);
+    app.tell("key enter");
+    // Two clicks keep it too, in the tree or in the tab.
+    for _ in 0..2 {
+        app.tell("click role:treeitem label:one.txt");
     }
+    app.tell("click role:treeitem label:two.txt");
+    app.until(editor, is("two.txt"));
+    assert_eq!(names(&mut app), ["long.rs", "one.txt", "two.txt"]);
+    for _ in 0..2 {
+        app.tell("click role:tab label:two.txt");
+    }
+    app.tell("click role:treeitem label:binary");
+    app.until(editor, Value::is_null);
+    assert_eq!(names(&mut app).len(), 4);
+    app.tell(&format!("key {key}-w"));
+    app.until(editor, is("two.txt"));
+    // A file that is already open keeps its only tab.
+    app.tell("click role:treeitem label:one.txt");
     app.until(editor, is("one.txt"));
     assert_eq!(names(&mut app), ["long.rs", "one.txt", "two.txt"]);
     assert_eq!(app.tell("find role:tree")["elements"][0]["focused"], true);
@@ -148,6 +168,25 @@ fn each_tab_keeps_its_place() {
     app.tell(&format!("key {key}-w {key}-w {key}-w ctrl-tab"));
     app.until(editor, Value::is_null);
     assert!(names(&mut app).is_empty());
+    // Going from result to result does not keep the tab. Enter again on the same one does.
+    app.tell(&format!("key {key}-shift-f"));
+    app.tell("type 'const A'");
+    app.until("find role:listitem", |e| {
+        e["label"] == "long.rs:1 const A: u8 = 1;"
+    });
+    app.tell("key tab tab down enter down enter");
+    app.until(editor, |e| e["value"] == longer.as_str());
+    app.tell("click role:tab label:Files");
+    app.tell("click role:treeitem label:two.txt");
+    app.until(editor, is("two.txt"));
+    assert_eq!(names(&mut app), ["two.txt"]);
+    app.tell("click role:tab label:Search");
+    app.tell("click role:listitem label:'long.rs:1 const A: u8 = 1;'");
+    app.tell("key enter");
+    app.tell("click role:tab label:Files");
+    app.tell("click role:treeitem label:two.txt");
+    app.until(editor, is("two.txt"));
+    assert_eq!(names(&mut app), ["long.rs", "two.txt"]);
     app.tell(&format!("key {key}-b"));
     app.until("find role:tree", Value::is_null);
 }

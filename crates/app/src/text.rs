@@ -368,6 +368,13 @@ pub fn close_file(name: &str) -> String {
     pick(format!("Close {name}"), format!("Fechar {name}"))
 }
 
+pub fn temporary_tab(path: &str) -> String {
+    pick(
+        format!("{path}\nDouble-click to keep this tab"),
+        format!("{path}\nClique duas vezes para manter esta aba"),
+    )
+}
+
 /// Tells apart two open files with the same name.
 pub fn file_in(name: &str, folder: &str) -> String {
     format!("{name} ({folder})")

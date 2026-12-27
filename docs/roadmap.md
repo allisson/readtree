@@ -156,6 +156,7 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [x] Make `README.md` the documentation of the project, with measurements of the real app. It takes the place of the site.
 - [x] Give the interface the look of the icon (docs/spec.md, section 8).
 - [x] Write the [contribution guide](../CONTRIBUTING.md), with the list of what is out of scope.
+- [x] Show a file in a temporary tab with one click, and keep the tab with two (docs/spec.md, P2).
 - [ ] Collect issues through the repository.
 
 **Exit when:** people outside the project have used the app on all three systems, and there is no open issue about data loss, security or crashes.

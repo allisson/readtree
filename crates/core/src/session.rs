@@ -17,6 +17,8 @@ pub struct Opened {
     pub tabs: Vec<RelPath>,
     /// The tab on the screen, or zero without any.
     pub front: usize,
+    /// The tab that the next file of the side panel takes.
+    pub temporary: Option<usize>,
 }
 
 impl Opened {
@@ -25,6 +27,7 @@ impl Opened {
             id,
             tabs: vec![],
             front: 0,
+            temporary: None,
         }
     }
 }
@@ -110,6 +113,9 @@ impl Core {
             for (ix, tab) in open.tabs.iter().enumerate() {
                 let name = if ix == open.front { "front" } else { "tab" };
                 text.extend(line(name, tab.as_path()));
+                if open.temporary == Some(ix) {
+                    text.extend(line("temporary", tab.as_path()));
+                }
             }
         }
         text.extend(recent.iter().filter_map(|&id| project("recent", id)));
@@ -161,6 +167,13 @@ impl Core {
                     }
                     open.tabs.push(tab);
                 }
+                // After the tab with the same path. Version 0.9.0 does not know it, and keeps the tab.
+                "temporary" => {
+                    if let Some(open) = tabs_of.map(|ix| &mut session.projects[ix]) {
+                        let mut tabs = open.tabs.iter();
+                        open.temporary = tabs.position(|t| t.as_path() == Path::new(value));
+                    }
+                }
                 _ => {}
             }
         }
@@ -204,6 +217,7 @@ mod tests {
             id: two,
             tabs: vec![tab("a.txt"), tab("src/b = c.rs")],
             front: 1,
+            temporary: Some(0),
         });
         session.current = Some(1);
         core.set_session(session);
@@ -216,6 +230,7 @@ mod tests {
         let now = again.session.lock().unwrap().0.clone();
         assert_eq!(now.current, Some(1));
         assert_eq!(now.projects[1].front, 1);
+        assert_eq!(now.projects[1].temporary, Some(0));
         assert_eq!(now.projects[1].tabs, [tab("a.txt"), tab("src/b = c.rs")]);
         assert_eq!(again.name(now.projects[0].id), " three ");
         assert_eq!(again.folder(again.recent()[0]), at("link to one"));

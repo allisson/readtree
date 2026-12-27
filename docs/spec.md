@@ -63,7 +63,10 @@ Rules for several projects (P1, P2, P4) **[Proposed]**:
 
 Rules for file tabs (P2) **[Proposed]**:
 
-- Every file opens in its own tab, after the last one. A file that is already open goes to its tab.
+- One click on a file of the side panel (Files, Changes or Search) shows it in a temporary tab, with its name in italics. The next file takes its place, so a project has one temporary tab at most.
+- Two clicks keep the tab, on the file or on the tab. From the keyboard, it is Enter again on the same file, or on the same result of the search. In both cases the keyboard stays in the side panel.
+- What the person asks for by name opens in a tab to keep: go to file, the terminal, a link in a document, View file and View changes.
+- A new tab comes after the last one. A file that is already open goes to its tab.
 - Each tab keeps its scroll position, its cursor and its search in the file. All the tabs of the project on the screen follow the disk (C9).
 - Two open files with the same name also show the name of their folder. The full path shows on hover, and above the file.
 - Closing a tab shows the next one, or the previous one when it was the last.
@@ -72,7 +75,7 @@ Rules for file tabs (P2) **[Proposed]**:
 
 Rules for the session and the recent projects (P5, P6) **[Proposed]**:
 
-- The projects come back in the same order, each one with its tabs, and the one that was on the screen shows. A file is read only when its tab comes to the screen.
+- The projects come back in the same order, each one with its tabs, and the one that was on the screen shows. The temporary tab is still temporary. A file is read only when its tab comes to the screen.
 - The place in each file, the open folders of the tree, the searches and the width of the panel do not come back.
 - Folders given in the terminal open after the ones of the session, and the last one shows.
 - The app looks for the folders after the window opens, so a slow disk does not delay it. A project without its folder keeps its place and its tabs, with a mark in the sidebar. It offers to try again or to remove it from the sidebar, and going to it also tries again.

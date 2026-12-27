@@ -109,10 +109,10 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
             app.tell("wait 100");
         }
         assert_eq!(rows, expected, "{}", repo.name);
-        // Each one opens its changes in a tab. A conflict opens the file.
+        // Two clicks open the changes of each one in a tab to keep. A conflict opens the file.
         let mut opened = 0;
         for row in &rows {
-            app.tell(&format!("click role:listitem label:'{row}'"));
+            app.double_click(&format!("role:listitem label:'{row}'"));
             opened += usize::from(!row.starts_with("In conflict"));
             let mut tabs = 0;
             for _ in 0..100 {

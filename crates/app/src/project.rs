@@ -7,7 +7,7 @@ use crate::window::{CloseProject, NextChange, NextPanel, PreviousChange, Previou
 use crate::{changes::ChangesPanel, icons, language, outside, search::SearchPanel, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _,
+    AnyElement, App, BackgroundExecutor, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
     HighlightStyle, KeyDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Subscription,
     Task, Window, div, px, relative,
 };
@@ -106,6 +106,8 @@ struct FileTab {
     path: RelPath,
     /// The tab shows the changes of the file in this group, and not the file.
     group: Option<Group>,
+    /// The next file of the side panel takes its place. There is one at most.
+    temporary: bool,
     /// It comes from the last session, and is read only when it comes to the screen.
     unread: bool,
     /// It may be a large file or diff: the person agreed to it, or it grew after it opened.
@@ -117,7 +119,9 @@ struct FileTab {
     reading: Option<bool>,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
-    /// The same, in the document.
+    /// The last one that the side panel asked for. Asking for it again keeps the tab.
+    asked: Option<Place>,
+    /// The same as `place`, in the document.
     section: Option<String>,
     /// The address of the last link, when it did not open.
     not_opened: Option<String>,
@@ -150,12 +154,14 @@ impl FileTab {
         Self {
             path,
             group,
+            temporary: false,
             unread: true,
             large: false,
             shown: Shown::Nothing,
             document: None,
             reading: None,
             place: None,
+            asked: None,
             section: None,
             not_opened: None,
             settings,
@@ -250,6 +256,7 @@ impl LineDecorationProvider for ConflictLines {
 }
 
 /// Where a result of the project search is in its file.
+#[derive(Clone, PartialEq)]
 pub struct Place {
     /// Starts at zero.
     pub line: usize,
@@ -321,7 +328,12 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let Opened { id, tabs, front } = opened;
+        let Opened {
+            id,
+            tabs,
+            front,
+            temporary,
+        } = opened;
         let tree = cx.new(|cx| TreeState::new(cx));
         // GPUI Kit leaves the tree out of the Tab order.
         let _ = tree.focus_handle(cx).tab_stop(true);
@@ -346,7 +358,10 @@ impl ProjectView {
             more: vec![],
         };
         let settings = core.settings();
-        let tab = |path| FileTab::new(path, None, settings.clone());
+        let tab = |(ix, path)| FileTab {
+            temporary: temporary == Some(ix),
+            ..FileTab::new(path, None, settings.clone())
+        };
         let mut view = Self {
             core,
             id,
@@ -356,7 +371,7 @@ impl ProjectView {
             head: None,
             nodes: vec![root],
             tree,
-            tabs: tabs.into_iter().map(tab).collect(),
+            tabs: tabs.into_iter().enumerate().map(tab).collect(),
             front,
             tabs_scroll: ScrollHandle::new(),
             content: cx.focus_handle(),
@@ -391,15 +406,14 @@ impl ProjectView {
     ///
     /// shortcut: without the tabs with changes, which may not exist by then. Keep them if someone misses them.
     pub fn opened(&self) -> Opened {
-        let files = |tabs: &[FileTab]| -> Vec<_> {
-            let files = tabs.iter().filter(|t| t.group.is_none());
-            files.map(|t| t.path.clone()).collect()
-        };
-        let tabs = files(&self.tabs);
-        let before = files(&self.tabs[..self.front.min(self.tabs.len())]).len();
+        let is_file = |t: &&FileTab| t.group.is_none();
+        let files = self.tabs.iter().filter(is_file);
+        let tabs: Vec<_> = files.clone().map(|t| t.path.clone()).collect();
+        let before = self.tabs.iter().take(self.front).filter(is_file).count();
         Opened {
             id: self.id,
             front: before.min(tabs.len().saturating_sub(1)),
+            temporary: files.clone().position(|t| t.temporary),
             tabs,
         }
     }
@@ -1141,7 +1155,8 @@ impl ProjectView {
         self.bring(front.min(self.tabs.len().saturating_sub(1)), window, cx);
     }
 
-    /// `focus` moves the keyboard to the file. From the tree it stays there, to open the next one.
+    /// `focus` moves the keyboard to the file, in a tab to keep. Without it, the person is looking at the
+    /// files of the side panel: the keyboard stays there, to open the next one, and the tab is temporary.
     pub fn open_file(
         &mut self,
         path: RelPath,
@@ -1150,7 +1165,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ix = self.tab_of(path, None);
+        let ix = self.tab_of(path, None, &place, focus);
         // Or bringing it would read it too.
         self.tabs[ix].unread = false;
         if place.is_some() {
@@ -1161,14 +1176,37 @@ impl ProjectView {
         self.read_tab(ix, place, focus, window, cx);
     }
 
-    /// The tab of a file, or of its changes in one group. It may be a new one, at the end.
-    fn tab_of(&mut self, path: RelPath, group: Option<Group>) -> usize {
-        self.find_tab(&path, group).unwrap_or_else(|| {
-            let mut tab = FileTab::new(path, group, self.core.settings());
-            tab.in_conflict = self.conflicts.contains(&tab.path);
-            self.tabs.push(tab);
-            self.tabs.len() - 1
-        })
+    /// The tab of a file, or of its changes in one group. It may be a new one: in the place of the temporary
+    /// one, or at the end.
+    fn tab_of(
+        &mut self,
+        path: RelPath,
+        group: Option<Group>,
+        place: &Option<Place>,
+        keep: bool,
+    ) -> usize {
+        if let Some(ix) = self.find_tab(&path, group) {
+            let tab = &mut self.tabs[ix];
+            // The second click of a double one, or Enter again.
+            let again = self.front == ix && tab.asked == *place;
+            tab.temporary &= !(keep || again);
+            tab.asked = place.clone();
+            return ix;
+        }
+        let mut tab = FileTab::new(path, group, self.core.settings());
+        tab.in_conflict = self.conflicts.contains(&tab.path);
+        tab.temporary = !keep;
+        tab.asked = place.clone();
+        match self.tabs.iter().position(|t| t.temporary && !keep) {
+            Some(ix) => {
+                self.tabs[ix] = tab;
+                ix
+            }
+            None => {
+                self.tabs.push(tab);
+                self.tabs.len() - 1
+            }
+        }
     }
 
     fn find_tab(&self, path: &RelPath, group: Option<Group>) -> Option<usize> {
@@ -1176,7 +1214,8 @@ impl ProjectView {
         tabs.position(|t| t.path == *path && t.group == group)
     }
 
-    /// Shows what changed in a file. If its tab is already open, it compares the file again.
+    /// Shows what changed in a file. If its tab is already open, it compares the file again. `focus` is the
+    /// one of `open_file`.
     pub fn open_diff(
         &mut self,
         path: RelPath,
@@ -1185,7 +1224,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ix = self.tab_of(path, Some(group));
+        let ix = self.tab_of(path, Some(group), &None, focus);
         self.tabs[ix].unread = false;
         // This compares it too.
         self.bring(ix, window, cx);
@@ -1487,7 +1526,7 @@ impl ProjectView {
                 Some(group) => text::changes_of(&label, group),
                 None => label,
             };
-            let front = self.front == ix;
+            let (front, temporary) = (self.front == ix, tab.temporary);
             // Ctrl+W is the one for the keyboard, so Tab does not stop at each of these.
             let close = Button::new(("close", ix))
                 .ghost()
@@ -1534,6 +1573,7 @@ impl ProjectView {
                                 .min_w_0()
                                 .truncate()
                                 .when(front, |name| name.font_semibold())
+                                .when(temporary, |name| name.italic())
                                 .child(name.clone()),
                         )
                         .when(!rest.is_empty(), |tab| {
@@ -1542,8 +1582,15 @@ impl ProjectView {
                         }),
                 )
                 .child(close)
-                .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .tooltip(move |window, cx| {
+                    let text = match temporary {
+                        true => text::temporary_tab(&path),
+                        false => path.clone(),
+                    };
+                    Tooltip::new(text).build(window, cx)
+                })
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    this.tabs[ix].temporary &= event.click_count() < 2;
                     this.bring(ix, window, cx);
                     this.focus_content(window, cx);
                 }))
