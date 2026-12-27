@@ -216,7 +216,8 @@ fn a_document_follows_links_and_shows_images() {
     if let Some(picture) = std::env::var_os("NOTICE_PICTURE") {
         app.tell(&format!("screenshot '{}'", picture.display()));
     }
-    app.tell("click role:button label:Close");
+    // On Windows, the window has a button with the same name.
+    app.tell("click role:button label:Close within=not-opened");
     app.until("find role:group", Value::is_null);
     // The keyboard goes back to the document.
     app.tell("key down");
