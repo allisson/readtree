@@ -47,15 +47,21 @@ if [ -f "$package" ]; then
     # An old version of the format, so that an old winget can also check the files.
     common="PackageIdentifier: Allisson.Readtree
 PackageVersion: $version"
-    format="ManifestVersion: 1.10.0"
+    format=1.10.0
+    # winget warns when this line is missing.
+    schema="# yaml-language-server: \$schema=https://aka.ms/winget-manifest"
     cat > "$out/winget/Allisson.Readtree.yaml" <<YAML
+$schema.version.$format.schema.json
+
 $common
 DefaultLocale: en-US
 ManifestType: version
-$format
+ManifestVersion: $format
 YAML
     # The product code is the AppId of windows.iss, with the ending that Inno Setup adds.
     cat > "$out/winget/Allisson.Readtree.installer.yaml" <<YAML
+$schema.installer.$format.schema.json
+
 $common
 Platform:
 - Windows.Desktop
@@ -71,9 +77,11 @@ Installers:
   InstallerUrl: $from/readtree-$version-windows-x64.exe
   InstallerSha256: $(hash_of "$package" | tr a-f A-F)
 ManifestType: installer
-$format
+ManifestVersion: $format
 YAML
     cat > "$out/winget/Allisson.Readtree.locale.en-US.yaml" <<YAML
+$schema.defaultLocale.$format.schema.json
+
 $common
 PackageLocale: en-US
 Publisher: Allisson Azevedo
@@ -91,7 +99,7 @@ Tags:
 - markdown
 - viewer
 ManifestType: defaultLocale
-$format
+ManifestVersion: $format
 YAML
 fi
 find "$out" -type f
