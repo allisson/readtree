@@ -1,20 +1,171 @@
-# readtree
+# Readtree
 
-A read-only code browser: a desktop app to read code, documentation and Git changes. It never edits, runs or writes anything in the projects you open.
+A desktop app to read code, documentation and Git changes, in several projects at once. It never edits, runs or writes anything in the projects you open.
 
-It is being built. Today it opens several folders, shows their trees, shows files with colors, and searches them. See the [specification](docs/spec.md) and the [roadmap](docs/roadmap.md).
+It is made in Rust, with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com) for the interface. Free and open source, for macOS, Windows and Linux.
 
-## Run it
+<picture>
+  <source srcset="docs/images/diff-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/diff-light.webp" alt="The Readtree window with the diff of a Rust file. The side panel lists two unstaged files and one staged file.">
+</picture>
+
+**The first version is not out yet.** Until then, [build it from the source](#build-it).
+
+- [What it does to your project](#what-it-does-to-your-project)
+- [What you can do](#what-you-can-do)
+- [Benchmarks](#benchmarks)
+- [Install](#install)
+- [Use it](#use-it)
+- [Limits](#limits)
+- [Development](#development)
+
+## What it does to your project
+
+Nothing. 0 lines added, 0 removed:
+
+- **It never writes in it.** There is no save, no replace, no commit. Its settings and session stay in a folder of its own.
+- **It never runs its code.** Hooks, filters and other programs that a repository asks for do not run. Not even `git` does: the app reads the repository by itself.
+- **It stays off the network.** No telemetry, no update check. Images from other sites in a document load only after you click.
+
+Automated tests check this on the three systems: they use the app in a project full of traps, and compare every file and date before and after. Section 5 of the [specification](docs/spec.md) has all the rules.
+
+## What you can do
+
+### Read the documents first
+
+Markdown opens formatted, with tables, images and code. Links between documents open in the same project, and one click shows the source.
+
+<picture>
+  <source srcset="docs/images/reading-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/reading-light.webp" alt="The README of a project, formatted, with a code block and a table.">
+</picture>
+
+### Find it in the whole project
+
+Results show as they are found, by file, with the line and its text. Or go to a file by name, in every open project. What Git ignores stays out.
+
+<picture>
+  <source srcset="docs/images/search-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/search-light.webp" alt="The results of a search for the word height in two files, and one of them open at the line.">
+</picture>
+
+### See what changed
+
+The Changes panel lists what is staged, unstaged and in conflict, and opens each diff, unified or side by side. The lines of a conflict are marked in the code. Everything follows the disk while you work in another tool.
+
+<picture>
+  <source srcset="docs/images/conflict-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/conflict-light.webp" alt="A Rust file in conflict after a merge, with the lines of the conflict marked.">
+</picture>
+
+## Benchmarks
+
+Measured in the real app, with the repository of the [Rust language](https://github.com/rust-lang/rust) open: 65,717 files, on an Apple M1 with 8 cores and 16 GB, in version 26.7 of macOS.
+
+| What | Median | Worst |
+| --- | --- | --- |
+| Open the app, with no project | 0.24 s | 0.25 s |
+| Open the app with the repository, and list its changes | 0.69 s | 1.04 s |
+| First results of a search in all the files | 23 ms | 30 ms |
+| Search all the files to the end | 2.2 s | 2.5 s |
+| Memory with no project | 43 MB | 43 MB |
+| Memory with the repository open, after two searches | 96 MB | 97 MB |
+
+Five runs, on December 26, 2026, with other apps open and the files already in the disk cache of the system. The first time after the computer starts is slower. There is no index: each search reads the files again. Windows and Linux were not measured.
+
+To repeat it, on macOS, `packaging/bench.py` says how.
+
+## Install
+
+The packages will be in the [releases](https://github.com/allisson/readtree/releases). They are not signed, so macOS and Windows warn you before the first run.
+
+| System | Needs | How |
+| --- | --- | --- |
+| macOS | macOS 15 or later, Apple silicon or Intel | Unzip it, move Readtree to Applications, and allow it to open with the command below |
+| Windows | Windows 11, x64 | Run the installer. If SmartScreen shows a warning, choose **More info** and then **Run anyway** |
+| Linux | glibc 2.39 or later, such as Ubuntu 24.04, x64 or arm64 | Install the `.deb` or the `.rpm` file |
+
+On macOS, this removes the mark that blocks an app that was downloaded and is not notarized:
+
+```sh
+/usr/bin/xattr -dr com.apple.quarantine /Applications/Readtree.app
+```
+
+### Build it
 
 It needs Rust 1.100.1 or later. On Linux, also the packages listed in [ci.yml](.github/workflows/ci.yml).
 
 ```sh
-cargo run --release -- path/to/folder
+cargo build --release
+target/release/readtree path/to/folder
 ```
 
-This runs the app itself. For the `readtree` command, which gives the terminal back, use `cargo build --release` and then `target/release/readtree path/to/folder`. The two executables have to stay in the same folder.
+`readtree` starts `readtree-app`, so the two executables have to stay in the same folder.
 
-## Make the packages
+## Use it
+
+### From the terminal
+
+```sh
+readtree                  # opens the app
+readtree .                # opens this folder
+readtree api web          # opens two projects
+readtree src/main.rs      # opens the file, in its project
+```
+
+The terminal is free right after. If the app is already open, the folder goes to the same window. The installers of Windows and Linux add the command. The zip of macOS does not: there, it is `/Applications/Readtree.app/Contents/MacOS/readtree`.
+
+### Shortcuts
+
+On macOS, use Cmd in place of Ctrl, except to switch tabs.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+P | Go to file |
+| Ctrl+F | Find in file |
+| Ctrl+Shift+F | Search in project |
+| Ctrl+O | Open project |
+| Ctrl+1 to Ctrl+9 | Go to project |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
+| Ctrl+W | Close tab |
+| Ctrl+B | Show or hide the side panel |
+| F7, Shift+F7 | Next and previous change in the diff |
+| Ctrl+, | Settings |
+
+### Settings
+
+Every choice applies right away: the language (English or Brazilian Portuguese), the theme, the fonts and their size, how Markdown opens, and the format of the diff. They are kept in `readtree/settings.txt`, in this folder:
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support` |
+| Windows | `%APPDATA%` |
+| Linux | `$XDG_CONFIG_HOME`, or `~/.config` |
+
+## Limits
+
+- Commit history, comparison of branches and blame are not there. They are candidates for after version 1.0.
+- Editing, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose.
+- The search finds literal text, not regular expressions, and stops at 2,000 results. It skips files over 5 MB.
+- Files over 5 MB open without colors, and files over 500 MB do not open.
+- Text has to be in UTF-8, or in UTF-16 with a byte order mark.
+- Screen reader support is not guaranteed.
+
+## Development
+
+The [specification](docs/spec.md) says what the app must do, and the [roadmap](docs/roadmap.md) says what comes next. Found a problem? [Open an issue](https://github.com/allisson/readtree/issues).
+
+`cargo run --release -- path/to/folder` runs the app itself, without the `readtree` command.
+
+### Test it
+
+```sh
+cargo test --workspace --all-features
+```
+
+This opens real windows for a few minutes and uses them from the keyboard. On Linux it needs `strace`. For the tests without a window, use `cargo test -p readtree-core`.
+
+### Make the packages
 
 Each script runs on its own system and leaves the result in `target/packages`:
 
@@ -22,7 +173,7 @@ Each script runs on its own system and leaves the result in `target/packages`:
 - `packaging/windows.sh`, in Git Bash, with Inno Setup 6 and Python.
 - `packaging/linux.sh`, on Ubuntu 24.04, with `rpm` and `dpkg-dev`.
 
-## Release a version
+### Release a version
 
 1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge it.
 2. Push the tag `v<version>`. The `packages` workflow builds and tests everything, and leaves a draft release.
@@ -31,21 +182,17 @@ Each script runs on its own system and leaves the result in `target/packages`:
 5. Copy `Casks/readtree.rb` to the `Casks` folder of the `allisson/homebrew-tap` repository.
 6. Check the `winget` folder on Windows with `winget validate`, and send it to [winget-pkgs](https://github.com/microsoft/winget-pkgs), in `manifests/a/Allisson/Readtree/<version>`.
 
-## Test it
-
-```sh
-cargo test --workspace --all-features
-```
-
-This opens a real window for about ten seconds, uses it from the keyboard, and checks that the project did not change and that the app made no connection. On Linux it needs `strace`. For the tests without a window, use `cargo test -p readtree-core`.
-
-## Where things are
+### Where things are
 
 | Folder | What it has |
 | --- | --- |
 | `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files |
 | `crates/app` | The interface, with GPUI. A test fails if it uses the disk, the network or other programs. The terminal command is in `command` |
 | `assets` | The icon |
-| `packaging` | The scripts that make the installers |
-| `docs` | Specification, roadmap, measurements and prototype |
+| `packaging` | The scripts that make the installers and the pictures of this page, and the one that measures the app |
+| `docs` | Specification, roadmap, measurements, prototype and the pictures of this page |
 | `spikes` | Throwaway code from phase 0 |
+
+## License
+
+[MIT](LICENSE). The project in the pictures is invented.

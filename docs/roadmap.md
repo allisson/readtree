@@ -25,7 +25,7 @@ Throwaway prototypes, with no final interface.
 - [x] Choose how to navigate between projects: sidebar.
 - [x] Choose the name: Readtree.
 - [x] Check the name in the USPTO, INPI and EUIPO trademark databases, domains, Homebrew, winget and GitHub. Readtree stays.
-- [x] Choose where the project lives: the repository stays at `allisson/readtree`, and the site goes to `readtree.allisson.dev`.
+- [x] Choose where the project lives: the repository stays at `allisson/readtree`. The site planned for `readtree.allisson.dev` was dropped in phase 5.
 - [x] Add the source of the prototype to the repository and link it from the spec.
 - [x] Update the prototype where it differed from the spec.
 - [x] Make the prototype viewable by contributors, with [pictures of every screen](prototype/README.md).
@@ -151,7 +151,7 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [ ] After the first release, create the Homebrew tap and send the first version to winget.
 - [x] Do a full review of keyboard use and contrast.
 - [x] Complete English and Brazilian Portuguese and enable the language choice (S3).
-- [ ] Publish the site at `readtree.allisson.dev`, on Cloudflare Pages with the Git integration, as in `pdfmerge-js`.
+- [x] Make `README.md` the documentation of the project, with measurements of the real app. It takes the place of the site.
 - [ ] Write the contribution guide, with the list of what is out of scope.
 - [ ] Publish and collect issues through the repository.
 
