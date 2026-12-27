@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Readtree: a read-only code browser</title>
+    <meta name="description" content="A desktop app to read code, documentation and Git changes. It never edits, runs or writes anything in the projects you open.">
+    <meta property="og:title" content="Readtree: a read-only code browser">
+    <meta property="og:description" content="A desktop app to read code, documentation and Git changes. It never edits, runs or writes anything in the projects you open.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://readtree.allisson.dev/">
+    <meta property="og:image" content="https://readtree.allisson.dev/images/diff-light.en.webp">
+    <link rel="canonical" href="https://readtree.allisson.dev/">
+    <link rel="alternate" hreflang="en" href="https://readtree.allisson.dev/">
+    <link rel="alternate" hreflang="pt-BR" href="https://readtree.allisson.dev/pt-br/">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <header>
+      <a class="name" href="/"><img src="/icon.svg" width="36" height="36" alt="">Readtree</a>
+      <a href="/pt-br/" hreflang="pt-BR" lang="pt-BR">Português</a>
+      <a href="https://github.com/allisson/readtree">Source code</a>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>Read code without touching it</h1>
+        <p class="lead">Readtree is a desktop app to read code, documentation and Git changes, in several projects at once. It never edits, runs or writes anything in the projects you open.</p>
+        <a class="button" href="#install">Download Readtree</a>
+        <p class="also">Free and open source, for macOS, Windows and Linux.</p>
+        <figure>
+          <picture>
+            <source srcset="/images/diff-dark.en.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/diff-light.en.webp" width="2200" height="1400" alt="The Readtree window with the diff of a Rust file. The side panel lists two unstaged files and one staged file.">
+          </picture>
+        </figure>
+      </section>
+      <section class="promise">
+        <h2>What Readtree does to your project</h2>
+        <p class="count">0 lines added, 0 removed</p>
+        <ul>
+          <li><strong>It never writes in it</strong> There is no save, no replace, no commit. Its settings and session stay in a folder of its own.</li>
+          <li><strong>It never runs its code</strong> Hooks, filters and other programs that a repository asks for do not run. Not even <code>git</code> does: the app reads the repository by itself.</li>
+          <li><strong>It stays off the network</strong> No telemetry, no update check. Images from other sites in a document load only after you click.</li>
+        </ul>
+      </section>
+      <section class="feature">
+        <div>
+          <h2>Read the documents first</h2>
+          <p>Markdown opens formatted, with tables, images and code. Links between documents open in the same project, and one click shows the source.</p>
+        </div>
+        <figure>
+          <picture>
+            <source srcset="/images/reading-dark.en.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/reading-light.en.webp" width="2200" height="1400" loading="lazy" alt="The README of a project, formatted, with a code block and a table.">
+          </picture>
+        </figure>
+      </section>
+      <section class="feature">
+        <div>
+          <h2>Find it in the whole project</h2>
+          <p>Results show as they are found, by file, with the line and its text. Or go to a file by name, in every open project.</p>
+        </div>
+        <figure class="left">
+          <picture>
+            <source srcset="/images/search-dark.en.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/search-light.en.webp" width="2200" height="1400" loading="lazy" alt="The results of a search for the word height in two files, and one of them open at the line.">
+          </picture>
+        </figure>
+      </section>
+      <section class="feature">
+        <div>
+          <h2>See what a merge left behind</h2>
+          <p>Files in conflict have a group of their own, and the lines of the conflict are marked in the code. The list follows the disk while you work in another tool.</p>
+        </div>
+        <figure>
+          <picture>
+            <source srcset="/images/conflict-dark.en.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/conflict-light.en.webp" width="2200" height="1400" loading="lazy" alt="A Rust file in conflict after a merge, with the lines of the conflict marked.">
+          </picture>
+        </figure>
+      </section>
+      <section id="install">
+        <h2>Install</h2>
+        <p>Every package is in the <a href="https://github.com/allisson/readtree/releases/latest">latest release</a>. They are not signed yet, so macOS and Windows warn you before the first run.</p>
+        <div class="systems">
+          <div>
+            <h3>macOS</h3>
+            <p class="needs">macOS 15 or later, Apple silicon or Intel</p>
+            <p>Unzip it, move Readtree to Applications, and allow it to open:</p>
+            <pre><code>/usr/bin/xattr -dr com.apple.quarantine /Applications/Readtree.app</code></pre>
+          </div>
+          <div>
+            <h3>Windows</h3>
+            <p class="needs">Windows 11, x64</p>
+            <p>Run the installer. If SmartScreen shows a warning, choose <b>More info</b> and then <b>Run anyway</b>. It also adds the <code>readtree</code> command to the terminal.</p>
+          </div>
+          <div>
+            <h3>Linux</h3>
+            <p class="needs">glibc 2.39 or later, such as Ubuntu 24.04, x64 or arm64</p>
+            <p>Install the <code>.deb</code> or <code>.rpm</code> file, and open a folder from the terminal:</p>
+            <pre><code>readtree path/to/folder</code></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>MIT license. The project in the pictures is invented.</p>
+      <a href="https://github.com/allisson/readtree/issues">Report a problem</a>
+      <a href="https://github.com/allisson/readtree">Source code</a>
+    </footer>
+  </body>
+</html>

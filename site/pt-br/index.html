@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Readtree: um navegador de código somente leitura</title>
+    <meta name="description" content="Um app de desktop para ler código, documentação e alterações do Git. Ele nunca edita, executa ou grava nada nos projetos que você abre.">
+    <meta property="og:title" content="Readtree: um navegador de código somente leitura">
+    <meta property="og:description" content="Um app de desktop para ler código, documentação e alterações do Git. Ele nunca edita, executa ou grava nada nos projetos que você abre.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://readtree.allisson.dev/pt-br/">
+    <meta property="og:image" content="https://readtree.allisson.dev/images/diff-light.pt-BR.webp">
+    <link rel="canonical" href="https://readtree.allisson.dev/pt-br/">
+    <link rel="alternate" hreflang="en" href="https://readtree.allisson.dev/">
+    <link rel="alternate" hreflang="pt-BR" href="https://readtree.allisson.dev/pt-br/">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <header>
+      <a class="name" href="/pt-br/"><img src="/icon.svg" width="36" height="36" alt="">Readtree</a>
+      <a href="/" hreflang="en" lang="en">English</a>
+      <a href="https://github.com/allisson/readtree">Código-fonte</a>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>Leia código sem mexer nele</h1>
+        <p class="lead">O Readtree é um app de desktop para ler código, documentação e alterações do Git, em vários projetos ao mesmo tempo. Ele nunca edita, executa ou grava nada nos projetos que você abre.</p>
+        <a class="button" href="#install">Baixar o Readtree</a>
+        <p class="also">Gratuito e de código aberto, para macOS, Windows e Linux.</p>
+        <figure>
+          <picture>
+            <source srcset="/images/diff-dark.pt-BR.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/diff-light.pt-BR.webp" width="2200" height="1400" alt="A janela do Readtree com o diff de um arquivo em Rust. O painel lateral lista dois arquivos fora do stage e um no stage.">
+          </picture>
+        </figure>
+      </section>
+      <section class="promise">
+        <h2>O que o Readtree faz com o seu projeto</h2>
+        <p class="count">0 linhas adicionadas, 0 removidas</p>
+        <ul>
+          <li><strong>Nunca grava nele</strong> Não há salvar, substituir nem commit. As configurações e a sessão ficam em uma pasta do próprio app.</li>
+          <li><strong>Nunca executa o código dele</strong> Hooks, filtros e outros programas que um repositório pede não rodam. Nem o <code>git</code> roda: o app lê o repositório sozinho.</li>
+          <li><strong>Fica fora da rede</strong> Sem telemetria e sem busca por atualizações. As imagens de outros sites em um documento só carregam depois do seu clique.</li>
+        </ul>
+      </section>
+      <section class="feature">
+        <div>
+          <h2>Comece pela documentação</h2>
+          <p>O Markdown abre formatado, com tabelas, imagens e código. Links entre documentos abrem no mesmo projeto, e um clique mostra o código do arquivo.</p>
+        </div>
+        <figure>
+          <picture>
+            <source srcset="/images/reading-dark.pt-BR.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/reading-light.pt-BR.webp" width="2200" height="1400" loading="lazy" alt="O README de um projeto, formatado, com um bloco de código e uma tabela.">
+          </picture>
+        </figure>
+      </section>
+      <section class="feature">
+        <div>
+          <h2>Encontre no projeto inteiro</h2>
+          <p>Os resultados aparecem conforme são encontrados, por arquivo, com a linha e o texto. Ou vá para um arquivo pelo nome, em todos os projetos abertos.</p>
+        </div>
+        <figure class="left">
+          <picture>
+            <source srcset="/images/search-dark.pt-BR.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/search-light.pt-BR.webp" width="2200" height="1400" loading="lazy" alt="Os resultados da busca pela palavra height em dois arquivos, e um deles aberto na linha.">
+          </picture>
+        </figure>
+      </section>
+      <section class="feature">
+        <div>
+          <h2>Veja o que um merge deixou</h2>
+          <p>Os arquivos em conflito têm um grupo próprio, e as linhas do conflito ficam marcadas no código. A lista acompanha o disco enquanto você trabalha em outra ferramenta.</p>
+        </div>
+        <figure>
+          <picture>
+            <source srcset="/images/conflict-dark.pt-BR.webp" media="(prefers-color-scheme: dark)">
+            <img src="/images/conflict-light.pt-BR.webp" width="2200" height="1400" loading="lazy" alt="Um arquivo em Rust em conflito depois de um merge, com as linhas do conflito marcadas.">
+          </picture>
+        </figure>
+      </section>
+      <section id="install">
+        <h2>Instalação</h2>
+        <p>Todos os pacotes estão na <a href="https://github.com/allisson/readtree/releases/latest">versão mais recente</a>. Eles ainda não são assinados, então o macOS e o Windows mostram um aviso antes da primeira execução.</p>
+        <div class="systems">
+          <div>
+            <h3>macOS</h3>
+            <p class="needs">macOS 15 ou mais recente, Apple silicon ou Intel</p>
+            <p>Descompacte, mova o Readtree para Aplicativos e libere a abertura:</p>
+            <pre><code>/usr/bin/xattr -dr com.apple.quarantine /Applications/Readtree.app</code></pre>
+          </div>
+          <div>
+            <h3>Windows</h3>
+            <p class="needs">Windows 11, x64</p>
+            <p>Execute o instalador. Se o SmartScreen mostrar um aviso, escolha <b>Mais informações</b> e depois <b>Executar assim mesmo</b>. Ele também adiciona o comando <code>readtree</code> ao terminal.</p>
+          </div>
+          <div>
+            <h3>Linux</h3>
+            <p class="needs">glibc 2.39 ou mais recente, como no Ubuntu 24.04, x64 ou arm64</p>
+            <p>Instale o arquivo <code>.deb</code> ou <code>.rpm</code> e abra uma pasta pelo terminal:</p>
+            <pre><code>readtree path/to/folder</code></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>Licença MIT. O projeto das imagens é inventado.</p>
+      <a href="https://github.com/allisson/readtree/issues">Relatar um problema</a>
+      <a href="https://github.com/allisson/readtree">Código-fonte</a>
+    </footer>
+  </body>
+</html>

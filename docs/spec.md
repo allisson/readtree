@@ -19,7 +19,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
 | Git scope in v1 | Local changes only: staged, unstaged and untracked | Decided |
-| Repository and site | `github.com/allisson/readtree`, and `readtree.allisson.dev` on Cloudflare Pages. No domain or GitHub organization of its own | Decided |
+| Repository and site | `github.com/allisson/readtree`, and `readtree.allisson.dev` on Cloudflare Pages, in English and Brazilian Portuguese. No domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
 | Model | Open source, MIT license, one maintainer | Decided |

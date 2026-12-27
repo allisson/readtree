@@ -31,6 +31,18 @@ Each script runs on its own system and leaves the result in `target/packages`:
 5. Copy `Casks/readtree.rb` to the `Casks` folder of the `allisson/homebrew-tap` repository.
 6. Check the `winget` folder on Windows with `winget validate`, and send it to [winget-pkgs](https://github.com/microsoft/winget-pkgs), in `manifests/a/Allisson/Readtree/<version>`.
 
+## The site
+
+`site` is `readtree.allisson.dev`: plain HTML and CSS, with nothing to build. `index.html` and `pt-br/index.html` say the same in the two languages, so change them together. `packaging/site.py` takes the pictures again from the real app, on macOS.
+
+Cloudflare Pages publishes it, with the Git integration: every push to `main` goes live, and every pull request gets a preview.
+
+| Setting | Value |
+| --- | --- |
+| Build command | Empty |
+| Build output directory | `site` |
+| Custom domain | `readtree.allisson.dev` |
+
 ## Test it
 
 ```sh
@@ -46,6 +58,7 @@ This opens a real window for about ten seconds, uses it from the keyboard, and c
 | `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files |
 | `crates/app` | The interface, with GPUI. A test fails if it uses the disk, the network or other programs. The terminal command is in `command` |
 | `assets` | The icon |
-| `packaging` | The scripts that make the installers |
+| `packaging` | The scripts that make the installers and the pictures of the site |
+| `site` | The site |
 | `docs` | Specification, roadmap, measurements and prototype |
 | `spikes` | Throwaway code from phase 0 |
