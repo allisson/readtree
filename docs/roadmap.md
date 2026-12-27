@@ -14,7 +14,8 @@ The plan is for one person working on an open source project. That is why there 
 | 3 | Rendered documentation | Small | 0.3 |
 | 4 | Git changes | Large | 0.4 |
 | 5 | Public beta on all three systems | Medium | 0.9 |
-| 6 | Stable version | Small | 1.0 |
+| 6 | History, comparison, blame and a wider search | Large | 0.10 and later |
+| 7 | Stable version | Small | 1.0 |
 
 If time gets short, the beta can ship without session restore (P5), without the change marks in the code (C7) and without the extra settings, as long as language, font and theme stay. The read-only guarantee cannot be cut.
 
@@ -155,27 +156,30 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [x] Make `README.md` the documentation of the project, with measurements of the real app. It takes the place of the site.
 - [x] Give the interface the look of the icon (docs/spec.md, section 8).
 - [x] Write the [contribution guide](../CONTRIBUTING.md), with the list of what is out of scope.
+- [x] Show a file in a temporary tab with one click, and keep the tab with two (docs/spec.md, P2).
 - [ ] Collect issues through the repository.
 
 **Exit when:** people outside the project have used the app on all three systems, and there is no open issue about data loss, security or crashes.
 
-## Phase 6: stable version (1.0)
+## Phase 6: history and a wider search (0.10 and later)
+
+Everything here comes before 1.0, in the suggested order. Each item first writes its behavior in the spec, and can be published on its own.
+
+- [ ] Show the commit history, with the diff of each commit.
+- [ ] Compare two branches.
+- [ ] Detect renamed files.
+- [ ] Search with regular expressions and across every open project.
+- [ ] Show blame by line.
+
+**Exit when:** the five are published, and the tests of section 5 of the spec pass with them.
+
+## Phase 7: stable version (1.0)
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
 - [ ] Document known limits.
 
 **Exit when:** every v1 requirement is done or was removed from the spec on purpose.
-
-## After 1.0
-
-Candidates, in suggested order. None of them is promised.
-
-1. Commit history, with the diff of each commit.
-2. Comparison between two branches.
-3. Detection of renamed files.
-4. Search with regular expressions and across every open project.
-5. Blame by line.
 
 ## Risks to watch
 
@@ -190,4 +194,4 @@ Candidates, in suggested order. None of them is promised.
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: the Homebrew tap, winget, and collecting issues.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: the Homebrew tap, winget, and collecting issues. Phase 6 does not wait for them.

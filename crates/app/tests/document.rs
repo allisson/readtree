@@ -58,7 +58,7 @@ fn a_document_shows_formatted_or_as_its_source() {
     for name in ["two.md", "one.md"] {
         let row = format!("role:treeitem label:{name}");
         app.until(&format!("find {row}"), |e| !e.is_null());
-        app.tell(&format!("click {row}"));
+        app.double_click(&row);
         app.until(DOCUMENT, |e| !e.is_null());
         assert_eq!(app.tell(EDITOR)["count"], 0);
     }
@@ -336,7 +336,7 @@ fn remote_images_load_only_after_the_click() {
     let open = |app: &mut App, name: &str| {
         let row = format!("role:treeitem label:{name}");
         app.until(&format!("find {row}"), |e| !e.is_null());
-        app.tell(&format!("click {row}"));
+        app.double_click(&row);
         app.until(&format!("find role:tab label:{name}"), |e| {
             e["selected"] == true
         });
@@ -418,7 +418,7 @@ fn a_document_follows_its_settings() {
         app.until(&format!("find role:treeitem label:{name}"), |e| {
             !e.is_null()
         });
-        app.tell(&format!("click role:treeitem label:{name}"));
+        app.double_click(&format!("role:treeitem label:{name}"));
     };
     open(&mut app, "one.md");
     until_page(&mut app, |_, end| end > 5_000.);

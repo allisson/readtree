@@ -40,7 +40,9 @@ pub fn link(target: &str, at: &Path, folder: bool) {
 pub fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
     let mut git = Command::new("git");
     git.current_dir(dir)
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        // After a commit, it goes on in the background and changes `.git` during the test.
+        .args(["-c", "maintenance.auto=false"]);
     let out = git.args(args).output().unwrap();
     assert!(
         out.status.success(),

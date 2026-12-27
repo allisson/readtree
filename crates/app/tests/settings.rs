@@ -149,7 +149,7 @@ fn the_settings_apply_at_once_and_stay() {
     for (name, text) in [("short.rs", &short), ("long.rs", &long)] {
         let row = format!("role:treeitem label:{name}");
         app.until(&format!("find {row}"), |e| !e.is_null());
-        app.tell(&format!("click {row}"));
+        app.double_click(&row);
         app.until(EDITOR, |e| e["value"] == text.as_str());
         if name == "short.rs" {
             normal = app.until(FOLD, |e| !e.is_null());
@@ -275,7 +275,7 @@ fn the_reading_settings_keep_the_text_at_the_top() {
     for (name, text) in [("huge.rs", &huge), ("code.rs", &code)] {
         let row = format!("role:treeitem label:{name}");
         app.until(&format!("find {row}"), |e| !e.is_null());
-        app.tell(&format!("click {row}"));
+        app.double_click(&row);
         app.until(EDITOR, |e| e["value"] == text.as_str());
     }
     app.tell("wait 300");
@@ -386,7 +386,7 @@ fn the_diff_settings_reach_the_open_tabs() {
         app.tell("click role:tab label:Changes");
         let row = format!("role:listitem label:'Unstaged: {name}, Modified'");
         app.until(&format!("find {row}"), |e| !e.is_null());
-        app.tell(&format!("click {row}"));
+        app.double_click(&row);
         app.until(&format!("find role:tab label:'{name} (changes)'"), |e| {
             e["selected"] == true
         });

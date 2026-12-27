@@ -18,7 +18,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Platforms | macOS, Windows and Linux | Handoff |
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
-| Git scope in v1 | Local changes only: staged, unstaged and untracked | Decided |
+| Git scope in v1 | Local changes (staged, unstaged and untracked), which are ready, and commit history, comparison of branches and blame, still to build | Decided |
 | Repository and documentation | `github.com/allisson/readtree`, and its `README.md` is the documentation. No site, domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
@@ -28,7 +28,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
 
-Commit history, branch comparison and blame are out of v1.
+Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. Their behavior is not written here yet.
 
 ## 3. Concepts
 
@@ -63,7 +63,10 @@ Rules for several projects (P1, P2, P4) **[Proposed]**:
 
 Rules for file tabs (P2) **[Proposed]**:
 
-- Every file opens in its own tab, after the last one. A file that is already open goes to its tab.
+- One click on a file of the side panel (Files, Changes or Search) shows it in a temporary tab, with its name in italics. The next file takes its place, so a project has one temporary tab at most.
+- Two clicks keep the tab, on the file or on the tab. From the keyboard, it is Enter again on the same file, or on the same result of the search. In both cases the keyboard stays in the side panel.
+- What the person asks for by name opens in a tab to keep: go to file, the terminal, a link in a document, View file and View changes.
+- A new tab comes after the last one. A file that is already open goes to its tab.
 - Each tab keeps its scroll position, its cursor and its search in the file. All the tabs of the project on the screen follow the disk (C9).
 - Two open files with the same name also show the name of their folder. The full path shows on hover, and above the file.
 - Closing a tab shows the next one, or the previous one when it was the last.
@@ -72,7 +75,7 @@ Rules for file tabs (P2) **[Proposed]**:
 
 Rules for the session and the recent projects (P5, P6) **[Proposed]**:
 
-- The projects come back in the same order, each one with its tabs, and the one that was on the screen shows. A file is read only when its tab comes to the screen.
+- The projects come back in the same order, each one with its tabs, and the one that was on the screen shows. The temporary tab is still temporary. A file is read only when its tab comes to the screen.
 - The place in each file, the open folders of the tree, the searches and the width of the panel do not come back.
 - Folders given in the terminal open after the ones of the session, and the last one shows.
 - The app looks for the folders after the window opens, so a slow disk does not delay it. A project without its folder keeps its place and its tabs, with a mark in the sidebar. It offers to try again or to remove it from the sidebar, and going to it also tries again.
@@ -115,7 +118,7 @@ Rules for the command (P7):
 Rules for the project search (C8):
 
 - It searches the current project only. Each project keeps its own term.
-- It searches for literal text, with an option to match case, which starts off. A result is a line, with its first match marked. Regular expressions come after v1.
+- It searches for literal text, with an option to match case, which starts off. A result is a line, with its first match marked. Regular expressions come in phase 6.
 - Results show as they are found, in the order of the tree. Typing another term cancels the previous search. Enter searches again. Changes on the disk do not.
 - It reads the current content on disk, without building an index or leaving a process running. **[Proposed]**
 - It skips binary files, files in an unsupported encoding and files over 5 MB, and says how many were skipped because of size or encoding, and how many files and folders could not be read. **[Proposed]**
@@ -179,7 +182,7 @@ Cases v1 must handle:
 - **Subfolder of a repository:** Changes lists only what is inside the opened folder and says that the repository is larger. **[Proposed]**
 - **Permission change:** shows as M, and the diff shows the old and the new mode.
 - **Merge conflict:** the file shows in the "In conflict" group. It opens as text, with a notice and the conflict lines marked: the ones with `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, only when they come in the order that Git writes them. A Markdown document in conflict shows its source, unless the person chose Reading in that tab. A file without these lines, such as when one side deleted it, has another notice. Both go away when Git no longer says that the file is in conflict. **[Proposed]**
-- **Renamed file:** it may show as deleted plus added. Rename detection is not required in v1.
+- **Renamed file:** it may show as deleted plus added. Rename detection comes in phase 6.
 - **Submodule:** shows as a single item, and only when its commit differs from the recorded one. Changes to files inside it are not reported.
 - **Line endings:** CRLF-only differences follow the repository configuration.
 - **File encoding set in Git:** when `.gitattributes` defines `working-tree-encoding`, the core converts the file before comparing it. If it cannot, the file shows "Could not compare". **[Proposed]**

@@ -7,7 +7,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, build, git, snapshot};
-use driver::{APP, App, KEY, PROJECT_MENU, set_home};
+use driver::{APP, App, KEY, PROJECT_MENU, set_home, settings_file};
 use serde_json::Value;
 use std::fs;
 use std::process::Command;
@@ -288,7 +288,7 @@ fn a_change_opens_its_diff() {
     let before = snapshot(&dir.0);
     // Each group has its own tab.
     let group = "find role:group";
-    app.tell("click role:listitem label:'Unstaged: main.rs, Modified'");
+    app.double_click("role:listitem label:'Unstaged: main.rs, Modified'");
     app.until(group, |e| e["label"] == "1 line added, 1 removed");
     app.tell("click role:listitem label:'Staged: main.rs, Modified'");
     app.until(group, |e| e["label"] == "3 lines added, 1 removed");
@@ -638,7 +638,7 @@ fn a_file_in_conflict_opens_as_text() {
     set_home(&mut command, &home.0);
     let mut app = App::start(command);
     app.tell("wait 1000");
-    app.tell("click role:treeitem label:README.md");
+    app.double_click("role:treeitem label:README.md");
     // It shows as a document, which is not an editor.
     app.until("find role:tab label:Reading", |e| !e.is_null());
     let editor = "find role:multilinetextinput";
@@ -849,6 +849,7 @@ fn the_next_time_starts_where_it_stopped() {
     app.tell(&format!("key {KEY}-1"));
     for name in ["a.txt", "b.txt", "c.txt"] {
         open(&mut app, name);
+        app.double_click(&format!("role:tab label:{name}"));
     }
     app.tell("click role:tab label:b.txt");
     app.until(editor, |e| e["value"] == "b.txt");
@@ -887,6 +888,12 @@ fn the_next_time_starts_where_it_stopped() {
     app.tell("click role:button label:'Try again'");
     app.tell("wait 300");
     quit(app);
+    // The files opened with one click are still in temporary tabs, also after coming back.
+    let session = settings_file(&home.0).with_file_name("session.txt");
+    let session = fs::read_to_string(session).unwrap();
+    let temporary = session.lines().filter(|l| l.starts_with("temporary"));
+    let expected = ["temporary = d.txt", "temporary = e.txt"];
+    assert_eq!(temporary.collect::<Vec<_>>(), expected);
     let mut app = start(&[]);
     app.until(&button("Try again"), |e| !e.is_null());
     // The keyboard reaches the button from where it is.
