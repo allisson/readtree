@@ -6,8 +6,8 @@ use crate::settings::{FONTS, TypedFonts};
 use crate::{picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable as _, Role, Subscription, Window, actions,
-    deferred, div, px, rgb,
+    Action, App, Context, Entity, FocusHandle, Focusable as _, Menu, MenuItem, Role, Subscription,
+    Window, actions, deferred, div, px, rgb,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::TypographyTokens;
@@ -21,7 +21,8 @@ use gpui_kit::component::{
     WindowExt as _, h_flex, v_flex,
 };
 use readtree_core::{
-    Core, Error, Given, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES, Theme as Choice,
+    Core, Error, Given, Language, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES,
+    Theme as Choice,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -97,7 +98,7 @@ impl Main {
             apply_settings(&core.settings(), window, cx);
             let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
                 // With another choice this changes nothing, except what the button offers next.
-                apply_settings(&this.core.settings(), window, cx);
+                this.apply_settings(window, cx);
                 cx.notify();
             });
             let lost = cx.on_focus_lost(window, Self::on_focus_lost);
@@ -317,12 +318,12 @@ impl Main {
             let (this, ids) = (this.clone(), recent.clone());
             let command = Command::new(&list)
                 .bordered(false)
-                .placeholder(text::FIND_RECENT)
-                .empty(|_, _, _| div().p_4().child(text::NO_RECENT_FOUND))
-                .group(CommandGroup::new().item(CommandItem::new().label(text::CHOOSE_FOLDER)))
+                .placeholder(text::find_recent())
+                .empty(|_, _, _| div().p_4().child(text::no_recent_found()))
+                .group(CommandGroup::new().item(CommandItem::new().label(text::choose_folder())))
                 .group(
                     CommandGroup::new()
-                        .label(text::RECENT)
+                        .label(text::recent())
                         .items(recent.iter().map(item)),
                 )
                 .on_confirm(move |at, window, cx| {
@@ -427,9 +428,17 @@ impl Main {
         }
     }
 
+    fn apply_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if apply_settings(&self.core.settings(), window, cx) {
+            for project in &self.projects {
+                project.update(cx, |project, cx| project.use_language(window, cx));
+            }
+        }
+    }
+
     /// Uses the settings after a change, in every project, and saves them.
     pub fn use_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        apply_settings(&self.core.settings(), window, cx);
+        self.apply_settings(window, cx);
         self.save(cx);
         // After restoring the defaults.
         let mut settings = self.core.settings();
@@ -479,14 +488,14 @@ impl Main {
         };
         let system_dark = ThemeMode::from(window.appearance()).is_dark();
         let next = match next_theme(theme, system_dark) {
-            Choice::System => text::USE_SYSTEM,
-            Choice::Light => text::USE_LIGHT,
-            Choice::Dark => text::USE_DARK,
+            Choice::System => text::use_system(),
+            Choice::Light => text::use_light(),
+            Choice::Dark => text::use_dark(),
         };
         let resize =
             |by| cx.listener(move |this, _, window, cx| this.change_text_size(by, window, cx));
         let name = match self.in_settings {
-            true => Some(text::SETTINGS.into()),
+            true => Some(text::settings().into()),
             false => self.active().map(|p| p.read(cx).name()),
         };
         let has_project = self.shown().is_some();
@@ -499,7 +508,7 @@ impl Main {
             .when(has_project, |bar| {
                 bar.child(
                     button("toggle-side", IconName::PanelLeft)
-                        .tooltip_with_action(text::TOGGLE_SIDE, &ToggleSide, None)
+                        .tooltip_with_action(text::toggle_side(), &ToggleSide, None)
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSide), cx)),
                 )
             })
@@ -507,7 +516,7 @@ impl Main {
             .when(has_project, |bar| {
                 bar.child(
                     button("close-project", IconName::Close)
-                        .tooltip(text::CLOSE_PROJECT)
+                        .tooltip(text::close_project())
                         .on_click(
                             cx.listener(|this, _, window, cx| this.close_project(window, cx)),
                         ),
@@ -516,7 +525,7 @@ impl Main {
             .when(self.in_settings, |bar| {
                 bar.child(
                     button("close-settings", IconName::Close)
-                        .tooltip_with_action(text::CLOSE_SETTINGS, &ToggleSettings, None)
+                        .tooltip_with_action(text::close_settings(), &ToggleSettings, None)
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(ToggleSettings), cx)
                         }),
@@ -528,8 +537,8 @@ impl Main {
                     Button::new("go-to-file")
                         .outline()
                         .small()
-                        .label(text::GO_TO_FILE)
-                        .tooltip_with_action(text::GO_TO_FILE, &GoToFile, None)
+                        .label(text::go_to_file())
+                        .tooltip_with_action(text::go_to_file(), &GoToFile, None)
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(GoToFile), cx)),
                 )
             })
@@ -538,7 +547,7 @@ impl Main {
                     .ghost()
                     .small()
                     .label(text::SMALLER_TEXT_LABEL)
-                    .tooltip(text::SMALLER_TEXT)
+                    .tooltip(text::smaller_text())
                     .on_click(resize(-1)),
             )
             .child(
@@ -546,7 +555,7 @@ impl Main {
                     .ghost()
                     .small()
                     .label(text::LARGER_TEXT_LABEL)
-                    .tooltip(text::LARGER_TEXT)
+                    .tooltip(text::larger_text())
                     .on_click(resize(1)),
             )
             .child(
@@ -671,7 +680,7 @@ impl Main {
                     .with_size(px(44.))
                     .icon(Icon::new(IconName::Plus).size_5())
                     .tooltip_placement(Placement::Right)
-                    .tooltip_with_action(text::OPEN_PROJECT, &OpenProject, None)
+                    .tooltip_with_action(text::open_project(), &OpenProject, None)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
             );
         let settings = Button::new("settings")
@@ -681,7 +690,7 @@ impl Main {
             .selected(self.in_settings)
             .toggled(self.in_settings)
             .tooltip_placement(Placement::Right)
-            .tooltip_with_action(text::SETTINGS, &ToggleSettings, None)
+            .tooltip_with_action(text::settings(), &ToggleSettings, None)
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSettings), cx));
         v_flex()
             .flex_none()
@@ -698,7 +707,7 @@ impl Main {
     fn welcome(&self, cx: &Context<Self>) -> gpui::Div {
         let message = match &self.problem {
             Some(e) => message(text::cannot_open(None), text::error(e), cx),
-            None => message(text::NO_PROJECT, text::NO_PROJECT_HINT, cx),
+            None => message(text::no_project(), text::no_project_hint(), cx),
         };
         let recent = self.core.recent();
         let row = |(ix, id): (usize, ProjectId)| {
@@ -714,13 +723,17 @@ impl Main {
             .child(
                 Button::new("open-project")
                     .primary()
-                    .label(text::OPEN_PROJECT)
+                    .label(text::open_project())
                     // The recent ones are below.
                     .on_click(cx.listener(|this, _, window, cx| this.pick_folder(window, cx))),
             )
             .when(!recent.is_empty(), |welcome| {
                 let muted = cx.theme().muted_foreground;
-                let title = div().px_3().text_sm().text_color(muted).child(text::RECENT);
+                let title = div()
+                    .px_3()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(text::recent());
                 welcome.child(
                     v_flex()
                         .mt_4()
@@ -751,7 +764,9 @@ fn initial(name: &str) -> String {
     first.map_or(String::new(), |c| c.to_uppercase().collect())
 }
 
-fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) {
+/// Says if the language is another one.
+fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) -> bool {
+    let new_language = apply_language(settings.language, window, cx);
     apply_theme(settings.theme, window, cx);
     let code_font = settings::installed_font(&settings.code_font, cx);
     Theme::update(cx, |theme| {
@@ -759,6 +774,22 @@ fn apply_settings(settings: &Settings, window: &mut Window, cx: &mut App) {
         // GPUI Kit changes its own for another one if the system does not have it.
         theme.mono_font_family = code_font.unwrap_or(TypographyTokens::default().mono);
     });
+    new_language
+}
+
+fn apply_language(language: Language, window: &mut Window, cx: &mut App) -> bool {
+    let code = text::use_language(language);
+    // GPUI Kit starts in English. It has texts of its own, such as the menu of a text field.
+    let new = *gpui_kit::component::locale() != *code;
+    if new {
+        gpui_kit::component::set_locale(code);
+        window.refresh();
+    }
+    if cfg!(target_os = "macos") {
+        let quit = MenuItem::action(text::quit(), Quit);
+        cx.set_menus([Menu::new(text::APP).items([quit])]);
+    }
+    new
 }
 
 fn apply_theme(theme: Choice, window: &mut Window, cx: &mut App) {
@@ -791,8 +822,8 @@ impl Render for Main {
         };
         let partial = self.shown().is_some_and(|p| p.read(cx).is_partial());
         let notice = match &self.not_saved {
-            Some(e) => Some(format!("{} {}", text::NOT_SAVED, text::error(e)).into()),
-            None => partial.then(|| gpui::SharedString::from(text::NOT_WATCHED)),
+            Some(e) => Some(format!("{} {}", text::not_saved(), text::error(e)).into()),
+            None => partial.then(|| gpui::SharedString::from(text::not_watched())),
         };
         let name = self.shown().map(|p| p.read(cx).name());
         let head = self.shown().and_then(|p| p.read(cx).head.as_ref());
@@ -882,7 +913,7 @@ impl Render for Main {
                             .children(summary),
                     )
                     .children(notice.map(|n| div().px_3().truncate().child(n)))
-                    .child(div().flex_none().child(text::READ_ONLY)),
+                    .child(div().flex_none().child(text::read_only())),
             )
     }
 }

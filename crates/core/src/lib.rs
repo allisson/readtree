@@ -34,7 +34,7 @@ pub use read::{Entry, Kind};
 pub use remote::RemoteImage;
 pub use search::{Found, Hit, Progress, Search};
 pub use session::{Opened, Session};
-pub use settings::{LineHeight, Settings, TEXT_SIZES, Theme};
+pub use settings::{Language, LineHeight, Settings, TEXT_SIZES, Theme};
 pub use status::{Change, ChangeKind, Group, Status};
 pub use watch::{Changes, Watch};
 

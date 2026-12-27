@@ -224,7 +224,7 @@ impl Render for ChangesPanel {
             true => cx.theme().ring,
             false => gpui::transparent_black(),
         };
-        let text = self.read.as_ref().and_then(text::changes);
+        let text = self.read.as_ref().and_then(text::changes_notice);
         v_flex()
             .size_full()
             .children(text.map(|text| {

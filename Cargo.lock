@@ -6961,6 +6961,7 @@ dependencies = [
  "gpui-kit",
  "readtree-core",
  "serde_json",
+ "sys-locale",
 ]
 
 [[package]]

@@ -19,6 +19,21 @@ const MAX_BYTES: u64 = 1024 * 1024;
 
 const FILE: &str = "settings.txt";
 
+/// Of the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    System,
+    English,
+    /// Of Brazil.
+    Portuguese,
+}
+
+const LANGUAGES: [(&str, Language); 3] = [
+    ("system", Language::System),
+    ("en", Language::English),
+    ("pt-BR", Language::Portuguese),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
     System,
@@ -66,6 +81,7 @@ const DIFF_LINES: [(&str, Option<usize>); 3] =
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
+    pub language: Language,
     pub theme: Theme,
     /// One of [`TEXT_SIZES`].
     pub text_size: u8,
@@ -91,6 +107,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             theme: Theme::System,
             text_size: 14,
             line_height: LineHeight::Normal,
@@ -119,6 +136,7 @@ impl Settings {
             };
             let value = value.trim();
             match name.trim() {
+                "language" => set(&mut settings.language, &LANGUAGES, value),
                 "theme" => set(&mut settings.theme, &THEMES, value),
                 "line-height" => set(&mut settings.line_height, &LINE_HEIGHTS, value),
                 "ligatures" => set(&mut settings.ligatures, &ON_OFF, value),
@@ -150,10 +168,11 @@ impl Settings {
         // Another line would be another setting.
         let one_line = |font: &str| font.replace(['\n', '\r'], " ").trim().to_string();
         format!(
-            "theme = {}\ntext-size = {}\nline-height = {}\nligatures = {}\nwhen-opened = {}\n\
+            "language = {}\ntheme = {}\ntext-size = {}\nline-height = {}\nligatures = {}\nwhen-opened = {}\n\
              code-font = {}\ndocument-font = {}\nwrap-lines = {}\nline-numbers = {}\n\
              tab-width = {}\nopen-markdown-in = {}\n\
              diff-format = {}\ndiff-lines = {}\n",
+            name_of(&LANGUAGES, self.language),
             name_of(&THEMES, self.theme),
             self.text_size,
             name_of(&LINE_HEIGHTS, self.line_height),
@@ -294,7 +313,7 @@ mod tests {
             (Theme::Light, 13)
         );
         assert_eq!(read("theme = blue\ntext-size = 20"), (Theme::System, 20));
-        let odd = "line-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n\
+        let odd = "language = fr\nline-height = tall\nligatures = no\nwhen-opened =\ncode-font = A = B \r\n\
                    document-font = C\nwrap-lines = 1\nline-numbers = none\ntab-width = 3\n\
                    open-markdown-in = both\ndiff-format = split\ndiff-lines = 4";
         let expected = Settings {
@@ -319,6 +338,7 @@ mod tests {
         assert_eq!(load(&file), Settings::default());
         let mut settings = Settings::default();
         for text_size in TEXT_SIZES {
+            settings.language = LANGUAGES[usize::from(text_size % 3)].1;
             settings.theme = THEMES[usize::from(text_size % 3)].1;
             settings.line_height = LINE_HEIGHTS[usize::from(text_size % 3)].1;
             settings.text_size = text_size;

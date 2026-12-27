@@ -11,7 +11,7 @@ pub fn open_project(core: Arc<Core>, cx: &App) -> Task<Option<Result<ProjectId, 
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some(crate::text::OPEN_PROJECT.into()),
+        prompt: Some(crate::text::open_project().into()),
     });
     cx.background_executor().spawn(async move {
         match chosen.await {
