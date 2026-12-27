@@ -1,10 +1,19 @@
 //! Go to a file of any open project by its name (docs/spec.md, C5).
 
-use crate::{project::ProjectView, text, window::Main};
+use crate::look::{key, tile};
+use crate::window::{self, Main};
+use crate::{icons, project::ProjectView, text};
 use gpui::prelude::*;
-use gpui::{Context, Entity, SharedString, Task, WeakEntity, Window, div, px};
+use gpui::{
+    Context, Entity, FontWeight, HighlightStyle, SharedString, StyledText, Subscription, Task,
+    WeakEntity, Window, div, px, rgb,
+};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, WindowExt as _, h_flex};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, StyledExt as _, WindowExt as _,
+    h_flex,
+};
 use readtree_core::{Core, RelPath};
 use std::sync::Arc;
 
@@ -19,14 +28,19 @@ pub struct GoTo {
     /// Only the projects with something to show, so the first result is always in the first group.
     found: Vec<Group>,
     state: Entity<CommandState>,
+    name: Entity<InputState>,
+    /// The row that Enter opens.
+    chosen: IndexPath,
     /// Reading a list stops without it.
     wanted: Arc<()>,
     reading: Task<()>,
+    _typed: Subscription,
 }
 
 struct Group {
     project: WeakEntity<ProjectView>,
     name: SharedString,
+    color: usize,
     /// Or why its list could not be read.
     files: Result<Vec<RelPath>, String>,
 }
@@ -38,14 +52,28 @@ impl GoTo {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let typed = cx.subscribe_in(
+            &name,
+            window,
+            |this, name, event: &InputEvent, window, cx| {
+                if let InputEvent::Change = event {
+                    let query = name.read(cx).value();
+                    this.find(&query, window, cx);
+                }
+            },
+        );
         Self {
             main,
             core,
             projects: vec![],
             found: vec![],
             state: cx.new(|cx| CommandState::new(window, cx)),
+            name,
+            chosen: IndexPath::default(),
             wanted: Arc::new(()),
             reading: Task::ready(()),
+            _typed: typed,
         }
     }
 
@@ -57,19 +85,22 @@ impl GoTo {
     ) {
         self.stop();
         self.projects = projects.iter().map(Entity::downgrade).collect();
-        self.state
-            .update(cx, |state, cx| state.set_query("", window, cx));
+        self.name.update(cx, |name, cx| {
+            name.set_placeholder(text::go_to_file(), window, cx);
+            name.set_value("", window, cx);
+        });
         self.refresh(window, cx);
         let this = cx.entity();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .close_button(false)
-                .w(px(640.))
+                .w(px(622.))
+                .margin_top(px(96.))
+                .rounded(px(18.))
                 .p_0()
                 .child(this.clone())
         });
-        let state = self.state.clone();
-        state.update(cx, |state, cx| state.focus(window, cx));
+        self.name.update(cx, |name, cx| name.focus(window, cx));
 
         let (core, projects) = (self.core.clone(), self.projects.clone());
         let wanted = Arc::downgrade(&self.wanted);
@@ -97,8 +128,8 @@ impl GoTo {
 
     /// Finds again after a list changes.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let query = self.state.read(cx).query(cx);
-        self.find(&query, cx);
+        let query = self.name.read(cx).value();
+        self.find(&query, window, cx);
         let mut projects = self.projects.iter().filter_map(WeakEntity::upgrade);
         let loading = projects.any(|p| p.read(cx).files.is_none());
         self.state
@@ -107,7 +138,7 @@ impl GoTo {
 
     /// It runs in the interface thread, so Enter never opens a result of the previous text. With 65,701
     /// files it takes up to 9 ms.
-    fn find(&mut self, query: &str, cx: &mut Context<Self>) {
+    fn find(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.found.clear();
         for project in self.projects.iter().filter_map(WeakEntity::upgrade) {
             let view = project.read(cx);
@@ -123,17 +154,33 @@ impl GoTo {
             self.found.push(Group {
                 project: project.downgrade(),
                 name: view.name(),
+                color: view.color,
                 files,
             });
         }
+        self.chosen = IndexPath::new(self.heading_rows());
+        let first = self.chosen;
+        self.state.update(cx, |state, cx| {
+            state.set_selected_index(Some(first), window, cx)
+        });
         cx.notify();
+    }
+
+    /// The name of the project is a row that nobody chooses, because GPUI Kit draws only text in the ones
+    /// of its groups.
+    fn heading_rows(&self) -> usize {
+        usize::from(self.projects.len() > 1)
     }
 
     fn choose(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
         let Some(group) = self.found.get(at.section) else {
             return;
         };
-        let path = group.files.as_ref().ok().and_then(|f| f.get(at.row));
+        let path = group
+            .files
+            .as_ref()
+            .ok()
+            .and_then(|f| f.get(at.row.checked_sub(self.heading_rows())?));
         let (Some(path), Some(project)) = (path.cloned(), group.project.upgrade()) else {
             return;
         };
@@ -146,38 +193,131 @@ impl GoTo {
 
 impl Render for GoTo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let item = |path: &RelPath| {
+        let query = self.name.read(cx).value().to_lowercase();
+        let item = |path: &RelPath, chosen: bool| {
             let (name, full) = (path.name(), path.to_string());
             let folder = full.strip_suffix(&name).unwrap_or("");
             let folder = folder.trim_end_matches('/').to_string();
+            // The search also finds letters that are not together, which stay without a mark.
+            let found = name.to_ascii_lowercase().find(&query);
+            let found = found.filter(|_| !query.is_empty());
+            let found = found.map(|start| start..start + query.len());
             CommandItem::new().label(full).child(move |_, cx| {
-                let muted = cx.theme().muted_foreground;
+                let theme = cx.theme();
+                let mark = HighlightStyle {
+                    color: Some(theme.blue),
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                };
+                let marks = found.clone().map(|found| (found, mark));
+                let text = StyledText::new(name.clone()).with_highlights(marks);
                 h_flex()
                     .w_full()
-                    .gap_2()
-                    .child(div().flex_none().child(name.clone()))
-                    .child(div().truncate().text_color(muted).child(folder.clone()))
+                    .h(px(30.))
+                    .px_1()
+                    .gap(px(10.))
+                    .text_size(px(14.))
+                    .child(icons::file(&name, theme))
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(chosen, |name| name.font_semibold())
+                            .child(text),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .text_color(theme.muted_foreground)
+                            .child(folder.clone()),
+                    )
+                    .when(chosen, |row| row.child(key(text::ENTER, cx)))
             })
         };
-        let several = self.projects.len() > 1;
-        let groups = self.found.iter().map(|found| {
+        let headings = self.heading_rows();
+        let groups = self.found.iter().enumerate().map(|(section, found)| {
             let mut group = CommandGroup::new();
-            if several {
-                group = group.label(found.name.clone());
+            if headings > 0 {
+                let (name, color) = (found.name.clone(), found.color);
+                let heading = CommandItem::new().label(name.clone()).disabled(true);
+                group = group.item(heading.child(move |_, cx| {
+                    let letter = window::initial(&name);
+                    let color = rgb(window::COLORS[color % window::COLORS.len()]).into();
+                    h_flex()
+                        .w_full()
+                        .h(px(22.))
+                        .px_1()
+                        .gap_2()
+                        .text_size(px(12.))
+                        .font_semibold()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(tile(letter, color, px(18.), px(6.)).text_size(px(10.)))
+                        .child(name.clone())
+                }));
             }
             match &found.files {
-                Ok(files) => group.items(files.iter().map(item)),
+                Ok(files) => group.items(files.iter().enumerate().map(|(row, path)| {
+                    let at = IndexPath::new(row + headings).section(section);
+                    item(path, self.chosen == at)
+                })),
                 Err(e) => group.item(CommandItem::new().label(e.clone()).disabled(true)),
             }
         });
         let (this, that) = (cx.weak_entity(), cx.weak_entity());
+        let name = self.name.clone();
         let command = Command::new(&self.state)
             .bordered(false)
+            // Or its corners would show around the ones of the dialog.
+            .rounded(px(18.))
             .filterable(false)
-            .placeholder(text::go_to_file())
+            // Its own field is smaller.
+            .searchable(false)
+            .header(move |_, _, cx| {
+                h_flex()
+                    .h(px(60.))
+                    .px_5()
+                    .gap_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        Icon::new(IconName::Search)
+                            .size(px(19.))
+                            .flex_none()
+                            .text_color(cx.theme().blue),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&name)
+                                .aria_label(text::go_to_file())
+                                .appearance(false)
+                                .p_0()
+                                .text_size(px(18.)),
+                        ),
+                    )
+                    .child(key(text::ESCAPE, cx))
+            })
+            .footer(|_, _, cx| {
+                let one =
+                    |keys: &'static str, what| h_flex().gap_1().child(key(keys, cx)).child(what);
+                h_flex()
+                    .px_5()
+                    .py(px(10.))
+                    .gap(px(18.))
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(one(text::UP_DOWN, text::choose()))
+                    .child(one(text::ENTER, text::open()))
+            })
             .empty(|_, _, _| div().p_4().child(text::no_file_found()))
-            .on_query(move |query, _, cx| {
-                let _ = this.update(cx, |this, cx| this.find(query, cx));
+            .on_select(move |at, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.chosen = at;
+                    cx.notify();
+                });
             })
             .on_confirm(move |at, window, cx| {
                 let _ = that.update(cx, |this, cx| this.choose(at, window, cx));

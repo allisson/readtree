@@ -427,24 +427,18 @@ fn a_document_follows_its_settings() {
     let (_, end) = until_page(&mut app, |_, end| end > 5_000.);
     app.tell("click role:document");
 
-    let set = |app: &mut App, from: &str, to: &str| {
+    let set = |app: &mut App, to: &str| {
         app.tell(&format!("key {KEY}-,"));
         app.until("find role:treeitem label:Reading", |e| !e.is_null());
         app.tell("click role:treeitem label:Reading");
-        let button = format!("role:button label:'Open Markdown in: {from}'");
-        app.until(&format!("find {button}"), |e| !e.is_null());
-        app.tell(&format!("click {button}"));
-        let option = format!("role:menuitem label:{to}");
-        app.until(&format!("find {option}"), |e| !e.is_null());
+        let option = format!("role:tab label:{to}");
+        app.until(&format!("find {option}"), |e| e["selected"] == false);
         app.tell(&format!("click {option}"));
-        app.until(
-            &format!("find role:button label:'Open Markdown in: {to}'"),
-            |e| !e.is_null(),
-        );
+        app.until(&format!("find {option}"), |e| e["selected"] == true);
         app.tell("key escape");
     };
     // The tab without a choice changes, and the keyboard is in what took the place of the document.
-    set(&mut app, "Reading", "Source");
+    set(&mut app, "Source");
     let source = app.until(EDITOR, |e| e["value"] == text.as_str());
     assert_eq!(source["focused"], true);
     app.tell("click role:tab label:one.md");
@@ -452,7 +446,7 @@ fn a_document_follows_its_settings() {
     app.tell("click role:tab label:two.md");
     app.until(EDITOR, |e| !e.is_null());
     app.tell("click role:multilinetextinput");
-    set(&mut app, "Source", "Reading");
+    set(&mut app, "Reading");
     until_page(&mut app, |now, _| now == 0.);
     app.tell("key pagedown");
     until_page(&mut app, |now, _| now > 100.);

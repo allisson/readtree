@@ -7,8 +7,10 @@ mod diff;
 mod document;
 mod go_to;
 mod heading;
+mod icons;
 mod images;
 mod language;
+mod look;
 mod outside;
 mod picker;
 mod project;
@@ -17,7 +19,10 @@ mod settings;
 mod text;
 mod window;
 
-use gpui::{App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions,
+    point, px, size,
+};
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::input::SelectAll;
 use readtree_core::Core;
@@ -41,7 +46,7 @@ fn main() {
     core.load_settings();
     let session = core.load_session();
     let opened = core.open_from_command_line();
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(icons::Icons);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
         colors::install(cx);
@@ -101,8 +106,13 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
                 title: Some(text::APP.into()),
-                ..Default::default()
+                // The top bar of the app takes its place.
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(20.), px(20.))),
             }),
+            app_owns_titlebar_drag: true,
+            // Only Linux has the choice. The system may still draw its own bar, above the one of the app.
+            window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
             // Without it, Wayland does not bring the window to the front.
             app_id: Some("readtree".into()),
             ..Default::default()

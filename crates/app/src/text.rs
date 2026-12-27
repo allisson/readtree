@@ -49,26 +49,29 @@ macro_rules! texts {
 }
 
 pub const APP: &str = "Readtree";
+pub const ESCAPE: &str = "esc";
+pub const ENTER: &str = "↵";
+pub const UP_DOWN: &str = "↑ ↓";
 pub const MATCH_CASE_LABEL: &str = "Aa";
 pub const SMALLER_TEXT_LABEL: &str = "A−";
 pub const LARGER_TEXT_LABEL: &str = "A+";
 /// Each language has its own name, for who does not read the one on the screen.
 pub const ENGLISH: &str = "English";
 pub const PORTUGUESE_NAME: &str = "Português (Brasil)";
-pub const PREVIEW_CODE: [&str; 4] = [
-    "fn next(step: usize, last: usize) -> usize {",
-    "    // 0O 1lI",
-    "    if step >= last && last != 0 { last } else { step + 1 }",
-    "}",
-];
+pub const PREVIEW_CODE: &str = "pub fn table(harbor: &Harbor) -> String {
+    let mut text = String::new();
+}";
 
 texts! {
     quit: "Quit Readtree", "Encerrar Readtree";
-    no_project: "No open project", "Nenhum projeto aberto";
-    no_project_hint: "Open a folder to read its code. Nothing in it is changed.", "Abra uma pasta para ler o código dela. Nada nela é alterado.";
+    no_project: "Open a project to read it", "Abra um projeto para ler";
+    no_project_hint: "Readtree never changes the files of a project.", "O Readtree nunca altera o que está em um projeto.";
     open_project: "Open project", "Abrir projeto";
+    project_menu: "Project menu", "Menu do projeto";
+    choose: "Choose", "Escolher";
+    open: "Open", "Abrir";
     close_project: "Close project", "Fechar projeto";
-    recent: "Recent", "Recentes";
+    recent: "Recent projects", "Projetos recentes";
     find_recent: "Find a recent project", "Buscar um projeto recente";
     no_recent_found: "No recent project found", "Nenhum projeto recente encontrado";
     choose_folder: "Choose a folder…", "Escolher uma pasta…";
@@ -99,7 +102,7 @@ texts! {
     use_system: "Use system theme", "Usar o tema do sistema";
     not_saved: "The settings and the open projects could not be saved.", "Não foi possível salvar as configurações e a lista de projetos abertos.";
     settings: "Settings", "Configurações";
-    close_settings: "Close settings", "Fechar as configurações";
+    text_size_hint: "Code and documents", "Código e documentos";
     restore_defaults: "Restore defaults", "Restaurar padrões";
     general: "General", "Geral";
     language: "Language", "Idioma";
@@ -110,7 +113,6 @@ texts! {
     version: "Version", "Versão";
     version_hint: "Readtree does not check for updates.", "O Readtree não procura atualizações.";
     appearance: "Appearance", "Aparência";
-    theme: "Theme", "Tema";
     system: "System", "Sistema";
     light: "Light", "Claro";
     dark: "Dark", "Escuro";
@@ -118,13 +120,16 @@ texts! {
     document_font: "Document font", "Fonte dos documentos";
     text_size: "Text size", "Tamanho do texto";
     line_height: "Line height", "Altura da linha";
+    line_height_hint: "Space between the lines", "Espaço entre as linhas";
+    any_font: "Any font installed on this computer", "Qualquer fonte instalada neste computador";
+    document_font_hint: "Used in the reading view", "Usada na leitura de documentos";
     compact: "Compact", "Compacta";
     normal: "Normal", "Normal";
     relaxed: "Relaxed", "Espaçada";
     ligatures: "Ligatures", "Ligaduras";
-    ligatures_hint: "Joins signs such as != and >= in the fonts that support it.", "Une sinais como != e >= nas fontes que permitem isso.";
-    preview: "Preview", "Prévia";
-    preview_document: "The README of a project says what it does, how to install it and where to read more.", "O README de um projeto diz o que ele faz, como instalar e onde ler mais.";
+    ligatures_hint: "Join signs such as -> and !=", "Unem sinais como -> e !=";
+    system_font: "System font", "Fonte do sistema";
+    preview_document: "Tide tables for small harbors.", "Tabelas de maré para portos pequenos.";
     reading: "Reading", "Leitura";
     wrap_lines: "Wrap long lines", "Quebrar linhas longas";
     wrap_lines_hint: "Avoids scrolling sideways.", "Evita rolar para o lado.";
@@ -193,7 +198,7 @@ pub fn cannot_open(name: Option<&str>) -> String {
     }
 }
 
-/// Of the repository of the project, in the footer.
+/// Of the repository of the project, in the top bar.
 pub fn head(head: &Result<Head, Error>) -> String {
     match head {
         Ok(Head::Branch(name)) => name.clone(),
@@ -312,26 +317,19 @@ pub fn folder_was_at(name: &str, folder: &str, again: bool) -> String {
     format!("{start} {end}")
 }
 
-pub fn text_size_hint(min: u8, max: u8) -> String {
-    pick(
-        format!("Of the code and the documents, from {min} to {max} pixels."),
-        format!("Do código e dos documentos, de {min} a {max} pixels."),
-    )
+pub fn pixels(size: u8) -> String {
+    format!("{size} px")
 }
 
-/// About the font that the person typed.
-pub fn typed_font(name: &str, found: bool) -> String {
+/// What the app does with the name of a font that the person typed. `None` when there is no name.
+pub fn typed_font(name: &str, found: bool) -> Option<String> {
     match (name, found) {
-        ("", _) => pick(
-            "Type the name of an installed font. Leave it empty to use the one of the system.",
-            "Digite o nome de uma fonte instalada. Deixe vazio para usar a do sistema.",
-        )
-        .into(),
-        (_, true) => pick(format!("Using {name}."), format!("Usando {name}.")),
-        (_, false) => pick(
+        ("", _) => None,
+        (_, true) => Some(pick(format!("Using {name}."), format!("Usando {name}."))),
+        (_, false) => Some(pick(
             format!("{name} was not found on this computer. Using the font of the system."),
             format!("{name} não foi encontrada neste computador. Usando a fonte do sistema."),
-        ),
+        )),
     }
 }
 
@@ -575,7 +573,9 @@ pub fn progress(p: &Progress) -> String {
             pick("in", "em"),
             files(p.files),
             match done {
-                true => ".",
+                // The other parts are sentences.
+                true if p.large + p.encoding + p.unread > 0 => ".",
+                true => "",
                 false => pick(", searching…", ", buscando…"),
             }
         ),

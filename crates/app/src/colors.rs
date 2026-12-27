@@ -17,13 +17,15 @@ pub fn install(cx: &mut App) {
         (theme.light_theme, theme.dark_theme) = (light, dark);
         // The ring of GPUI Kit is half transparent, and the panels cut it. This leaves a solid line.
         theme.focus_ring = false;
+        // GPUI Kit makes the other color of a selected row almost transparent.
+        theme.list.active_highlight = false;
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{changes, window};
+    use crate::{changes, icons, window};
     use gpui::{Hsla, Rgba, rgb};
     use gpui_kit::component::highlighter::HighlightTheme;
     use readtree_core::ChangeKind;
@@ -108,10 +110,14 @@ mod tests {
             let rows = [
                 ("page", page),
                 ("row under the mouse", on_page(theme.list_hover)),
-                ("selected row", on_page(theme.list_active)),
+                ("selected row", theme.accent),
                 ("menu", theme.popover),
                 ("bar", on_page(theme.tab_bar)),
-                ("inline code", theme.accent),
+                ("ground", theme.sidebar),
+                (
+                    "row of the ground under the mouse",
+                    theme.sidebar.blend(theme.list_hover),
+                ),
             ];
             let found = [("found text", on_page(theme.warning.opacity(0.4)))];
             check("text".into(), 4.5, theme.foreground, &rows);
@@ -133,6 +139,29 @@ mod tests {
                     4.5,
                     changes::color(kind, &theme),
                     &rows[..3],
+                );
+            }
+            for kind in [ChangeKind::Modified, ChangeKind::Added, ChangeKind::Deleted] {
+                let color = changes::color(kind, &theme);
+                let tint = |(place, behind): (&'static str, Hsla)| {
+                    (place, behind.blend(color.opacity(changes::TINT)))
+                };
+                check(
+                    format!("{kind:?} letter"),
+                    4.5,
+                    color,
+                    &[rows[2], rows[5]].map(tint),
+                );
+            }
+            let branch = [("branch", theme.sidebar_accent)];
+            check("branch".into(), 4.5, theme.blue, &branch);
+            // Not a text, so WCAG asks for less. The name next to it says the same.
+            for file in ["a.rs", "a.md", "a.toml", "a.png", "a"] {
+                check(
+                    format!("icon of {file}"),
+                    3.,
+                    icons::of(file, &theme).1,
+                    &rows,
                 );
             }
             let primary = [("button", theme.primary)];

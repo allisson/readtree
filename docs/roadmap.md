@@ -152,6 +152,7 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [x] Do a full review of keyboard use and contrast.
 - [x] Complete English and Brazilian Portuguese and enable the language choice (S3).
 - [x] Make `README.md` the documentation of the project, with measurements of the real app. It takes the place of the site.
+- [x] Give the interface the look of the icon (docs/spec.md, section 8).
 - [ ] Write the contribution guide, with the list of what is out of scope.
 - [ ] Publish and collect issues through the repository.
 

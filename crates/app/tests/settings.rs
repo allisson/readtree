@@ -32,11 +32,15 @@ fn start(home: &TempDir, folders: &[&Path]) -> App {
     app
 }
 
-fn choose(app: &mut App, button: &str, option: &str) {
-    app.tell(&format!("click role:button label:'{button}'"));
-    let option = format!("role:menuitem label:'{option}'");
+fn choose(app: &mut App, option: &str) {
+    let option = format!("role:tab label:'{option}'");
     app.until(&format!("find {option}"), |e| !e.is_null());
     app.tell(&format!("click {option}"));
+    chosen(app, &option);
+}
+
+fn chosen(app: &mut App, option: &str) {
+    app.until(&format!("find {option}"), |e| e["selected"] == true);
 }
 
 #[test]
@@ -44,23 +48,23 @@ fn the_keyboard_closes_the_settings_and_scrolls_the_shortcuts() {
     let (dir, home) = (TempDir::new("keyboard"), TempDir::new("keyboard-home"));
     let mut app = start(&home, &[&dir.0]);
     let settings = format!("key {KEY}-,");
-    let close = "find role:button label:'Close settings'";
+    let restore = "find role:button label:'Restore defaults'";
     app.until("find role:tree", |e| !e.is_null());
 
     // From a button out of the settings too, where Tab goes after the last section.
     app.tell(&settings);
-    app.until(close, |e| !e.is_null());
+    app.until(restore, |e| !e.is_null());
     app.tell("wait 200");
     app.tell("key end");
     app.tell("key tab");
-    app.until(close, |e| e["focused"] == true);
+    app.until(restore, |e| e["focused"] == true);
     app.tell("key escape");
-    app.until(close, Value::is_null);
+    app.until(restore, Value::is_null);
 
     // The list does not fit, and has nothing for Tab to stop at.
     app.tell("resize 760 380");
     app.tell(&settings);
-    app.until(close, |e| !e.is_null());
+    app.until(restore, |e| !e.is_null());
     app.tell("wait 200");
     app.tell("key end");
     let first = "find role:group label:'Go to file'";
@@ -85,9 +89,9 @@ fn the_language_changes_at_once_and_stays() {
     shows(&mut app, "textinput", "Search the project");
     app.tell(&format!("key {KEY}-,"));
     shows(&mut app, "treeitem", "General");
-    choose(&mut app, "Language: English", "Português (Brasil)");
+    choose(&mut app, "Português (Brasil)");
     shows(&mut app, "treeitem", "Geral");
-    shows(&mut app, "button", "Fechar as configurações");
+    shows(&mut app, "button", "Restaurar padrões");
     app.until(&label("treeitem", "General"), Value::is_null);
     app.tell("key escape");
     shows(&mut app, "tab", "Alterações");
@@ -112,8 +116,8 @@ fn the_language_changes_at_once_and_stays() {
     let mut app = start(&home, &[]);
     shows(&mut app, "tab", "Alterações");
     app.tell(&format!("key {KEY}-,"));
-    shows(&mut app, "button", "Idioma: Português (Brasil)");
-    choose(&mut app, "Idioma: Português (Brasil)", "English");
+    chosen(&mut app, "role:tab label:'Português (Brasil)'");
+    choose(&mut app, "English");
     shows(&mut app, "treeitem", "General");
 }
 
@@ -153,7 +157,7 @@ fn the_settings_apply_at_once_and_stay() {
     }
     app.tell("click role:tab label:long.rs");
     app.tell("wait 300");
-    app.tell("scroll role:multilinetextinput 0 -6230");
+    app.tell("scroll role:multilinetextinput 0 -6823");
     let line = app.until(FOLD, |e| !e.is_null());
 
     // The settings take the place of the file, whose shortcuts stop. Escape brings it back as it was.
@@ -173,9 +177,7 @@ fn the_settings_apply_at_once_and_stay() {
     app.tell("wait 200");
     app.tell("key down");
     app.until(appearance, |e| !e.is_null());
-    choose(&mut app, "Line height: Normal", "Relaxed");
-    let relaxed = "find role:button label:'Line height: Relaxed'";
-    app.until(relaxed, |e| !e.is_null());
+    choose(&mut app, "Relaxed");
     app.tell("click role:switch label:Ligatures");
     app.tell("click role:textinput label:'Code font'");
     app.tell("type 'No Such = Font '");
@@ -196,7 +198,7 @@ fn the_settings_apply_at_once_and_stay() {
     app.until(FOLD, |e| {
         !e.is_null() && (at(e, "y") - at(&line, "y")).abs() < 20.
     });
-    // The other tab too: the 8 lines and a half before the button have 25 pixels, and not 21. The font that does not
+    // The other tab too: the 8 lines and a half before the button have 27 pixels, and not 23. The font that does not
     // exist changes nothing, so the numbers take the same space.
     let top = |app: &mut App| at(&app.until(EDITOR, |e| !e.is_null()), "y");
     app.tell("click role:tab label:short.rs");
@@ -209,17 +211,9 @@ fn the_settings_apply_at_once_and_stay() {
     assert!((33. ..38.).contains(&(tall - normal)), "{normal} {tall}");
 
     app.tell(&settings);
-    app.until(relaxed, |e| !e.is_null());
+    chosen(&mut app, "role:tab label:Relaxed");
     app.tell("click role:treeitem label:General");
-    choose(
-        &mut app,
-        "When the app opens: Resume where I left off",
-        "Start empty",
-    );
-    app.until(
-        "find role:button label:'When the app opens: Start empty'",
-        |e| !e.is_null(),
-    );
+    choose(&mut app, "Start empty");
     assert_eq!(
         quit(app),
         "language = en\ntheme = system\ntext-size = 14\nline-height = relaxed\nligatures = off\n\
@@ -244,9 +238,7 @@ fn the_settings_apply_at_once_and_stay() {
     app.tell(&settings);
     app.tell("click role:button label:'Restore defaults'");
     app.tell("click role:treeitem label:Appearance");
-    app.until("find role:button label:'Line height: Normal'", |e| {
-        !e.is_null()
-    });
+    chosen(&mut app, "role:tab label:Normal");
     app.until(font, |e| e["value"] == "");
     app.until(document_font, |e| e["value"] == "");
     // Going to a project closes the settings.
@@ -287,8 +279,8 @@ fn the_reading_settings_keep_the_text_at_the_top() {
         app.until(EDITOR, |e| e["value"] == text.as_str());
     }
     app.tell("wait 300");
-    // The function is the first line of the page, at 200 lines of 21 pixels.
-    app.tell("scroll role:multilinetextinput 0 -4200");
+    // The function is the first line of the page, at 200 lines of 23 pixels.
+    app.tell("scroll role:multilinetextinput 0 -4600");
     let before = app.until(FOLD, |e| !e.is_null());
     let change = |app: &mut App, change: &dyn Fn(&mut App)| {
         app.tell(&format!("key {KEY}-,"));
@@ -330,7 +322,7 @@ fn the_reading_settings_keep_the_text_at_the_top() {
     };
     let narrow_tabs = between(&mut app);
     change(&mut app, &|app| {
-        choose(app, "Tab width: 4", "8");
+        choose(app, "8");
         app.tell("click role:switch label:'Line numbers'");
     });
     same_place(&mut app, "tabs and numbers");
@@ -357,7 +349,7 @@ fn the_reading_settings_keep_the_text_at_the_top() {
     fs::write(&file, format!("{code}{huge}")).unwrap();
     app.until(EDITOR, |e| at(e, "height") < without_notice);
     app.tell("wait 300");
-    assert!((between(&mut app) - 84.).abs() < 2.);
+    assert!((between(&mut app) - 92.).abs() < 2.);
     fs::write(&file, &code).unwrap();
     app.until(EDITOR, |e| at(e, "height") > without_notice);
     app.tell("wait 300");
@@ -369,7 +361,7 @@ fn the_reading_settings_keep_the_text_at_the_top() {
     app.until("find role:treeitem label:Shortcuts", |e| !e.is_null());
     app.tell("wait 200");
     app.tell("key end");
-    app.until("find role:button label:'Restore defaults'", |e| e.is_null());
+    app.until("find role:group label:'Go to file'", |e| !e.is_null());
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
 }
@@ -434,10 +426,8 @@ fn the_diff_settings_reach_the_open_tabs() {
     app.tell("click role:tab label:Unified");
     open(&mut app, "two.txt");
     settings(&mut app);
-    choose(&mut app, "Format: Unified", "Side by side");
-    choose(&mut app, "Lines around each change: 3", "10");
-    let ten = "find role:button label:'Lines around each change: 10'";
-    app.until(ten, |e| !e.is_null());
+    choose(&mut app, "Side by side");
+    choose(&mut app, "10");
     picture(&mut app, "settings");
     app.tell("key escape");
     is(&mut app, "Side by side", Some(30));
@@ -445,7 +435,7 @@ fn the_diff_settings_reach_the_open_tabs() {
     is(&mut app, "Unified", Some(30));
 
     settings(&mut app);
-    choose(&mut app, "Lines around each change: 10", "Whole file");
+    choose(&mut app, "Whole file");
     app.tell("wait 200");
     app.tell("key escape");
     is(&mut app, "Unified", None);

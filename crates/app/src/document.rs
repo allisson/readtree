@@ -6,14 +6,16 @@ use crate::{heading, language, settings, text};
 use gpui::FutureExt as _;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, BackgroundExecutor, ClickEvent, ElementId, Entity, FocusHandle, ImageSource,
-    KeyDownEvent, ListOffset, MouseButton, Role, ScrollEvent, SharedString, Window, canvas, div,
-    px, relative,
+    AnyElement, App, BackgroundExecutor, ClickEvent, ElementId, Entity, FocusHandle,
+    HighlightStyle, ImageSource, KeyDownEvent, ListOffset, MouseButton, Role, ScrollEvent,
+    SharedString, StyleRefinement, Window, canvas, div, px, relative, rems,
 };
 use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::text::{CaretAffinity, MarkdownExtensions, TextView, TextViewState};
+use gpui_kit::component::text::{
+    CaretAffinity, MarkdownExtensions, TextView, TextViewState, TextViewStyle,
+};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex};
 use readtree_core::{Changes, Core, ProjectId, RelPath, Settings, is_too_complex, web_address};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -28,7 +30,10 @@ const MAX_BYTES: usize = 1024 * 1024;
 const CHECK_TIME: Duration = Duration::from_secs(5);
 
 /// Longer lines of text are harder to read.
-const MAX_WIDTH: f32 = 760.;
+const MAX_WIDTH: f32 = 728.;
+
+/// A document is easier to read a little larger than the code.
+const LARGER_TEXT: f32 = 1.5;
 
 /// Only one, because GPUI Kit takes another one for a change.
 static YAML: LazyLock<MarkdownExtensions> =
@@ -44,6 +49,43 @@ pub struct Document {
     images: Entity<Images>,
     /// The text starts with YAML, which would show as a heading.
     yaml: bool,
+}
+
+/// The shapes of the parts of a document. The sizes follow the one of the text.
+fn style(settings: &Settings, cx: &App) -> TextViewStyle {
+    let theme = cx.theme();
+    let none = gpui::transparent_black();
+    let part = StyleRefinement::default;
+    TextViewStyle::default()
+        .paragraph_gap(rems(0.875))
+        .heading_font_size(|level, base| {
+            base * match level {
+                1 => 2.32,
+                2 => 1.355,
+                3 => 1.16,
+                _ => 1.,
+            }
+        })
+        .code_block(
+            part()
+                .px(px(18.))
+                .py(px(14.))
+                .rounded(px(12.))
+                .bg(theme.muted)
+                .border_color(none)
+                .text_size(px(settings.text_size.into())),
+        )
+        .table(part().rounded(px(12.)).text_size(relative_size(settings)))
+        .table_head(part().bg(theme.muted).font_semibold())
+        .table_cell(part().px_4().py(px(11.)).border_color(none))
+        .inline_code(HighlightStyle {
+            background_color: Some(theme.muted),
+            ..Default::default()
+        })
+}
+
+fn relative_size(settings: &Settings) -> gpui::Pixels {
+    px(f32::from(settings.text_size) + LARGER_TEXT - 1.)
 }
 
 pub fn is_markdown(file: &str) -> bool {
@@ -207,10 +249,28 @@ impl Document {
                     on_link(address, window, cx);
                 }
             })
-            .text_size(px(settings.text_size.into()))
-            .line_height(relative(settings::lines(settings)))
+            .style(style(settings, cx))
+            .inline_code_style(
+                StyleRefinement::default()
+                    .rounded(px(6.))
+                    .px(px(7.))
+                    .py(px(2.)),
+            )
+            .code_block_actions(|code, _, cx| {
+                let language = code.lang().unwrap_or_default();
+                div()
+                    .px_2()
+                    .py(px(10.))
+                    .font_family(cx.theme().font_family.clone())
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(language)
+            })
+            .text_size(px(f32::from(settings.text_size) + LARGER_TEXT))
+            .line_height(relative(settings::lines(settings) - 0.05))
             .px_6()
-            .pt_2();
+            .pt(px(34.));
         let keep = {
             let (this, list) = (self.clone(), list.clone());
             // The text view goes back to the start when it lays out the new text, right before this.

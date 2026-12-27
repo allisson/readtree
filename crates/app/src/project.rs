@@ -2,27 +2,32 @@
 
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
-use crate::window::{CloseProject, NextPanel, PreviousPanel};
-use crate::{changes::ChangesPanel, language, outside, search::SearchPanel, settings, text};
+use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
+use crate::window::{CloseProject, NextChange, NextPanel, PreviousChange, PreviousPanel};
+use crate::{changes::ChangesPanel, icons, language, outside, search::SearchPanel, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels,
-    Point, Role, ScrollHandle, SharedString, Subscription, Task, Window, div, px, relative,
+    AnyElement, App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _,
+    HighlightStyle, KeyDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Subscription,
+    Task, Window, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
+use gpui_kit::base::{ResizeHandleContext, ResizeHandleState, Tab, Tabs};
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
     BufferPoint, DisplayPoint, Editor, EditorState, GutterDecoration, GutterDecorationCollection,
     LineDecoration, LineDecorationCollection, LineDecorationProvider, RopeExt as _, TabSize,
+    TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
+};
 use readtree_core::{
     ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath,
     Settings, Watch, conflict_lines,
@@ -46,11 +51,17 @@ const SETTLE: Duration = Duration::from_millis(100);
 /// How much one press of an arrow key moves the divider between the panels.
 const DIVIDER_STEP: Pixels = px(20.);
 
+/// Of the side panel, until the person changes it.
+const SIDE_WIDTH: Pixels = px(296.);
+
 /// A file or folder already listed. Its place in `ProjectView::nodes` is its id in the tree.
 struct Node {
     entry: Entry,
     expanded: bool,
     children: Option<Result<Vec<usize>, Error>>,
+    /// For each folder above it, from the outside in, if something else comes after in that folder. The
+    /// lines of the tree need it. The folder of the project has no line.
+    more: Vec<bool>,
 }
 
 /// The folder of the project.
@@ -124,6 +135,8 @@ struct FileTab {
     changed_lines: Vec<Range<usize>>,
     /// Marks them next to the numbers of the editor.
     changed_marks: Option<GutterDecorationCollection>,
+    /// The result of the search that opened the file.
+    found_mark: Option<TextDecorationCollection>,
     /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
@@ -152,6 +165,7 @@ impl FileTab {
             marks: None,
             changed_lines: vec![],
             changed_marks: None,
+            found_mark: None,
             scroll: None,
             opening: Task::ready(()),
             diff_old: false,
@@ -329,6 +343,7 @@ impl ProjectView {
             },
             expanded: true,
             children: None,
+            more: vec![],
         };
         let settings = core.settings();
         let tab = |path| FileTab::new(path, None, settings.clone());
@@ -727,6 +742,7 @@ impl ProjectView {
             entry,
             expanded,
             children,
+            ..
         } = &self.nodes[ix];
         // One without children may be loading a list that is already old.
         if (children.is_some() || *expanded) && changes.in_folder(&entry.path) {
@@ -982,6 +998,7 @@ impl ProjectView {
                                 entry,
                                 expanded: false,
                                 children: None,
+                                more: vec![],
                             });
                             self.nodes.len() - 1
                         }
@@ -1000,6 +1017,7 @@ impl ProjectView {
     }
 
     fn refresh_tree(&mut self, cx: &mut Context<Self>) {
+        self.find_lines(0);
         let items = self.items(0);
         self.tree.update(cx, |tree, cx| {
             let (selected, at) = (tree.selected_item().cloned(), tree.selected_index());
@@ -1012,6 +1030,20 @@ impl ProjectView {
             }
         });
         cx.notify();
+    }
+
+    fn find_lines(&mut self, ix: usize) {
+        let Some(Ok(children)) = self.nodes[ix].children.clone() else {
+            return;
+        };
+        for (place, &child) in children.iter().enumerate() {
+            let mut more = self.nodes[ix].more.clone();
+            if ix != 0 {
+                more.push(place + 1 < children.len());
+            }
+            self.nodes[child].more = more;
+            self.find_lines(child);
+        }
     }
 
     fn items(&self, ix: usize) -> Vec<TreeItem> {
@@ -1074,7 +1106,8 @@ impl ProjectView {
         if let Some(state) = self.text().cloned()
             && let Some(place) = self.tabs[self.front].place.take()
         {
-            go_to_place(state, place, window);
+            let mark = self.tabs[self.front].found_mark.clone();
+            go_to_place(state, mark, place, window);
         }
         if let Some(document) = self.document().cloned()
             && let Some(section) = self.tabs[self.front].section.take()
@@ -1358,6 +1391,9 @@ impl ProjectView {
                         .default_value(text)
                 });
                 show_first_match(&state, cx);
+                tab.found_mark = Some(state.update(cx, |state, cx| {
+                    state.create_decorations_collection(vec![], cx)
+                }));
                 *shown = Shown::File(state, None);
             }
             (shown, Err(e)) => *shown = Shown::Problem(e),
@@ -1373,32 +1409,57 @@ impl ProjectView {
         entry: &TreeEntry,
         selected: bool,
         view: Entity<Self>,
+        focused: bool,
         cx: &App,
     ) -> ListItem {
         let muted = cx.theme().muted_foreground;
-        let indent = px(8. + 14. * entry.depth() as f32);
-        let row = ListItem::new(ix).selected(selected).pl(indent).py_0p5();
-        let label = div().truncate().text_sm().child(entry.item().label.clone());
+        let indent = px(tree_icon(entry.depth()));
+        let row = ListItem::new(ix)
+            .selected(selected)
+            .when(selected && focused, |row| row.shadow(inner_ring(cx)))
+            .py_0()
+            .px_0()
+            .rounded(px(9.));
+        // The lines go from the top to the bottom of the row, to meet the ones of the next.
+        let line = h_flex().relative().h(px(32.)).pl(indent).pr_2().gap_2();
+        let label = div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(13.5))
+            .child(entry.item().label.clone());
         let Some(node_ix) = node_index(&entry.item().id) else {
-            return row.child(label.italic().text_color(muted));
+            return row.child(line.child(label.italic().text_color(muted)));
         };
-        let entry_shown = &self.nodes[node_ix].entry;
+        let node = &self.nodes[node_ix];
+        let line = line.children(branches(&node.more, cx));
+        let entry_shown = &node.entry;
+        let (file_icon, file_color) = icons::of(&entry_shown.name, cx.theme());
         let (icon, note) = match entry_shown.kind {
-            Kind::Folder if entry.is_expanded() => (IconName::FolderOpen, None),
-            Kind::Folder => (IconName::Folder, None),
-            Kind::File | Kind::Special => (IconName::File, None),
-            Kind::LinkToFile => (IconName::File, Some(text::link())),
-            Kind::LinkToFolder => (IconName::Folder, Some(text::link())),
-            Kind::LinkOutside => (IconName::ExternalLink, Some(text::link_outside())),
-            Kind::LinkBroken => (IconName::TriangleAlert, Some(text::link_broken())),
+            Kind::Folder if entry.is_expanded() => (Icon::new(IconName::FolderOpen), None),
+            Kind::Folder => (Icon::new(IconName::Folder), None),
+            Kind::File | Kind::Special => (Icon::new(file_icon), None),
+            Kind::LinkToFile => (Icon::new(file_icon), Some(text::link())),
+            Kind::LinkToFolder => (Icon::new(IconName::Folder), Some(text::link())),
+            Kind::LinkOutside => (
+                Icon::new(IconName::ExternalLink),
+                Some(text::link_outside()),
+            ),
+            Kind::LinkBroken => (
+                Icon::new(IconName::TriangleAlert),
+                Some(text::link_broken()),
+            ),
         };
         let note = note.map(|n| div().flex_none().text_xs().text_color(muted).child(n));
+        let color = match entry_shown.kind {
+            _ if entry_shown.ignored => muted,
+            Kind::Folder | Kind::LinkToFolder => cx.theme().blue,
+            Kind::LinkOutside | Kind::LinkBroken => cx.theme().foreground,
+            _ => file_color,
+        };
         row.child(
-            h_flex()
-                .gap_1p5()
-                .when(entry_shown.ignored, |row| row.text_color(muted))
-                .child(Icon::new(icon).size_4())
-                .child(label)
+            line.when(entry_shown.ignored, |row| row.text_color(muted))
+                .child(icon.size_4().flex_none().text_color(color))
+                .child(label.when(selected, |label| label.font_semibold()))
                 .children(note),
         )
         .on_click(move |_, window, cx| {
@@ -1406,8 +1467,9 @@ impl ProjectView {
         })
     }
 
-    fn tab_bar(&self, cx: &Context<Self>) -> TabBar {
+    fn tab_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         let names: Vec<_> = self.tabs.iter().map(|t| t.path.name()).collect();
+        let muted = cx.theme().muted_foreground;
         let tab = |(ix, tab): (usize, &FileTab)| {
             let (name, path) = (&names[ix], tab.path.to_string());
             // Not the changes of the same file.
@@ -1425,32 +1487,76 @@ impl ProjectView {
                 Some(group) => text::changes_of(&label, group),
                 None => label,
             };
+            let front = self.front == ix;
             // Ctrl+W is the one for the keyboard, so Tab does not stop at each of these.
-            let close = Button::new("close")
+            let close = Button::new(("close", ix))
                 .ghost()
-                .xsmall()
+                .size(px(20.))
+                .p_0()
+                .rounded(px(6.))
                 .tab_stop(false)
-                .icon(IconName::Close)
+                .child(Icon::new(IconName::Close).size(px(13.)).text_color(muted))
                 .tooltip(text::close_file(&label))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     // Or the click would also go to the tab under the button.
                     cx.stop_propagation();
                     this.close_tab(ix, window, cx)
                 }));
-            Tab::new()
-                .label(label)
-                .suffix(div().pr_1().child(close))
+            let rest = label.strip_prefix(&**name).unwrap_or("").to_string();
+            let ring = inner_ring(cx);
+            Tab::new(ix)
+                .selected(front)
+                .accessibility_label(label)
+                .set_position(ix + 1, self.tabs.len())
+                .flex_none()
+                .max_w(px(240.))
+                .h(px(34.))
+                .pl_3()
+                .pr_1p5()
+                .gap_2()
+                .rounded(px(10.))
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .map(|tab| match front {
+                    true => tab.bg(cx.theme().muted),
+                    false => tab
+                        .text_color(muted)
+                        .hover(|tab| tab.text_color(cx.theme().foreground)),
+                })
+                .focus_visible(move |tab| tab.shadow(ring))
+                .child(icons::file(name, cx.theme()))
+                .child(
+                    h_flex()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .when(front, |name| name.font_semibold())
+                                .child(name.clone()),
+                        )
+                        .when(!rest.is_empty(), |tab| {
+                            let rest = rest.trim_start().to_string();
+                            tab.child(div().flex_none().text_color(muted).child(rest))
+                        }),
+                )
+                .child(close)
                 .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.bring(ix, window, cx);
+                    this.focus_content(window, cx);
+                }))
         };
-        TabBar::new("tabs")
-            .max_width(px(240.))
+        Tabs::new("tabs")
+            .flex()
+            .flex_none()
+            .gap_1()
+            .px_2()
+            .pt_2()
+            .overflow_x_scroll()
             .track_scroll(&self.tabs_scroll)
-            .selected_index(self.front)
             .children(self.tabs.iter().enumerate().map(tab))
-            .on_click(cx.listener(|this, &ix: &usize, window, cx| {
-                this.bring(ix, window, cx);
-                this.focus_content(window, cx);
-            }))
     }
 
     /// What shows without the folder.
@@ -1588,7 +1694,7 @@ impl ProjectView {
                             file.child(banner(Alert::info("not-wrapped", text::not_wrapped()), cx))
                         })
                         .child(
-                            div().flex_1().min_h_0().child(
+                            div().flex_1().min_h_0().pt(px(2.)).px_2().child(
                                 Editor::new(state)
                                     .readonly(true)
                                     .appearance(false)
@@ -1726,20 +1832,33 @@ fn replace_text(
 }
 
 /// Scrolls to a result and highlights it. The file may have changed after the search.
-fn go_to_place(state: Entity<EditorState>, place: Place, window: &mut Window) {
+fn go_to_place(
+    state: Entity<EditorState>,
+    mark: Option<TextDecorationCollection>,
+    place: Place,
+    window: &mut Window,
+) {
     // The editor only scrolls after it is drawn once.
     after_drawing(window, move |window, cx| {
         let keep = window.focused(cx);
-        let start = state.update(cx, |state, cx| {
+        let (start, found) = state.update(cx, |state, cx| {
             let size = state.text().len();
             let line = state.text().line_start_offset(place.line).min(size);
             let [start, end] = [place.columns.start, place.columns.end].map(|c| line + c);
             // This scrolls, and also takes the keyboard.
             let cursor = state.text().offset_to_position(start.min(size));
             state.set_cursor_position(cursor, window, cx);
-            state.set_selected_range(start.min(size)..end.min(size), cx);
-            start
+            let found = start.min(size)..end.min(size);
+            state.set_selected_range(found.clone(), cx);
+            (start, found)
         });
+        if let Some(mark) = mark {
+            let style = HighlightStyle {
+                background_color: Some(cx.theme().warning.opacity(0.4)),
+                ..Default::default()
+            };
+            mark.set(vec![TextDecoration::new(found, style)], cx);
+        }
         if let Some(keep) = keep {
             keep.focus(window, cx);
         }
@@ -1793,6 +1912,43 @@ fn show_first_match(state: &Entity<EditorState>, cx: &mut App) {
     .detach();
 }
 
+/// The one of GPUI Kit is always there, next to the edge of the sheet. This comes only with the mouse.
+fn divider(handle: &ResizeHandleContext, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let color = match handle.state() {
+        ResizeHandleState::Idle => gpui::transparent_black(),
+        _ => cx.theme().ring,
+    };
+    let line = div().flex_none().w(px(1.)).h_full().bg(color);
+    Some(line.into_any_element())
+}
+
+/// Where the icon of a row of the tree starts. The first folder gives more room to its lines than the
+/// ones in it, or a deep project would leave none for the names.
+fn tree_icon(depth: usize) -> f32 {
+    match depth {
+        0 => 10.,
+        _ => 47. + 24. * (depth - 1) as f32,
+    }
+}
+
+/// The lines from the folders above to a row, like the ones in the icon of the app.
+fn branches(more: &[bool], cx: &App) -> impl Iterator<Item = gpui::Div> {
+    let color = cx.theme().sidebar_border;
+    // From the middle of the icon of the folder.
+    let line = move |level: usize| {
+        let line = div().absolute().top_0().border_color(color).border_l_2();
+        line.left(px(tree_icon(level) + 7.))
+    };
+    let last = more.len().checked_sub(1);
+    let down = more.iter().enumerate().filter(|(_, more)| **more);
+    let down = down.map(move |(level, _)| line(level).h_full());
+    let turn = last.map(|level| {
+        let width = tree_icon(level + 1) - tree_icon(level) - 13.;
+        line(level).h(relative(0.5)).w(px(width.min(14.)))
+    });
+    down.chain(turn.map(|turn| turn.border_b_2().rounded_bl(px(9.))))
+}
+
 /// Rows that only show a message have no node.
 fn node_index(id: &SharedString) -> Option<usize> {
     id.parse().ok()
@@ -1802,6 +1958,7 @@ impl Render for ProjectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Folder::Missing { why, again } = &self.folder {
             let missing = self.missing(why, *again, cx);
+            let missing = sheet(cx).child(missing);
             return div().size_full().track_focus(&self.focus).child(missing);
         }
         let view = cx.entity();
@@ -1811,60 +1968,113 @@ impl Render for ProjectView {
             true => cx.theme().ring,
             false => gpui::transparent_black(),
         };
-        let tree_ring = ring(self.tree.focus_handle(cx).is_focused(window));
+        let tree_focused =
+            self.tree.focus_handle(cx).is_focused(window) && window.last_input_was_keyboard();
+        let nothing_selected = self.tree.read(cx).selected_index().is_none();
         let content_focus = self.content_focus(cx);
         let file_ring = ring(content_focus != self.content && content_focus.is_focused(window));
         let divider_ring = ring(self.divider.is_focused(window));
+        // Without room for everything, the name of the file and the other buttons stay.
+        let side = match self.side_hidden {
+            true => px(0.),
+            false => self
+                .panels
+                .read(cx)
+                .sizes()
+                .first()
+                .copied()
+                .unwrap_or(SIDE_WIDTH),
+        };
+        let roomy = window.viewport_size().width - side >= px(700.);
         let bar = self.tabs.get(self.front).map(|tab| {
-            let path = div().flex_1().min_w_0().truncate();
+            let (name, full) = (tab.path.name(), tab.path.to_string());
+            let folder = full.strip_suffix(&name).unwrap_or("");
+            let folder = folder.trim_end_matches('/').to_string();
+            let muted = cx.theme().muted_foreground;
+            let path = h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1p5()
+                .when(roomy && !folder.is_empty(), |path| {
+                    path.child(div().min_w_0().truncate().text_color(muted).child(folder))
+                        .child(
+                            Icon::new(IconName::ChevronRight)
+                                .size(px(13.))
+                                .flex_none()
+                                .text_color(muted),
+                        )
+                })
+                .child(div().min_w_0().truncate().font_semibold().child(name));
             h_flex()
-                .px_3()
-                .min_h(px(36.))
-                .gap_2()
-                .text_sm()
+                .flex_none()
+                .pl_5()
+                .pr_3()
+                .h(px(52.))
+                .gap(px(10.))
+                .text_size(px(13.5))
                 .border_b_1()
                 .border_color(border)
-                .child(path.child(tab.path.to_string()))
+                .child(path)
+                .children(
+                    self.diff()
+                        .filter(|diff| roomy && diff.has_lines())
+                        .map(|diff| {
+                            // F7 is the one for the keyboard, so Tab does not stop here.
+                            let go =
+                                |id: &'static str, icon| icon_button(id, icon, cx).tab_stop(false);
+                            h_flex()
+                                .flex_none()
+                                .child(div().pr(px(10.)).child(diff.amount(cx)))
+                                .child(
+                                    go("previous-change", IconName::ArrowUp)
+                                        .tooltip_with_action(
+                                            text::previous_change(),
+                                            &PreviousChange,
+                                            None,
+                                        )
+                                        .on_click(|_, window, cx| {
+                                            window.dispatch_action(Box::new(PreviousChange), cx)
+                                        }),
+                                )
+                                .child(
+                                    go("next-change", IconName::ArrowDown)
+                                        .tooltip_with_action(text::next_change(), &NextChange, None)
+                                        .on_click(|_, window, cx| {
+                                            window.dispatch_action(Box::new(NextChange), cx)
+                                        }),
+                                )
+                        }),
+                )
                 .children(tab.document.as_ref().map(|_| {
-                    TabBar::new("reading")
-                        .segmented()
-                        .small()
-                        .selected_index(usize::from(!tab.reads(&self.core.settings())))
-                        .children(
-                            [text::reading(), text::source()].map(|name| Tab::new().label(name)),
-                        )
-                        .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                            this.set_reading(*ix == 0, window, cx);
-                            this.focus_content(window, cx);
-                        }))
+                    let source = !tab.reads(&self.core.settings());
+                    let choose = cx.listener(|this, ix: &usize, window, cx| {
+                        this.set_reading(*ix == 0, window, cx);
+                        this.focus_content(window, cx);
+                    });
+                    let names = [text::reading(), text::source()];
+                    let behind = cx.theme().muted;
+                    segments("reading", names, Some(source.into()), behind, choose, cx)
                 }))
                 .children(self.diff().filter(|diff| diff.has_lines()).map(|diff| {
-                    TabBar::new("format")
-                        .segmented()
-                        .small()
-                        .selected_index(usize::from(diff.is_split(cx)))
-                        .children(
-                            [text::unified(), text::side_by_side()]
-                                .map(|name| Tab::new().label(name)),
-                        )
-                        .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                            let settings = this.core.settings();
-                            let tab = this.tabs.get_mut(this.front);
-                            if let Some(Shown::Diff(diff)) = tab.map(|tab| &mut tab.shown) {
-                                diff.set_split(*ix == 1, &settings, cx);
-                            }
-                            this.focus_content(window, cx);
-                        }))
+                    let split = diff.is_split(cx);
+                    let choose = cx.listener(|this, ix: &usize, window, cx| {
+                        let settings = this.core.settings();
+                        let tab = this.tabs.get_mut(this.front);
+                        if let Some(Shown::Diff(diff)) = tab.map(|tab| &mut tab.shown) {
+                            diff.set_split(*ix == 1, &settings, cx);
+                        }
+                        this.focus_content(window, cx);
+                    });
+                    let names = [text::unified(), text::side_by_side()];
+                    let behind = cx.theme().muted;
+                    segments("format", names, Some(split.into()), behind, choose, cx)
                 }))
                 .children(self.diff().filter(|diff| diff.has_file()).map(|_| {
                     let path = tab.path.clone();
                     let open = cx.listener(move |this, _, window, cx| {
                         this.open_file(path.clone(), None, true, window, cx)
                     });
-                    Button::new("view-file")
-                        .small()
-                        .label(text::view_file())
-                        .on_click(open)
+                    text_button("view-file", text::view_file(), cx).on_click(open)
                 }))
                 .when(
                     tab.group.is_none() && self.unstaged.contains(&tab.path),
@@ -1874,10 +2084,7 @@ impl Render for ProjectView {
                             this.open_diff(path.clone(), Group::Unstaged, true, window, cx)
                         });
                         bar.child(
-                            Button::new("view-changes")
-                                .small()
-                                .label(text::view_changes())
-                                .on_click(open),
+                            text_button("view-changes", text::view_changes(), cx).on_click(open),
                         )
                     },
                 )
@@ -1894,10 +2101,13 @@ impl Render for ProjectView {
                     .on_action(|_: &PreviousPanel, window, cx| window.focus_prev(cx))
                     .flex_1()
                     .min_h_0()
+                    // The corners of the sheet do not cut what is inside it.
+                    .mb_1p5()
                     .border_1()
                     .border_color(file_ring)
                     .child(self.content(cx)),
             );
+        let content = sheet(cx).child(content);
         let side = match self.side {
             Side::Search => div()
                 .size_full()
@@ -1909,35 +2119,35 @@ impl Render for ProjectView {
                 .id("files")
                 .aria_label(text::files())
                 .size_full()
-                .py_1()
-                .border_1()
-                .border_color(tree_ring)
+                .rounded(px(9.))
+                .when(tree_focused && nothing_selected, |list| {
+                    list.shadow(inner_ring(cx))
+                })
                 .capture_action(cx.listener(Self::on_confirm))
                 .child(
                     tree(&self.tree, move |ix, entry, selected, _, cx| {
-                        view.read(cx).row(ix, entry, selected, view.clone(), cx)
+                        view.read(cx)
+                            .row(ix, entry, selected, view.clone(), tree_focused, cx)
                     })
                     .size_full(),
                 )
                 .into_any_element(),
         };
-        let tabs = TabBar::new("side")
-            .segmented()
-            // In Portuguese the names are longer, and the panel gets narrower with the window.
-            .xsmall()
-            .selected_index(self.side as usize)
-            .children(Side::ALL.map(|(_, name)| Tab::new().label(name())))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.side = Side::ALL[*ix].0;
-                cx.notify();
-            }));
+        let choose = cx.listener(|this, ix: &usize, _, cx| {
+            this.side = Side::ALL[*ix].0;
+            cx.notify();
+        });
+        let names = Side::ALL.map(|(_, name)| name());
+        let behind = cx.theme().tab_bar_segmented;
+        let tabs = segments("side", names, Some(self.side as usize), behind, choose, cx);
         div().size_full().track_focus(&self.focus).child(
             h_resizable("panels")
                 .with_state(&self.panels)
+                .with_handle_appearance(Rc::new(divider))
                 .child(
                     resizable_panel()
                         .visible(!self.side_hidden)
-                        .size(px(280.))
+                        .size(SIDE_WIDTH)
                         .size_range(px(160.)..px(600.))
                         .child(
                             v_flex()
@@ -1957,8 +2167,8 @@ impl Render for ProjectView {
                                         .w(px(3.))
                                         .bg(divider_ring),
                                 )
-                                .child(div().p_2().pb_0().child(tabs))
-                                .child(div().flex_1().min_h_0().child(side)),
+                                .child(div().pt_1().pb_3().pl_1().pr_3().child(tabs.w_full()))
+                                .child(div().flex_1().min_h_0().pl_1().pr_3().child(side)),
                         ),
                 )
                 .child(resizable_panel().child(content)),

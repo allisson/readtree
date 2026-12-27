@@ -162,13 +162,13 @@ The reference command for G3 is `git --no-optional-locks status --porcelain=v2 -
 
 Untracked files show in the "Unstaged" group, with the type U.
 
-The footer shows the branch, `main, no commits yet` without commits, and `Detached at` with the first 7 characters of the hash in a detached HEAD. Without Git it shows nothing, and if the core cannot read the branch, it says so. The branch updates with each change in the project and when the window becomes active. **[Proposed]**
+The top bar shows the branch, next to the name of the project: `main, no commits yet` without commits, and `Detached at` with the first 7 characters of the hash in a detached HEAD. Without Git it shows nothing, and if the core cannot read the branch, it says so. The branch updates with each change in the project and when the window becomes active. **[Proposed]**
 
 Without Git, Changes says that the folder is not a repository and that its files can still be read. If the core cannot read the repository, it says so. Both follow the disk, like the branch. **[Proposed]**
 
 Each row of Changes has the name of the file, its folder and the letter of the type, which becomes the full name in the selected row. The arrows go through the groups, and Enter opens the diff, or the file if it is in conflict, and keeps the keyboard in the list. The app reads the list again after each change in the project, and then waits twice the time that it took, so that a build does not compete with it. **[Proposed]**
 
-The name of a Changes tab ends with `(changes)` or `(staged)`. The tab shows the unchanged lines around each change, and a button shows the others. In a file where the two versions have more than 5 MB together, only the 10 lines around each change are there, even when the settings ask for the whole file. The settings say how many lines show around each change and the format. A change there reaches the open tabs too, but a tab where the person chose Unified or Side by side stays with that choice. View file opens the file. The footer has the number of lines added and removed. F7 and Shift+F7 bring the next and the previous change to the top of the page, and after the last one comes the first. These tabs do not come back when the app opens again. **[Proposed]**
+The name of a Changes tab ends with `(changes)` or `(staged)`. The tab shows the unchanged lines around each change, and a button shows the others. In a file where the two versions have more than 5 MB together, only the 10 lines around each change are there, even when the settings ask for the whole file. The settings say how many lines show around each change and the format. A change there reaches the open tabs too, but a tab where the person chose Unified or Side by side stays with that choice. View file opens the file. The footer has the number of lines added and removed. Above the diff there are the same numbers and buttons for the previous and the next change, when the window has room for them. F7 and Shift+F7 bring the next and the previous change to the top of the page, and after the last one comes the first. These tabs do not come back when the app opens again. **[Proposed]**
 
 The diff on the screen updates when the file or the repository changes, and one in another tab updates when it comes to the screen. The page stays at the same line number, but the unchanged lines that the person expanded are collapsed again, and the selection is lost. If the file is now in conflict, the tab says so and offers View file. **[Proposed]**
 
@@ -223,14 +223,14 @@ Options other than language, font and theme are **[Proposed]**.
 | Diff | Format | Unified, side by side | Unified |
 | Diff | Lines around each change | 3, 10, whole file | 3 |
 
-- The settings take the place of the project on the screen, and the project comes back as it was. Ctrl+, and the button in the sidebar open and close them, and Esc closes them, from the top bar and the sidebar too. Going to a project also does. In the list of sections, the arrows open each one, and Page Up and Page Down scroll the shortcuts, which have nothing for Tab to stop at. **[Proposed]**
+- The settings take the place of the project on the screen, and the project comes back as it was. Ctrl+, and the button in the sidebar open and close them, and Esc closes them, from the top bar and the sidebar too. Going to a project also does. The top bar keeps showing the project. In the list of sections, the arrows open each one, and Page Up and Page Down scroll it, because the shortcuts have nothing for Tab to stop at. An option with a few values shows all of them, and each theme shows as a small window with its colors. **[Proposed]**
 - Restoring the defaults reaches every section and does not ask first. **[Proposed]**
 - To start empty, the projects of the last time become recent ones, without their tabs. **[Proposed]**
 - The app does not include or download fonts. The interface always uses the system font.
 - The typed name stays saved even if the font is uninstalled, and applies again when the font is back. The app may only notice it after it opens again.
 - The preview in Appearance shows some code and a sentence, each one in its font. **[Proposed]**
 - Suggesting installed fonts as the person types is a possible improvement, not required in v1. **[Proposed]**
-- A line is 1.3, 1.5 or 1.75 times the size of the text: compact, normal and relaxed. **[Proposed]**
+- A line of code is 1.45, 1.65 or 1.9 times the size of the text: compact, normal and relaxed. The text of a document is 1.5 px larger than the code, because it is easier to read. In a diff the height of a line is always 1.6, which GPUI Kit does not let the app change. **[Proposed]**
 - The text size changes the code and the documents, and not the rest of the interface. After a change of the size, the line height, the wrapping or the width of the tabs, the same text stays at the top of the page.
 - The theme button in the top bar goes through the three choices. From the system theme, the first click always changes the colors, and the third goes back to following the system.
 - In v1, shortcuts are listed for reference, in the last section, and cannot be changed. The list shows the keys that the app really uses on that system.
@@ -341,10 +341,11 @@ Decided on December 26, 2026. The scripts are in `packaging`, and each one runs 
 The prototype is the reference for behavior. Visuals and wording can still change. Its source is in `docs/prototype`, copied on December 24, 2026 from a Claude design artifact. It needs the runtime of that artifact (`support.js`), which is not in the repository, so the files do not open by themselves. [Pictures of every screen](prototype/README.md) are next to the source.
 
 - **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update, which is the one when the app opens if the project has not been on the screen since), the open project button and, at the bottom, the settings. The icon is the first letter of the name, on a color that no other open project has while there are up to six. A file that is both staged and unstaged counts once, no number shows without changes, and above 99 it shows "99+". The name shows on hover and on focus, with the exact number. Ctrl+1 to Ctrl+9 follow the order of the sidebar.
-- **Top bar:** current project, with a button to close it, go to file, text size and theme.
+- **Look [Proposed]:** the content is a sheet with round corners above a blue-gray ground, where the bars and the side panel are. The blue and the lines of the file tree come from the icon of the app. A file has an icon for its type, whose color only helps the shape. A result of the search stays marked in the file that it opens. The keyboard shows where it is on the selected row of a list, or around the list without one. Without an open project, the mark of the app shows next to the recent ones when the window is at least 900 px wide.
+- **Top bar:** current project, whose name opens a menu to open another one or close it, the branch, go to file, text size and theme. It takes the place of the title bar of the system, so an empty part of it moves the window, and two clicks there do what the system does with a title bar. On Windows and Linux it has the buttons of the window too. If a Linux desktop insists on its own title bar, both show.
 - **Side panel:** switches between Files, Changes and Search, and can be hidden.
 - **Main area:** tabs, file path, actions for the type of content, and the content itself.
-- **Footer:** project, branch, language or diff summary, and "Read-only".
+- **Footer:** diff summary, notices and "Read-only".
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
 - **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`. `assets/icon.icns` and `assets/icon.ico` are made from it and have to be made again when it changes.

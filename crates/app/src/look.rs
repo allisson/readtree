@@ -1,0 +1,172 @@
+//! The pieces that every screen shares, with one size and one shape (docs/spec.md, section 8).
+
+use gpui::prelude::*;
+use gpui::{
+    App, Background, BoxShadow, ElementId, FontWeight, Hsla, Pixels, SharedString, Window, div,
+    linear_color_stop, linear_gradient, point, px,
+};
+use gpui_kit::base::{Tab, Tabs};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
+use std::rc::Rc;
+
+/// Between the regular and the semibold.
+pub const MEDIUM: FontWeight = FontWeight(550.);
+
+/// Behind everything, from the top of the window to the bottom.
+pub fn ground(cx: &App) -> Background {
+    let theme = cx.theme();
+    let stops = [(theme.sidebar, 0.), (theme.status_bar, 1.)];
+    let [top, bottom] = stops.map(|(color, at)| linear_color_stop(color, at));
+    linear_gradient(180., top, bottom)
+}
+
+fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset,
+    }
+}
+
+/// Where the content is, above the ground of the window.
+pub fn sheet(cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    let shadows = match theme.is_dark() {
+        true => vec![
+            shadow(theme.input, 1., 0., 0., true),
+            shadow(gpui::black().opacity(0.45), 18., 40., 0., false),
+        ],
+        false => vec![
+            shadow(theme.foreground.opacity(0.06), 0., 0., 1., false),
+            shadow(theme.primary.opacity(0.13), 14., 32., 0., false),
+        ],
+    };
+    div()
+        .size_full()
+        .rounded(px(16.))
+        .bg(theme.background)
+        .shadow(shadows)
+}
+
+/// The ring of a tab with the keyboard, inside it so that nothing cuts it.
+pub fn inner_ring(cx: &App) -> Vec<BoxShadow> {
+    vec![shadow(cx.theme().ring, 0., 0., 2., true)]
+}
+
+/// A choice among a few, all on the screen. `on_choose` gets the place of the new one.
+pub fn segments(
+    id: impl Into<ElementId>,
+    names: impl IntoIterator<Item = &'static str>,
+    chosen: Option<usize>,
+    behind: Hsla,
+    on_choose: impl Fn(&usize, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Tabs {
+    let theme = cx.theme();
+    let on_choose = Rc::new(on_choose);
+    let names: Vec<_> = names.into_iter().collect();
+    let all = names.len();
+    let one = |(ix, name): (usize, &'static str)| {
+        let on_choose = on_choose.clone();
+        let ring = inner_ring(cx);
+        let front = theme.tab_active_foreground;
+        Tab::new(ix)
+            .selected(chosen == Some(ix))
+            .accessibility_label(name)
+            .set_position(ix + 1, all)
+            .on_click(move |_, window, cx| on_choose(&ix, window, cx))
+            .flex_1()
+            .h(px(28.))
+            .px_3()
+            .rounded(px(8.))
+            .text_size(px(13.))
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .map(|tab| match chosen == Some(ix) {
+                true => tab
+                    .bg(theme.tab_active)
+                    .text_color(front)
+                    .font_semibold()
+                    .shadow_sm(),
+                false => tab
+                    .text_color(theme.muted_foreground)
+                    .hover(|tab| tab.text_color(front)),
+            })
+            .focus_visible(move |tab| tab.shadow(ring))
+            .child(name)
+    };
+    Tabs::new(id)
+        .flex()
+        .flex_none()
+        .gap(px(2.))
+        .p(px(3.))
+        .rounded(px(11.))
+        .bg(behind)
+        .children(names.into_iter().enumerate().map(one))
+}
+
+/// A button with only an icon. It needs a tooltip or a label.
+pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<Icon>, cx: &App) -> Button {
+    let color = cx.theme().muted_foreground;
+    Button::new(id)
+        .ghost()
+        .size(px(32.))
+        .p_0()
+        .rounded(px(9.))
+        .child(icon.into().size(px(17.)).text_color(color))
+}
+
+/// A button with a border and a text.
+pub fn text_button(id: impl Into<ElementId>, name: &'static str, cx: &App) -> Button {
+    Button::new(id)
+        .ghost()
+        .flex_none()
+        .h(px(34.))
+        .px(px(14.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(cx.theme().border)
+        .accessibility_label(name)
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(MEDIUM)
+                .text_color(cx.theme().foreground)
+                .child(name),
+        )
+}
+
+/// The drawing of a key.
+pub fn key(name: impl Into<SharedString>, cx: &App) -> gpui::Div {
+    key_style(div(), cx).child(name.into())
+}
+
+pub fn key_style<T: Styled>(key: T, cx: &App) -> T {
+    let theme = cx.theme();
+    key.flex_none()
+        .px_1p5()
+        .py(px(1.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.muted)
+        .text_size(px(11.))
+        .line_height(px(14.))
+        .text_color(theme.muted_foreground)
+}
+
+/// The square of a project, with its letter.
+pub fn tile(letter: String, color: Hsla, size: Pixels, radius: Pixels) -> gpui::Div {
+    h_flex()
+        .flex_none()
+        .size(size)
+        .justify_center()
+        .rounded(radius)
+        .bg(color)
+        .text_color(gpui::white())
+        .font_semibold()
+        .child(letter)
+}

@@ -1,18 +1,22 @@
 //! Search the project (docs/spec.md, C8): the term and the results, in the side panel.
 
+use crate::icons::IconName;
+use crate::look::{icon_button, inner_ring};
 use crate::{
+    changes, icons,
     project::{Place, ProjectView},
     text,
 };
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, Focusable as _, HighlightStyle, SharedString, StyledText, Subscription,
-    Task, WeakEntity, Window, div, px,
+    App, Context, Entity, Focusable as _, SharedString, Subscription, Task, WeakEntity, Window,
+    div, px,
 };
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, Selectable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IndexPath, Selectable as _, StyledExt as _, h_flex, v_flex,
+};
 use readtree_core::{Core, Found, Progress, ProjectId};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,6 +43,8 @@ pub struct SearchPanel {
 struct Results {
     found: Vec<Found>,
     selected: Option<IndexPath>,
+    /// The person is using the list from the keyboard.
+    focused: bool,
 }
 
 impl SearchPanel {
@@ -54,6 +60,7 @@ impl SearchPanel {
             let empty = Results {
                 found: vec![],
                 selected: None,
+                focused: false,
             };
             ListState::new(empty, window, cx)
         });
@@ -190,16 +197,27 @@ impl ListDelegate for Results {
         let muted = cx.theme().muted_foreground;
         Some(
             h_flex()
-                .px_3()
-                .pt_2()
-                .pb_0p5()
-                .gap_1p5()
-                .text_sm()
-                .child(div().flex_none().child(name))
-                .child(div().truncate().text_color(muted).child(folder))
+                .px(px(10.))
+                // Away from the file above. GPUI Kit gives the same height to all.
+                .pt(px(18.))
+                .pb_1p5()
+                .gap_2()
+                .text_size(px(13.))
+                .line_height(px(16.))
+                .child(icons::file(&name, cx.theme()))
+                .child(div().flex_none().font_semibold().child(name))
+                .child(
+                    div()
+                        .flex_1()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child(folder),
+                )
                 .child(
                     div()
                         .flex_none()
+                        .text_size(px(12.))
                         .text_color(muted)
                         .child(file.hits.len().to_string()),
                 ),
@@ -214,32 +232,31 @@ impl ListDelegate for Results {
     ) -> Option<ListItem> {
         let hit = self.found.get(at.section)?.hits.get(at.row)?;
         let theme = cx.theme();
-        let mark = HighlightStyle {
-            background_color: Some(theme.warning.opacity(0.4)),
-            ..Default::default()
-        };
-        let excerpt =
-            StyledText::new(hit.excerpt.clone()).with_highlights([(hit.marked.clone(), mark)]);
+        let (before, rest) = hit.excerpt.split_at(hit.marked.start);
+        let (marked, after) = rest.split_at(hit.marked.len());
+        let marked = div()
+            .flex_none()
+            .rounded(px(3.))
+            .line_height(px(16.))
+            .bg(theme.warning.opacity(0.4))
+            .child(marked.to_string());
+        let number = div()
+            .flex_none()
+            .min_w(px(20.))
+            .text_right()
+            .text_color(theme.muted_foreground)
+            .child((hit.line + 1).to_string());
         Some(
-            ListItem::new(at)
-                .selected(self.selected == Some(at))
-                .px_3()
-                .py_0p5()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .text_xs()
-                        .font_family(theme.mono_font_family.clone())
-                        .child(
-                            div()
-                                .flex_none()
-                                .min_w(px(28.))
-                                .text_right()
-                                .text_color(theme.muted_foreground)
-                                .child((hit.line + 1).to_string()),
-                        )
-                        .child(div().truncate().child(excerpt)),
-                ),
+            changes::row(at, self.selected == Some(at), self.focused, cx).child(
+                h_flex()
+                    .h(px(28.))
+                    .text_size(px(12.))
+                    .font_family(theme.mono_font_family.clone())
+                    .child(number.mr(px(10.)))
+                    .child(div().flex_none().child(before.to_string()))
+                    .child(marked)
+                    .child(div().min_w_0().truncate().child(after.to_string())),
+            ),
         )
     }
 
@@ -270,41 +287,53 @@ impl ListDelegate for Results {
 
 impl Render for SearchPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.results.focus_handle(cx).is_focused(window);
-        let ring = match focused && window.last_input_was_keyboard() {
-            true => cx.theme().ring,
-            false => gpui::transparent_black(),
-        };
+        let focused = changes::is_focused(&self.results, window, cx);
+        let nothing_selected = self.results.update(cx, |list, _| {
+            let results = list.delegate_mut();
+            results.focused = focused;
+            results.selected.is_none()
+        });
         let status = self.progress.as_ref().map(text::progress);
         v_flex()
             .size_full()
             .child(
-                h_flex()
-                    .p_2()
-                    .gap_1()
-                    .child(
-                        Input::new(&self.term)
-                            .aria_label(text::search_term())
-                            .cleanable(true),
-                    )
-                    .child(
-                        Button::new("match-case")
-                            .ghost()
-                            .label(text::MATCH_CASE_LABEL)
-                            .tooltip(text::match_case())
-                            .toggled(self.match_case)
-                            .selected(self.match_case)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.match_case = !this.match_case;
-                                this.search(window, cx);
-                            })),
-                    ),
+                // `Input` has another `h`, only for one with many lines.
+                Styled::h(
+                    Input::new(&self.term)
+                        .aria_label(text::search_term())
+                        .pl_3()
+                        .pr(px(5.))
+                        .rounded(px(11.))
+                        .border(px(1.5))
+                        .bg(cx.theme().background)
+                        .text_size(px(14.))
+                        .prefix(
+                            Icon::new(IconName::Search)
+                                .size(px(15.))
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .suffix(
+                            icon_button("match-case", IconName::CaseSensitive, cx)
+                                .size(px(28.))
+                                .rounded(px(8.))
+                                .accessibility_label(text::MATCH_CASE_LABEL)
+                                .tooltip(text::match_case())
+                                .toggled(self.match_case)
+                                .selected(self.match_case)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.match_case = !this.match_case;
+                                    this.search(window, cx);
+                                })),
+                        ),
+                    px(38.),
+                ),
             )
             .children(status.map(|status| {
                 div()
-                    .px_3()
-                    .pb_2()
-                    .text_xs()
+                    .px(px(10.))
+                    .pt_3()
+                    .text_size(px(12.))
+                    .line_height(px(15.))
                     .text_color(cx.theme().muted_foreground)
                     .child(status)
             }))
@@ -312,8 +341,10 @@ impl Render for SearchPanel {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .border_1()
-                    .border_color(ring)
+                    .rounded(px(9.))
+                    .when(focused && nothing_selected, |list| {
+                        list.shadow(inner_ring(cx))
+                    })
                     .child(List::new(&self.results).size_full()),
             )
     }

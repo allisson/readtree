@@ -1,24 +1,26 @@
 //! The window: the projects in the sidebar, the top bar and the footer.
 
 use crate::go_to::GoTo;
-use crate::project::{ProjectView, after_drawing, message};
+use crate::look::{MEDIUM, ground, icon_button, key_style, sheet, tile};
+use crate::project::ProjectView;
 use crate::settings::{FONTS, TypedFonts};
-use crate::{picker, settings, text};
+use crate::{icons, picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable as _, Menu, MenuItem, Role, Subscription,
-    Window, actions, deferred, div, px, rgb,
+    Action, App, Context, Entity, FocusHandle, Menu, MenuItem, Role, Subscription, Window, actions,
+    deferred, div, px, relative, rgb,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::TypographyTokens;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::kbd::Kbd;
+use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::resizable::ResizableState;
-use gpui_kit::component::setting::SettingsState;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Placement, Selectable as _, Sizable as _, Theme, ThemeMode,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Placement, StyledExt as _, Theme,
+    ThemeMode, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use readtree_core::{
     Core, Error, Given, Language, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES,
@@ -49,7 +51,7 @@ actions!(
 );
 
 /// White is readable on all of them, in both themes.
-pub const COLORS: [u32; 6] = [0x1d5c8a, 0x8a3a5e, 0x59651c, 0x8f3f12, 0x2f6660, 0x5b4a8a];
+pub const COLORS: [u32; 6] = [0x1f6aa5, 0x8a3f7c, 0x2d7358, 0x8f3f12, 0x59651c, 0x5b4a8a];
 
 /// Goes to a project by its place in the sidebar, from zero.
 #[derive(Clone, PartialEq, Action)]
@@ -66,7 +68,7 @@ pub struct Main {
     go_to: Entity<GoTo>,
     /// The settings are on the screen, in place of the project.
     in_settings: bool,
-    settings: Entity<SettingsState>,
+    pub settings: settings::Place,
     typed_fonts: TypedFonts,
     panels: Entity<ResizableState>,
     /// Why the last change of the settings or of the session was not saved.
@@ -104,7 +106,10 @@ impl Main {
             let lost = cx.on_focus_lost(window, Self::on_focus_lost);
             let typed_fonts = FONTS.map(|(_, font)| {
                 let name = std::mem::take(font(&mut core.settings()));
-                cx.new(|cx| InputState::new(window, cx).default_value(name))
+                cx.new(|cx| {
+                    let input = InputState::new(window, cx).placeholder(text::system_font());
+                    input.default_value(name)
+                })
             });
             let [code, document] = std::array::from_fn(|ix| {
                 let typed = move |this: &mut Self,
@@ -127,7 +132,7 @@ impl Main {
                 active: None,
                 problem: None,
                 in_settings: false,
-                settings: cx.new(|cx| SettingsState::new(window, cx)),
+                settings: settings::Place::new(cx),
                 typed_fonts,
                 panels: cx.new(|_| ResizableState::default()),
                 not_saved: None,
@@ -247,16 +252,7 @@ impl Main {
             return self.enter(window, cx);
         }
         self.leave(window, cx);
-        self.focus.focus(window, cx);
-        let this = cx.weak_entity();
-        // The list of sections takes the keyboard only after it is drawn once.
-        after_drawing(window, move |window, cx| {
-            let _ = this.update(cx, |this, cx| {
-                if this.in_settings && this.focus.is_focused(window) {
-                    this.settings.focus_handle(cx).focus(window, cx);
-                }
-            });
-        });
+        self.settings.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -267,7 +263,7 @@ impl Main {
             return;
         }
         match self.active().cloned() {
-            _ if self.in_settings => self.settings.focus_handle(cx).focus(window, cx),
+            _ if self.in_settings => self.settings.focus.focus(window, cx),
             Some(project) => project.update(cx, |p, cx| p.take_keyboard(window, cx)),
             None => self.focus.focus(window, cx),
         }
@@ -308,7 +304,7 @@ impl Main {
         }
         let state = cx.new(|cx| CommandState::new(window, cx));
         let (core, this, list) = (self.core.clone(), cx.weak_entity(), state.clone());
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let item = |&id: &ProjectId| {
                 let (name, folder) = (core.name(id), core.folder(id));
                 let item = CommandItem::new().label(name.clone());
@@ -318,6 +314,8 @@ impl Main {
             let (this, ids) = (this.clone(), recent.clone());
             let command = Command::new(&list)
                 .bordered(false)
+                // Or its corners would show around the ones of the dialog.
+                .rounded(cx.theme().radius_lg)
                 .placeholder(text::find_recent())
                 .empty(|_, _, _| div().p_4().child(text::no_recent_found()))
                 .group(CommandGroup::new().item(CommandItem::new().label(text::choose_folder())))
@@ -396,6 +394,7 @@ impl Main {
     fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
         self.go_to.update(cx, |go_to, _| go_to.stop());
+        self.in_settings = false;
         self.projects.remove(ix);
         self.active = self.projects.len().checked_sub(1).map(|last| ix.min(last));
         self.enter(window, cx);
@@ -432,6 +431,11 @@ impl Main {
         if apply_settings(&self.core.settings(), window, cx) {
             for project in &self.projects {
                 project.update(cx, |project, cx| project.use_language(window, cx));
+            }
+            for input in &self.typed_fonts {
+                input.update(cx, |input, cx| {
+                    input.set_placeholder(text::system_font(), window, cx)
+                });
             }
         }
     }
@@ -478,8 +482,8 @@ impl Main {
         self.change_settings(change, window, cx);
     }
 
-    fn top_bar(&self, window: &Window, cx: &Context<Self>) -> gpui::Div {
-        let button = |id, icon| Button::new(id).ghost().small().icon(icon);
+    /// It takes the place of the title bar of the system, so an empty part of it moves the window.
+    fn top_bar(&self, window: &Window, cx: &Context<Self>) -> TitleBar {
         let theme = self.core.settings().theme;
         let theme_icon = match theme {
             Choice::System => IconName::Palette,
@@ -494,74 +498,155 @@ impl Main {
         };
         let resize =
             |by| cx.listener(move |this, _, window, cx| this.change_text_size(by, window, cx));
-        let name = match self.in_settings {
-            true => Some(text::settings().into()),
-            false => self.active().map(|p| p.read(cx).name()),
-        };
-        let has_project = self.shown().is_some();
-        h_flex()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .when(has_project, |bar| {
-                bar.child(
-                    button("toggle-side", IconName::PanelLeft)
-                        .tooltip_with_action(text::toggle_side(), &ToggleSide, None)
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSide), cx)),
+        let project = self.active().map(|p| p.read(cx));
+        let head = project.and_then(|project| project.head.as_ref());
+        let head = head.map(|head| {
+            let text = text::head(head);
+            h_flex()
+                .id("branch")
+                .test_support()
+                .role(Role::Status)
+                .aria_label(text.clone())
+                .min_w_0()
+                .h_6()
+                .px(px(10.))
+                .gap_1p5()
+                .rounded_full()
+                .text_size(px(12.))
+                .font_weight(MEDIUM)
+                .bg(cx.theme().sidebar_accent)
+                .text_color(cx.theme().blue)
+                .child(
+                    Icon::new(icons::IconName::GitBranch)
+                        .size(px(13.))
+                        .flex_none(),
                 )
-            })
-            .child(div().min_w_0().truncate().text_sm().children(name))
-            .when(has_project, |bar| {
-                bar.child(
-                    button("close-project", IconName::Close)
-                        .tooltip(text::close_project())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.close_project(window, cx)),
-                        ),
-                )
-            })
-            .when(self.in_settings, |bar| {
-                bar.child(
-                    button("close-settings", IconName::Close)
-                        .tooltip_with_action(text::close_settings(), &ToggleSettings, None)
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(ToggleSettings), cx)
-                        }),
-                )
-            })
-            .child(div().flex_1())
-            .when(has_project, |bar| {
-                bar.child(
-                    Button::new("go-to-file")
-                        .outline()
-                        .small()
-                        .label(text::go_to_file())
-                        .tooltip_with_action(text::go_to_file(), &GoToFile, None)
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(GoToFile), cx)),
-                )
-            })
-            .child(
-                Button::new("smaller-text")
+                .child(div().min_w_0().truncate().child(text))
+        });
+        let side = project.map(|_| {
+            buttons("side-button").child(
+                icon_button("toggle-side", IconName::PanelLeft, cx)
+                    .disabled(self.in_settings)
+                    .tooltip_with_action(text::toggle_side(), &ToggleSide, None)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSide), cx)),
+            )
+        });
+        let menu = project.map(|project| {
+            buttons("menu-button").child(
+                Button::new("project-menu")
                     .ghost()
-                    .small()
-                    .label(text::SMALLER_TEXT_LABEL)
+                    .h(px(32.))
+                    .px_2()
+                    .rounded(px(9.))
+                    .accessibility_label(text::project_menu())
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .max_w((window.viewport_size().width * 0.2).min(px(240.)))
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .font_semibold()
+                                    .child(project.name()),
+                            )
+                            .child(
+                                Icon::new(IconName::ChevronDown)
+                                    .size(px(14.))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
+                    .dropdown_menu(|menu, _, _| {
+                        menu.menu(text::open_project(), Box::new(OpenProject))
+                            .menu(text::close_project(), Box::new(CloseProject))
+                    }),
+            )
+        });
+        // The buttons of the window on macOS, which leave in full screen.
+        let system = cfg!(target_os = "macos") && !window.is_fullscreen();
+        let left = h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .when(system, |bar| bar.child(div().flex_none().w(px(64.))))
+            .children(side)
+            .children(menu)
+            .children(head);
+        let go_to_file = project.map(|_| {
+            buttons("go-to-button").child(
+                Button::new("go-to-file")
+                    .ghost()
+                    // GPUI Kit does not let the bar get narrower than what is in it.
+                    .w((window.viewport_size().width * 0.3).min(px(360.)))
+                    .h(px(32.))
+                    .pl_3()
+                    .pr_1p5()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .accessibility_label(text::go_to_file())
+                    .tooltip_with_action(text::go_to_file(), &GoToFile, None)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(GoToFile), cx))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .min_w_0()
+                            .gap_2()
+                            .text_size(px(13.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(Icon::new(IconName::Search).size(px(15.)).flex_none())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(text::go_to_file()),
+                            )
+                            .children(shortcut(&GoToFile, window, cx)),
+                    ),
+            )
+        });
+        let right = h_flex()
+            .gap(px(2.))
+            .child(
+                icon_button("smaller-text", icons::IconName::AArrowDown, cx)
+                    .accessibility_label(text::SMALLER_TEXT_LABEL)
                     .tooltip(text::smaller_text())
                     .on_click(resize(-1)),
             )
             .child(
-                Button::new("larger-text")
-                    .ghost()
-                    .small()
-                    .label(text::LARGER_TEXT_LABEL)
+                icon_button("larger-text", icons::IconName::AArrowUp, cx)
+                    .accessibility_label(text::LARGER_TEXT_LABEL)
                     .tooltip(text::larger_text())
                     .on_click(resize(1)),
             )
             .child(
-                button("theme", theme_icon)
+                icon_button("theme", theme_icon, cx)
                     .tooltip(next)
                     .on_click(cx.listener(|this, _, window, cx| this.switch_theme(window, cx))),
+            );
+        // With room, the field is in the middle. Without it, the branch needs the space.
+        let middle = window.viewport_size().width >= px(1000.);
+        let right = h_flex()
+            .flex_none()
+            .when(middle, |right| right.flex_1())
+            .justify_end()
+            .child(buttons("view-buttons").child(right));
+        TitleBar::new()
+            .h(px(52.))
+            .border_b_0()
+            .bg(gpui::transparent_black())
+            .pl(px(14.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .pr(px(14.))
+                    .gap_3()
+                    .child(left)
+                    .children(go_to_file)
+                    .child(right),
             )
     }
 
@@ -581,7 +666,7 @@ impl Main {
                 (false, 0) => project.name(),
                 (false, _) => text::with_changes(&project.name(), changed).into(),
             };
-            let active = self.active == Some(ix) && !self.in_settings;
+            let active = self.active == Some(ix);
             // The tooltip shows only with the mouse.
             let focused = project.button.is_focused(window) && window.last_input_was_keyboard();
             let name_on_focus = focused.then(|| {
@@ -606,8 +691,9 @@ impl Main {
             });
             let button = Button::new(("project", ix))
                 .ghost()
-                .with_size(px(44.))
-                .selected(active)
+                .size(px(46.))
+                .p_0()
+                .rounded(px(16.))
                 .toggled(active)
                 .track_focus(&project.button)
                 .tooltip_placement(Placement::Right)
@@ -625,40 +711,36 @@ impl Main {
                 (false, _) => Some("99+".into()),
             };
             let button = button
-                .child(
-                    h_flex()
-                        .size(px(34.))
-                        .justify_center()
-                        .rounded(cx.theme().radius)
-                        .map(|tile| match missing {
-                            true => tile
-                                .bg(cx.theme().muted)
-                                .text_color(cx.theme().muted_foreground),
-                            false => tile
-                                .bg(rgb(COLORS[project.color % COLORS.len()]))
-                                .text_color(gpui::white()),
-                        })
-                        .when(active, |tile| {
-                            tile.border_2().border_color(cx.theme().foreground)
-                        })
-                        .child(letter),
-                )
+                .child(match missing {
+                    true => tile(letter, cx.theme().muted, px(38.), px(12.))
+                        .text_color(cx.theme().muted_foreground),
+                    false => tile(letter, project_color(project.color), px(38.), px(12.))
+                        .text_size(px(16.)),
+                })
                 .children(name_on_focus);
             // Out of the button, which would cut what does not fit in it.
             div()
                 .relative()
+                .when(active, |project| {
+                    let ring = div().absolute().inset_0().rounded(px(16.));
+                    project.child(ring.border_2().border_color(cx.theme().ring))
+                })
                 .child(button)
                 .children(mark.map(|mark: String| {
                     h_flex()
                         .absolute()
-                        .right(px(-3.))
-                        .bottom(px(-2.))
-                        .h_4()
-                        .min_w_4()
-                        .px_1()
+                        .right(px(-2.))
+                        .bottom(px(-1.))
+                        .h(px(18.))
+                        .min_w(px(18.))
+                        .px(px(3.))
                         .justify_center()
                         .rounded_full()
                         .text_size(px(10.))
+                        .line_height(px(14.))
+                        .font_bold()
+                        .border_2()
+                        .border_color(cx.theme().sidebar)
                         .bg(cx.theme().foreground)
                         .text_color(cx.theme().background)
                         .child(mark)
@@ -669,25 +751,49 @@ impl Main {
             .flex_1()
             .min_h_0()
             .w_full()
-            .py_2()
-            .gap_1()
+            .pt_1()
+            .pb_2()
+            .gap_2()
             .items_center()
             .overflow_y_scroll()
             .children(self.projects.iter().enumerate().map(project))
             .child(
                 Button::new("add-project")
                     .ghost()
-                    .with_size(px(44.))
-                    .icon(Icon::new(IconName::Plus).size_5())
+                    .size(px(46.))
+                    .p_0()
+                    .rounded(px(16.))
+                    .child(
+                        h_flex()
+                            .size(px(38.))
+                            .justify_center()
+                            .rounded(px(12.))
+                            .border(px(1.5))
+                            .border_dashed()
+                            .border_color(cx.theme().muted_foreground)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(Icon::new(IconName::Plus).size(px(18.))),
+                    )
                     .tooltip_placement(Placement::Right)
                     .tooltip_with_action(text::open_project(), &OpenProject, None)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenProject), cx)),
             );
         let settings = Button::new("settings")
             .ghost()
-            .with_size(px(44.))
-            .icon(Icon::new(IconName::Settings).size_5())
-            .selected(self.in_settings)
+            .size(px(38.))
+            .p_0()
+            .rounded(px(12.))
+            .when(self.in_settings, |button| {
+                button.bg(cx.theme().sidebar_accent)
+            })
+            .child(
+                Icon::new(IconName::Settings)
+                    .size_5()
+                    .text_color(match self.in_settings {
+                        true => cx.theme().blue,
+                        false => cx.theme().muted_foreground,
+                    }),
+            )
             .toggled(self.in_settings)
             .tooltip_placement(Placement::Right)
             .tooltip_with_action(text::settings(), &ToggleSettings, None)
@@ -697,17 +803,16 @@ impl Main {
             .w(px(64.))
             .h_full()
             .items_center()
-            .border_r_1()
-            .border_color(cx.theme().border)
             .child(projects)
-            .child(div().flex_none().py_2().child(settings))
+            .child(div().flex_none().pb_3().child(settings))
     }
 
     /// What shows without a project.
-    fn welcome(&self, cx: &Context<Self>) -> gpui::Div {
-        let message = match &self.problem {
-            Some(e) => message(text::cannot_open(None), text::error(e), cx),
-            None => message(text::no_project(), text::no_project_hint(), cx),
+    fn welcome(&self, window: &Window, cx: &Context<Self>) -> gpui::Div {
+        let muted = cx.theme().muted_foreground;
+        let (title, hint) = match &self.problem {
+            Some(e) => (text::cannot_open(None), text::error(e)),
+            None => (text::no_project().into(), text::no_project_hint().into()),
         };
         let recent = self.core.recent();
         let row = |(ix, id): (usize, ProjectId)| {
@@ -715,36 +820,156 @@ impl Main {
             Button::new(("recent", ix))
                 .ghost()
                 .w_full()
+                .h(px(56.))
+                .px(px(14.))
+                .rounded(px(12.))
                 .tooltip(name.clone())
-                .child(name_and_folder(name, folder, cx))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .gap(px(14.))
+                        .text_size(px(15.))
+                        .child(tile(initial(&name), project_color(ix), px(34.), px(11.)))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(14.5))
+                                        .line_height(px(17.))
+                                        .font_semibold()
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(12.5))
+                                        .line_height(px(15.))
+                                        .text_color(muted)
+                                        .child(folder),
+                                ),
+                        ),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| this.open_recent(id, window, cx)))
         };
-        message
+        let start = v_flex()
+            .id("start")
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(480.))
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            // In the middle when it fits, and from the top when it does not.
+            .child(div().flex_1())
             .child(
-                Button::new("open-project")
-                    .primary()
-                    .label(text::open_project())
-                    // The recent ones are below.
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_folder(window, cx))),
+                v_flex()
+                    .flex_none()
+                    .w_full()
+                    .px(px(56.))
+                    .py_10()
+                    .gap_7()
+                    .child(
+                        v_flex()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .text_size(px(34.))
+                                    .line_height(relative(1.12))
+                                    .font_bold()
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(15.5))
+                                    .line_height(relative(1.5))
+                                    .text_color(muted)
+                                    .child(hint),
+                            ),
+                    )
+                    .child(self.start_buttons(window, cx))
+                    .when(!recent.is_empty(), |start| {
+                        let title = div().px(px(14.)).pb_1p5().text_size(px(12.5));
+                        let title = title.line_height(px(15.)).font_semibold();
+                        start.child(
+                            v_flex()
+                                .w_full()
+                                .child(title.text_color(muted).child(text::recent()))
+                                .children(recent.into_iter().enumerate().map(row)),
+                        )
+                    }),
             )
-            .when(!recent.is_empty(), |welcome| {
-                let muted = cx.theme().muted_foreground;
-                let title = div()
-                    .px_3()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(text::recent());
-                welcome.child(
-                    v_flex()
-                        .mt_4()
-                        .w(px(640.))
-                        .max_w_full()
-                        .text_left()
-                        .child(title)
-                        .children(recent.into_iter().enumerate().map(row)),
-                )
-            })
+            .child(div().flex_1());
+        let mark = div()
+            .relative()
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(380.))
+            .min_w_0()
+            .h_full()
+            .rounded_l(px(16.))
+            .overflow_hidden()
+            .bg(rgb(0x2347c5))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(44.))
+                    .top(px(70.))
+                    .child(icons::mark(px(640.))),
+            );
+        let wide = window.viewport_size().width >= px(900.);
+        h_flex()
+            .size_full()
+            .when(wide, |row| row.child(mark))
+            .child(start)
     }
+
+    fn start_buttons(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
+        let open = Button::new("open-project")
+            .primary()
+            .h(px(44.))
+            .px_5()
+            .rounded(px(13.))
+            .accessibility_label(text::open_project())
+            .child(
+                h_flex()
+                    .gap(px(10.))
+                    .text_size(px(14.5))
+                    .font_semibold()
+                    .child(Icon::new(IconName::FolderOpen).size(px(18.)))
+                    .child(text::open_project()),
+            )
+            // The recent ones are below.
+            .on_click(cx.listener(|this, _, window, cx| this.pick_folder(window, cx)));
+        h_flex()
+            .gap(px(14.))
+            .child(open)
+            .children(shortcut(&OpenProject, window, cx))
+    }
+}
+
+/// The key of an action, drawn as in the rest of the app.
+fn shortcut(action: &dyn Action, window: &Window, cx: &App) -> Option<Kbd> {
+    Some(key_style(
+        Kbd::global_binding_for_action(action, window)?,
+        cx,
+    ))
+}
+
+fn project_color(ix: usize) -> gpui::Hsla {
+    rgb(COLORS[ix % COLORS.len()]).into()
+}
+
+/// Buttons in the top bar. Two quick clicks on them would also reach the bar, and maximize the window.
+fn buttons(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .on_click(|_, _, cx| cx.stop_propagation())
 }
 
 /// A project in a list. The folder tells apart two with the same name.
@@ -754,11 +979,17 @@ fn name_and_folder(name: String, folder: String, cx: &App) -> gpui::Div {
         .w_full()
         .min_w_0()
         .gap_2()
-        .child(div().flex_none().child(name))
+        .child(
+            Icon::new(IconName::Folder)
+                .size_4()
+                .flex_none()
+                .text_color(cx.theme().blue),
+        )
+        .child(div().flex_none().font_semibold().child(name))
         .child(div().min_w_0().truncate().text_color(muted).child(folder))
 }
 
-fn initial(name: &str) -> String {
+pub fn initial(name: &str) -> String {
     let letter = name.chars().find(|c| c.is_alphanumeric());
     let first = letter.or(name.chars().next());
     first.map_or(String::new(), |c| c.to_uppercase().collect())
@@ -810,34 +1041,21 @@ fn next_theme(now: Choice, system_dark: bool) -> Choice {
 }
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = cx.theme().border;
         let body = match self.active() {
             _ if self.in_settings => {
-                let (state, main) = (&self.settings, cx.weak_entity());
-                settings::screen(state, &self.typed_fonts, &self.core, main, window, cx)
-                    .into_any_element()
+                let settings = self.core.settings();
+                let screen =
+                    settings::screen(&self.settings, &self.typed_fonts, &settings, window, cx);
+                sheet(cx).child(screen).into_any_element()
             }
             Some(project) => project.clone().into_any_element(),
-            None => self.welcome(cx).into_any_element(),
+            None => sheet(cx).child(self.welcome(window, cx)).into_any_element(),
         };
         let partial = self.shown().is_some_and(|p| p.read(cx).is_partial());
         let notice = match &self.not_saved {
             Some(e) => Some(format!("{} {}", text::not_saved(), text::error(e)).into()),
             None => partial.then(|| gpui::SharedString::from(text::not_watched())),
         };
-        let name = self.shown().map(|p| p.read(cx).name());
-        let head = self.shown().and_then(|p| p.read(cx).head.as_ref());
-        let head = head.map(|head| {
-            let text = text::head(head);
-            div()
-                .id("branch")
-                .test_support()
-                .role(Role::Status)
-                .aria_label(text.clone())
-                .min_w_0()
-                .truncate()
-                .child(text)
-        });
         let summary = self.shown().and_then(|p| p.read(cx).summary());
         let summary = summary.map(|text| {
             div()
@@ -850,7 +1068,7 @@ impl Render for Main {
         });
         v_flex()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(ground(cx))
             .text_color(cx.theme().foreground)
             .track_focus(&self.focus)
             // Around the bars too, so that Esc closes the settings from any button.
@@ -893,27 +1111,26 @@ impl Render for Main {
                     .min_h_0()
                     .items_stretch()
                     .child(self.sidebar(window, cx))
-                    .child(div().flex_1().min_w_0().h_full().child(body)),
+                    .child(div().flex_1().min_w_0().h_full().pr_2p5().child(body)),
             )
             .child(
                 h_flex()
                     .justify_between()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .border_t_1()
-                    .border_color(border)
+                    .h(px(30.))
+                    .flex_none()
+                    .pl(px(76.))
+                    .pr(px(18.))
+                    .text_size(px(12.))
                     .text_color(cx.theme().muted_foreground)
+                    .child(div().flex_none().children(summary))
+                    .children(notice.map(|n| div().px_3().truncate().child(n)))
                     .child(
                         h_flex()
-                            .min_w_0()
-                            .gap_3()
-                            .child(div().flex_none().child(name.unwrap_or_default()))
-                            .children(head)
-                            .children(summary),
-                    )
-                    .children(notice.map(|n| div().px_3().truncate().child(n)))
-                    .child(div().flex_none().child(text::read_only())),
+                            .flex_none()
+                            .gap_1p5()
+                            .child(Icon::new(icons::IconName::Lock).size_3())
+                            .child(text::read_only()),
+                    ),
             )
     }
 }
