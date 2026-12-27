@@ -85,7 +85,13 @@ Download the package from the [latest release](https://github.com/allisson/readt
 | Windows | Windows 11, x64 | Run the installer. If SmartScreen shows a warning, choose **More info** and then **Run anyway** |
 | Linux | glibc 2.39 or later, such as Ubuntu 24.04, x64 or arm64 | Install the `.deb` or the `.rpm` file |
 
-On macOS, this command does the same as **Open Anyway**. It removes the mark that blocks an app that was downloaded and is not notarized:
+On macOS, you can also install it with [Homebrew](https://brew.sh), which adds the `readtree` command to the terminal:
+
+```sh
+brew install --cask allisson/tap/readtree
+```
+
+macOS blocks it the first time in the same way. This command does the same as **Open Anyway**. It removes the mark that blocks an app that was downloaded and is not notarized:
 
 ```sh
 /usr/bin/xattr -dr com.apple.quarantine /Applications/Readtree.app
