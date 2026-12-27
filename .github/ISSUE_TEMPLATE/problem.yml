@@ -1,0 +1,60 @@
+name: Report a problem
+description: Something does not work, or works in a way you did not expect.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everyone can read this. Remove what is private from texts, paths and pictures.
+
+        **Can a project use the problem to attack someone?** Do not write it here. [Report it in private](https://github.com/allisson/readtree/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected, and what happened. A picture helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Readtree
+      description: It is in Settings, General. If the app does not open, it is in the name of the file you downloaded.
+      placeholder: 0.9.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - macOS, Apple silicon
+        - macOS, Intel
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: Version of the system
+      description: On Linux, add the distribution and the desktop, such as GNOME or KDE.
+      placeholder: macOS 15.6, Windows 11 24H2, or Ubuntu 24.04 with GNOME
+    validations:
+      required: true
+  - type: checkboxes
+    id: promise
+    attributes:
+      label: Did Readtree do something it never should?
+      description: These come before any other problem.
+      options:
+        - label: It changed a file of my project.
+        - label: It ran a program from my project.
+        - label: It used the network without my click.
+        - label: It closed by itself or stopped answering.
+  - type: textarea
+    id: status
+    attributes:
+      label: For a wrong list of changes, the answer of Git
+      description: Run `git status --porcelain=v2` in the project. The answer has the names of your files. Change the private ones.
+      render: text

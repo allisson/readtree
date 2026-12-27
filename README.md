@@ -9,7 +9,7 @@ It is made in Rust, with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit
   <img src="docs/images/diff-light.webp" alt="The Readtree window with the diff of a Rust file. The side panel lists two unstaged files and one staged file.">
 </picture>
 
-**Version 0.9.0 is out, as a beta.** [Install it](#install), and [open an issue](https://github.com/allisson/readtree/issues) if something does not work.
+**Version 0.9.0 is out, as a beta.** [Install it](#install), and [report it](https://github.com/allisson/readtree/issues/new/choose) if something does not work.
 
 - [What it does to your project](#what-it-does-to-your-project)
 - [What you can do](#what-you-can-do)
