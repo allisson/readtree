@@ -76,8 +76,8 @@ fn a_commit_opens_the_diff_of_each_file() {
     app.until("find role:listitem", |e| {
         first(e).starts_with("Change two files, t, ")
     });
-    // The arrows show each commit, and Tab goes to its message and to its files.
-    app.tell("key tab down down");
+    // The arrows show each commit, and Tab goes to its message and to its files. The branches come first.
+    app.tell("key tab tab tab down down");
     let message = "find role:group id:message";
     app.until(message, |e| e["label"] == "Number 129");
     app.tell("key up");
@@ -116,6 +116,87 @@ fn a_commit_opens_the_diff_of_each_file() {
     app.until("find role:group label:'No commits yet.'", |e| !e.is_null());
     app.until(message, Value::is_null);
     picture(&mut app, "empty");
+}
+
+#[test]
+fn two_branches_are_compared() {
+    let dir = TempDir::new("branches");
+    let home = TempDir::new("branches-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let commit = |file: &str, text: &str, message: &str| {
+        fs::write(repo.join(file), text).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", message]);
+        let hash = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+        String::from_utf8(hash).unwrap().trim().to_string()
+    };
+    let from = commit("a.txt", "one\n", "First");
+    git(&repo, &["switch", "-q", "-c", "feature/tides"]);
+    commit("a.txt", "two\n", "Change a");
+    let to = commit("b.txt", "b\n", "Add b");
+    git(&repo, &["switch", "-q", "main"]);
+    commit("only-main.txt", "m\n", "Only in main");
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 700");
+    app.tell("click role:tab label:History");
+    let row = |label: &str| format!("find role:listitem label:'{label}'");
+    let starts = |app: &mut App, text: &str| {
+        for _ in 0..100 {
+            let found = app.tell("find role:listitem");
+            let mut all = found["elements"].as_array().unwrap().iter();
+            if all.any(|e| e["label"].as_str().is_some_and(|l| l.starts_with(text))) {
+                return;
+            }
+            app.tell("wait 100");
+        }
+        panic!("no row with {text}");
+    };
+    starts(&mut app, "Only in main, ");
+    // All from the keyboard: the branch, by part of its name, and then the other one.
+    app.tell("key tab enter");
+    app.until(&row("feature/tides"), |e| !e.is_null());
+    picture(&mut app, "branches");
+    app.tell("type tides");
+    app.tell("wait 300");
+    app.tell("key enter");
+    starts(&mut app, "Add b, ");
+    app.tell("key tab enter");
+    app.until(&row("main"), |e| !e.is_null());
+    app.tell("type main");
+    app.tell("wait 300");
+    app.tell("key enter");
+    app.until(&row("All the changes"), |e| !e.is_null());
+    // What only `main` has is not there.
+    app.until(&row("b.txt, Added"), |e| !e.is_null());
+    app.until(&row("a.txt, Modified"), |e| !e.is_null());
+    assert_eq!(app.tell(&row("only-main.txt, Deleted"))["count"], 0);
+    app.tell("key tab tab tab down enter");
+    let tab = format!("find role:tab label:'a.txt ({from}..{to})'");
+    app.until(&tab, |e| !e.is_null());
+    let group = "find role:group label:'1 line added, 1 removed'";
+    app.until(group, |e| !e.is_null());
+    picture(&mut app, "compare");
+    assert_eq!(before, snapshot(&dir.0));
+
+    // The comparison follows the branches.
+    git(&repo, &["merge", "-q", "-m", "Join", "feature/tides"]);
+    let nothing = "This branch has no commit that the other one does not have.";
+    app.until(&format!("find role:group label:'{nothing}'"), |e| {
+        !e.is_null()
+    });
+    git(&repo, &["branch", "-q", "-D", "feature/tides"]);
+    let gone = "This branch does not exist anymore. Choose another one.";
+    app.until(&format!("find role:group label:'{gone}'"), |e| !e.is_null());
+    picture(&mut app, "gone");
 }
 
 #[test]

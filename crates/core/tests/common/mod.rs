@@ -219,10 +219,12 @@ pub fn build(base: &Path) -> PathBuf {
         ("git-objects", ".git/objects", true),
         ("git-pack", ".git/objects/pack", true),
         ("git-object", ".git/objects/00", true),
+        ("git-refs", ".git/refs/heads", true),
+        ("git-branch", ".git/refs/heads/branch", true),
     ] {
         let dir = project.join("src/traps").join(name);
         fs::create_dir_all(dir.join(target).parent().unwrap()).unwrap();
-        if target.starts_with(".git/objects") {
+        if target.starts_with(".git/objects") || target.starts_with(".git/refs") {
             fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         }
         link(&share, &dir.join(target), folder);

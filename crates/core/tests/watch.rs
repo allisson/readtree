@@ -102,6 +102,8 @@ fn reading_and_what_is_outside_are_not_changes() {
     // Windows may save the date of a new folder only when someone opens it, and reports that once. If each
     // read were a change, the app would read again forever.
     read_everything(&core, id, &RelPath::root());
+    // This also opens the folders that the app does not, such as the ones in `.git`.
+    snapshot(&dir.0);
     settle(&watch);
     let before = snapshot(&dir.0);
     read_everything(&core, id, &RelPath::root());
@@ -130,6 +132,7 @@ fn check_git_outside(format: &str) {
     git(&repo, &["commit", "-q", "-m", "first"]);
     let name = tree.to_str().unwrap();
     git(&repo, &["worktree", "add", "-q", "-b", "other", name]);
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     let core = Core::default();
     for project in [&tree, &repo.join("sub")] {
         fs::write(project.join("new.txt"), "n\n").unwrap();
@@ -143,6 +146,10 @@ fn check_git_outside(format: &str) {
         git(project, &["commit", "-q", "--allow-empty", "-m", "next"]);
         until(&watch, "a commit", all);
         settle(&watch);
+        // As after a fetch.
+        git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        until(&watch, "a branch of another computer", all);
+        settle(&watch);
         fs::write(repo.join(".git/info/exclude"), "*.log\n").unwrap();
         until(&watch, "what Git ignores", all);
         settle(&watch);
@@ -150,7 +157,7 @@ fn check_git_outside(format: &str) {
         git(project, &["hash-object", "-w", "new.txt"]);
         // The tables have all the references together.
         if !format.contains("reftable") {
-            git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+            git(project, &["update-ref", "refs/tags/v1", "HEAD"]);
         }
         fs::write(repo.join(".git/index.lock"), "").unwrap();
         fs::remove_file(repo.join(".git/index.lock")).unwrap();

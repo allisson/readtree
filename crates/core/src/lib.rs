@@ -26,9 +26,9 @@ mod watch;
 pub use conflict::conflict_lines;
 pub use diff::{FileDiff, NotText, Versions};
 pub use find::Files;
-pub use git::Head;
+pub use git::{Branch, Head};
 pub use handover::Given;
-pub use history::{Commit, CommitDetails, CommitId, History};
+pub use history::{Commit, CommitDetails, CommitId, Fork, History};
 pub use image::{Image, ImageKind};
 pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
@@ -187,9 +187,20 @@ impl Core {
         status::status(&self.roots(id).0)
     }
 
-    /// Where the commits of the project start. `None` without Git.
-    pub fn history(&self, id: ProjectId) -> Result<Option<History>, Error> {
-        history::start(&self.roots(id).0)
+    /// The branches of the repository that has the project. None without Git.
+    pub fn branches(&self, id: ProjectId) -> Result<Vec<Branch>, Error> {
+        git::branches(&self.roots(id).0)
+    }
+
+    /// Where the commits of a branch start, or the ones of the current one. With `base`, only the ones that
+    /// are not in it. `None` without Git, and [`Error::NotFound`] when a branch is not there anymore.
+    pub fn history(
+        &self,
+        id: ProjectId,
+        branch: Option<&Branch>,
+        base: Option<&Branch>,
+    ) -> Result<Option<History>, Error> {
+        history::start(&self.roots(id).0, branch, base)
     }
 
     /// The next commits. There may be none, and still be more until `is_done`. After an error, `history` stays
@@ -203,7 +214,17 @@ impl Core {
         history::details(&self.roots(id).0, commit)
     }
 
-    /// Compares two versions of a file that `status` or `commit` lists. `large` says that the person
+    /// The files that are not the same in two commits.
+    pub fn changed_files(
+        &self,
+        id: ProjectId,
+        from: CommitId,
+        to: CommitId,
+    ) -> Result<Vec<(ChangeKind, RelPath)>, Error> {
+        history::changed_files(&self.roots(id).0, from, to)
+    }
+
+    /// Compares two versions of a file that `status`, `commit` or `changed_files` lists. `large` says that the person
     /// agreed to open a large file, or one with many changes.
     pub fn diff(
         &self,

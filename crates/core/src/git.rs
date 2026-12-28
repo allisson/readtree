@@ -11,7 +11,9 @@ use gix::config::{File, Source, file::Metadata, file::includes, file::init};
 use gix::glob::pattern::Case;
 use gix::ignore::{Search, search::Ignore};
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::fmt;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -26,6 +28,22 @@ pub enum Head {
     /// A commit, and not a branch. The start of its hash.
     Detached(String),
 }
+
+/// A branch, on this computer or as another one had it the last time. It comes only from the lists of the
+/// core, so its full name has no `..`, drive or `\`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch(BString);
+
+/// Its name, as `git branch --all` writes it.
+impl fmt::Display for Branch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let short = [LOCAL, REMOTE].iter().find_map(|p| self.0.strip_prefix(*p));
+        write!(f, "{}", short.unwrap_or(&self.0).to_str_lossy())
+    }
+}
+
+const LOCAL: &[u8] = b"refs/heads/";
+const REMOTE: &[u8] = b"refs/remotes/";
 
 pub(crate) struct Repo {
     /// The folder with the `.git` entry.
@@ -271,7 +289,7 @@ pub(crate) fn head(folder: &Path) -> Result<Option<Head>, Error> {
     Ok(Some(match head_of(&repo)? {
         Target::Commit(id) => Head::Detached(id.to_hex_with_len(SHORT).to_string()),
         Target::Name(name) => {
-            let short = name.strip_prefix(b"refs/heads/").unwrap_or(&name);
+            let short = name.strip_prefix(LOCAL).unwrap_or(&name);
             let short = short.to_str_lossy().into_owned();
             match commit_of(&repo, name)? {
                 Some(_) => Head::Branch(short),
@@ -362,6 +380,56 @@ fn commit_of(repo: &Repo, mut name: BString) -> Result<Option<ObjectId>, Error> 
         return Ok(id.and_then(|(id, _)| ObjectId::from_hex(id).ok()));
     }
     Err(Error::LinkCycle)
+}
+
+/// The branches of this computer by name, and then the ones of others. None without Git.
+pub(crate) fn branches(folder: &Path) -> Result<Vec<Branch>, Error> {
+    let Some(repo) = find(folder)? else {
+        return Ok(vec![]);
+    };
+    let mut names = BTreeSet::new();
+    if has_tables(&repo)? {
+        names.extend(reftable::names(&repo.common_dir)?);
+    } else {
+        let packed = read(&repo.common_dir.join("packed-refs"))?.unwrap_or_default();
+        let lines = packed.lines().filter_map(|line| line.split_once_str(" "));
+        names.extend(lines.map(|(_, name)| BString::from(name)));
+        let mut todo = vec![];
+        for start in ["refs/heads", "refs/remotes"] {
+            let dir = repo.common_dir.join(start);
+            match local(&dir) {
+                Err(Error::NotFound | Error::NotAFolder) => {}
+                real if real.as_ref() == Ok(&dir) => todo.push(dir),
+                // A link may lead to the whole disk.
+                real => return Err(real.err().unwrap_or(Error::Outside)),
+            }
+        }
+        while let Some(dir) = todo.pop() {
+            for item in fs::read_dir(dir)? {
+                let item = item?;
+                let (path, kind) = (item.path(), item.file_type()?);
+                if kind.is_dir() {
+                    todo.push(path);
+                } else if kind.is_file() {
+                    names.insert(bytes_of(
+                        path.strip_prefix(&repo.common_dir).unwrap_or(&path),
+                    )?);
+                }
+            }
+        }
+    }
+    let is_branch = |name: &BString| {
+        // `HEAD` there is another name of one of the others.
+        let is_remote = name.starts_with(REMOTE) && !name.ends_with(b"/HEAD");
+        // Git also has files that are not references there, such as `main.lock`.
+        (name.starts_with(LOCAL) || is_remote) && name_target(name).is_ok()
+    };
+    Ok(names.into_iter().filter(is_branch).map(Branch).collect())
+}
+
+/// The last commit of a branch.
+pub(crate) fn branch_commit(repo: &Repo, branch: &Branch) -> Result<ObjectId, Error> {
+    commit_of(repo, branch.0.clone())?.ok_or(Error::NotFound)
 }
 
 /// The folder of the nearest repository, from `folder` up.

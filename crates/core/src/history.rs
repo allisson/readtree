@@ -1,7 +1,8 @@
-//! The commits that lead to the current one, and what each one changed (docs/spec.md, section 4.6).
+//! The commits of a branch, what each one changed, and what two branches have of their own (docs/spec.md,
+//! sections 4.6 and 4.7).
 
 use crate::Error;
-use crate::git::{Repo, find, hash_kind, head_commit, local_config, read};
+use crate::git::{Branch, Repo, branch_commit, find, hash_kind, head_commit, local_config, read};
 use crate::objects::Objects;
 use crate::path::RelPath;
 use crate::status::{ChangeKind, prefix_of, rel};
@@ -10,7 +11,8 @@ use gix::bstr::{BStr, BString, ByteSlice};
 use gix::objs::tree::EntryKind;
 use gix::objs::{CommitRefIter, Kind};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
@@ -20,6 +22,13 @@ const PAGE: usize = 100;
 /// In a folder that rarely changes, this many commits may go by before the first one that counts. Then the
 /// answer comes with what there is, so that nobody waits for all of them to stop the work.
 const MAX_LOOKED: usize = 5_000;
+
+/// A commit may have a date before the one of its parent, so the search for what two branches have in common goes
+/// on for this many commits after the last one that seems to matter. Git goes on for five.
+///
+/// shortcut: with more of them in a row with wrong dates, a comparison may show commits that both branches
+/// have. Use the numbers in the commit graph of Git if someone has such a repository.
+const MAX_FURTHER: usize = 100;
 
 /// Longer than anyone writes. A message is as untrusted as the rest of the project.
 const MAX_SUBJECT: usize = 300;
@@ -55,6 +64,17 @@ pub struct CommitDetails {
     pub files: Vec<(ChangeKind, RelPath)>,
 }
 
+/// Where a branch left another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fork {
+    /// The last commit that both have or, when they have none, the last one of the other branch.
+    pub from: CommitId,
+    /// The last commit of the branch.
+    pub to: CommitId,
+    /// They have a commit in common.
+    pub is_related: bool,
+}
+
 /// How far the reading of the commits went. It keeps no file open, because on Windows that would stop Git
 /// from deleting its old packs.
 #[derive(Clone, Debug)]
@@ -64,6 +84,12 @@ pub struct History {
     /// The newest one comes first. Between two with the same date, the first that was found.
     todo: BinaryHeap<(i64, Reverse<usize>, ObjectId)>,
     seen: HashSet<ObjectId>,
+    /// The last commit of the other branch, in a comparison.
+    base: Option<ObjectId>,
+    /// The commits that lead to `base`, as far as they matter. `None` until the first page.
+    excluded: Option<HashSet<ObjectId>>,
+    /// Only in a comparison, after the first page, when the branch has something of its own.
+    pub fork: Option<Fork>,
     /// The project is a folder of a larger repository, and only the commits that changed it are here.
     pub is_part: bool,
 }
@@ -71,7 +97,7 @@ pub struct History {
 /// Both lead to the same commits, however many were read.
 impl PartialEq for History {
     fn eq(&self, other: &Self) -> bool {
-        (self.tip, &self.cuts) == (other.tip, &other.cuts)
+        (self.tip, self.base, &self.cuts) == (other.tip, other.base, &other.cuts)
     }
 }
 
@@ -80,8 +106,36 @@ impl History {
         self.todo.is_empty()
     }
 
+    /// Only the commits that are not in another branch are here.
+    pub fn is_comparison(&self) -> bool {
+        self.base.is_some()
+    }
+
+    fn is_excluded(&self, id: &ObjectId) -> bool {
+        self.excluded.as_ref().is_some_and(|all| all.contains(id))
+    }
+
+    /// Leaves out what the other branch has.
+    fn compare(&mut self, objects: &Objects) -> Result<(), Error> {
+        let (Some(base), Some(tip), None) = (self.base, self.tip, &self.excluded) else {
+            return Ok(());
+        };
+        let (excluded, common) = part(objects, &self.cuts, base, tip)?;
+        if excluded.contains(&tip) {
+            self.todo.clear();
+        } else {
+            self.fork = Some(Fork {
+                from: CommitId(common.unwrap_or(base)),
+                to: CommitId(tip),
+                is_related: common.is_some(),
+            });
+        }
+        self.excluded = Some(excluded);
+        Ok(())
+    }
+
     fn add(&mut self, id: ObjectId, objects: &Objects) {
-        if self.seen.insert(id) {
+        if !self.is_excluded(&id) && self.seen.insert(id) {
             // One that cannot be read comes last, so that it does not hide the others.
             let date = Parsed::read(objects, &id).map_or(i64::MIN, |c| c.committed);
             self.todo.push((date, Reverse(self.seen.len()), id));
@@ -116,6 +170,40 @@ impl Stored {
         let parent = commit.parents.first();
         let old = parent.map(|parent| self.objects.tree_of(parent));
         Ok((old.transpose()?, commit.tree))
+    }
+
+    pub fn trees_between(
+        &self,
+        from: CommitId,
+        to: CommitId,
+    ) -> Result<(Option<ObjectId>, ObjectId), Error> {
+        let tree = |commit: CommitId| self.objects.tree_of(&commit.0);
+        Ok((Some(tree(from)?), tree(to)?))
+    }
+
+    /// By path, only the ones inside the project.
+    fn files(
+        &self,
+        (old, new): (Option<ObjectId>, ObjectId),
+    ) -> Result<Vec<(ChangeKind, RelPath)>, Error> {
+        let prefix = self.prefix.as_bstr();
+        let mut changes = self.objects.changed(old, new, prefix)?;
+        changes.sort_by(|a, b| a.path.cmp(&b.path));
+        let files = changes.into_iter().map(|change| {
+            let is = |kind| (change.old == Some(kind), change.new == Some(kind));
+            let differs = |(old, new)| old != new;
+            let kind = match (change.old, change.new) {
+                (None, _) => ChangeKind::Added,
+                (_, None) => ChangeKind::Deleted,
+                _ if differs(is(EntryKind::Link)) || differs(is(EntryKind::Commit)) => {
+                    ChangeKind::Type
+                }
+                _ => ChangeKind::Modified,
+            };
+            let inside = change.path.strip_prefix(prefix.as_bytes());
+            Ok((kind, rel(inside.unwrap_or(&change.path).as_bstr())?))
+        });
+        files.collect()
     }
 }
 
@@ -179,13 +267,117 @@ fn line(text: &BStr, max: usize) -> String {
     words.join(" ")
 }
 
+/// A commit on the way from two branches to the first ones.
+struct Walked {
+    date: i64,
+    parents: Vec<ObjectId>,
+    /// [`BASE`], [`TIP`] and [`BEFORE`].
+    marks: u8,
+    is_waiting: bool,
+}
+
+/// It leads to the last commit of the other branch.
+const BASE: u8 = 1;
+/// It leads to the last commit of the branch.
+const TIP: u8 = 2;
+/// It comes before a commit that both have.
+const BEFORE: u8 = 4;
+
+/// The commits that lead to `base`, as far as `tip` needs them, and the last one that both have. When there is
+/// more than one, it is the newest, like in `git diff base...tip`.
+fn part(
+    objects: &Objects,
+    cuts: &HashSet<ObjectId>,
+    base: ObjectId,
+    tip: ObjectId,
+) -> Result<(HashSet<ObjectId>, Option<ObjectId>), Error> {
+    let matters = |marks: u8| marks != BASE | TIP | BEFORE;
+    let mut all: HashMap<ObjectId, Walked> = HashMap::new();
+    let mut queue = BinaryHeap::new();
+    let mut count = 0;
+    // How many in the queue may still be the last one in common, or lead to only one of the two.
+    let mut waiting = 0;
+    let mut oldest = i64::MAX;
+    let mut further = 0;
+    let mut common = vec![];
+    let mut found = vec![(base, BASE), (tip, TIP)];
+    loop {
+        for (id, marks) in found.drain(..) {
+            if let Entry::Vacant(place) = all.entry(id) {
+                let commit = Parsed::of(objects, &id, cuts)?;
+                let walked = Walked {
+                    date: commit.committed,
+                    parents: commit.parents,
+                    marks: 0,
+                    is_waiting: false,
+                };
+                place.insert(walked);
+            }
+            let walked = all.get_mut(&id).unwrap();
+            if walked.marks | marks == walked.marks {
+                continue;
+            }
+            if walked.is_waiting && matters(walked.marks) {
+                waiting -= 1;
+            }
+            walked.marks |= marks;
+            if matters(walked.marks) {
+                waiting += 1;
+            }
+            if !walked.is_waiting {
+                walked.is_waiting = true;
+                count += 1;
+                queue.push((walked.date, Reverse(count), id));
+            }
+        }
+        let is_over = |date| waiting == 0 && date < oldest;
+        match queue.peek() {
+            Some((date, ..)) if is_over(*date) => further += 1,
+            _ => further = 0,
+        }
+        if further > MAX_FURTHER {
+            break;
+        }
+        let Some((date, _, id)) = queue.pop() else {
+            break;
+        };
+        let walked = all.get_mut(&id).unwrap();
+        walked.is_waiting = false;
+        let mut marks = walked.marks;
+        if matters(marks) {
+            waiting -= 1;
+            oldest = oldest.min(date);
+        }
+        if marks == BASE | TIP {
+            common.push((date, id));
+            marks |= BEFORE;
+        }
+        found.extend(walked.parents.iter().map(|parent| (*parent, marks)));
+    }
+    common.retain(|(_, id)| all[id].marks & BEFORE == 0);
+    // The first one of the newest.
+    let common = common.into_iter().rev().max_by_key(|(date, _)| *date);
+    let excluded = all.into_iter().filter(|(_, w)| w.marks & BASE != 0);
+    Ok((excluded.map(|(id, _)| id).collect(), common.map(|c| c.1)))
+}
+
 /// Where the reading starts. `None` without Git.
-pub(crate) fn start(root: &Path) -> Result<Option<History>, Error> {
+pub(crate) fn start(
+    root: &Path,
+    branch: Option<&Branch>,
+    base: Option<&Branch>,
+) -> Result<Option<History>, Error> {
     let Some(stored) = Stored::of(root)? else {
         return Ok(None);
     };
     let mut history = History {
-        tip: head_commit(&stored.repo)?,
+        tip: match branch {
+            Some(branch) => Some(branch_commit(&stored.repo, branch)?),
+            None => head_commit(&stored.repo)?,
+        },
+        base: (base.map(|base| branch_commit(&stored.repo, base))).transpose()?,
+        excluded: None,
+        fork: None,
         cuts: cuts(&stored.repo)?,
         todo: BinaryHeap::new(),
         seen: HashSet::new(),
@@ -201,12 +393,13 @@ pub(crate) fn start(root: &Path) -> Result<Option<History>, Error> {
 /// alone, after the commits before it.
 pub(crate) fn next(root: &Path, history: &mut History) -> Result<Vec<Commit>, Error> {
     let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
+    history.compare(&stored.objects)?;
     let mut found = vec![];
     for _ in 0..MAX_LOOKED {
         let Some(&(_, _, id)) = history.todo.peek() else {
             break;
         };
-        let looked = look(&stored, &id, &history.cuts);
+        let looked = look(&stored, &id, history);
         let (commit, parents, counts) = match looked {
             Err(_) if !found.is_empty() => break,
             looked => looked?,
@@ -233,50 +426,46 @@ pub(crate) fn next(root: &Path, history: &mut History) -> Result<Vec<Commit>, Er
 
 /// The commit, the parents to go on from, and whether it changed the project. In a folder of a larger
 /// repository, it follows the rule of Git: when one side of a merge has the same folder, the other sides did
-/// not matter.
+/// not matter. In a comparison, the sides that only the other branch has do not decide, unless they are all.
 fn look(
     stored: &Stored,
     id: &ObjectId,
-    cuts: &HashSet<ObjectId>,
+    history: &History,
 ) -> Result<(Parsed, Vec<ObjectId>, bool), Error> {
-    let commit = Parsed::of(&stored.objects, id, cuts)?;
+    let commit = Parsed::of(&stored.objects, id, &history.cuts)?;
     let parents = commit.parents.clone();
     if stored.prefix.is_empty() {
         return Ok((commit, parents, true));
     }
     let folder = |tree| stored.objects.at(tree, stored.prefix.as_bstr());
     let now = folder(commit.tree)?;
+    let mut counts = parents.is_empty() && now.is_some();
     for parent in &parents {
-        if folder(stored.objects.tree_of(parent)?)? == now {
+        let decides = !history.is_excluded(parent) || history.base == Some(*parent);
+        let is_same = folder(stored.objects.tree_of(parent)?)? == now;
+        if decides && is_same {
             return Ok((commit, vec![*parent], false));
         }
+        counts |= decides || !is_same;
     }
-    let counts = now.is_some() || !parents.is_empty();
     Ok((commit, parents, counts))
 }
 
 pub(crate) fn details(root: &Path, id: CommitId) -> Result<CommitDetails, Error> {
     let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
     let commit = Parsed::of(&stored.objects, &id.0, &cuts(&stored.repo)?)?;
-    let (old, new) = stored.trees_of(id)?;
-    let prefix = stored.prefix.as_bstr();
-    let mut changes = stored.objects.changed(old, new, prefix)?;
-    changes.sort_by(|a, b| a.path.cmp(&b.path));
-    let files = changes.into_iter().map(|change| {
-        let is = |kind| (change.old == Some(kind), change.new == Some(kind));
-        let differs = |(old, new)| old != new;
-        let kind = match (change.old, change.new) {
-            (None, _) => ChangeKind::Added,
-            (_, None) => ChangeKind::Deleted,
-            _ if differs(is(EntryKind::Link)) || differs(is(EntryKind::Commit)) => ChangeKind::Type,
-            _ => ChangeKind::Modified,
-        };
-        let inside = change.path.strip_prefix(prefix.as_bytes());
-        Ok((kind, rel(inside.unwrap_or(&change.path).as_bstr())?))
-    });
     Ok(CommitDetails {
-        files: files.collect::<Result<_, Error>>()?,
+        files: stored.files(stored.trees_of(id)?)?,
         is_merge: commit.parents.len() > 1,
         message: commit.message,
     })
+}
+
+pub(crate) fn changed_files(
+    root: &Path,
+    from: CommitId,
+    to: CommitId,
+) -> Result<Vec<(ChangeKind, RelPath)>, Error> {
+    let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
+    stored.files(stored.trees_between(from, to)?)
 }

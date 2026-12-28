@@ -1,4 +1,4 @@
-//! Finds one reference in a repository that keeps them in the reftable format (docs/spec.md, section 4.4).
+//! Reads the references of a repository that keeps them in the reftable format (docs/spec.md, section 4.4).
 //!
 //! The format: <https://git-scm.com/docs/reftable>. Every number here comes from the project, so no read may
 //! go past the end of the bytes.
@@ -6,34 +6,66 @@
 use crate::Error;
 use crate::git::{Target, name_target, read};
 use gix::ObjectId;
-use gix::bstr::ByteSlice;
+use gix::bstr::{BString, ByteSlice};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// shortcut: Git joins the tables when there are a few dozen. More than this is refused, so that a list made
 /// to waste time ends. Raise it if someone turned that off.
 const MAX_TABLES: usize = 1000;
 
-enum Found {
-    Is(Target),
+enum Found<'a> {
+    Commit(ObjectId),
+    /// It leads to another one.
+    Name(&'a [u8]),
     /// A newer table can only hide what an older one has.
     Deleted,
 }
 
+/// Gets each reference, and says whether to stop there.
+type Look<'a> = &'a mut dyn FnMut(&[u8], Found) -> Result<bool, Error>;
+
 /// `git_dir` is the one of the worktree for `HEAD`, and the common one for a branch.
 pub(crate) fn find(git_dir: &Path, name: &[u8]) -> Result<Option<Target>, Error> {
-    let folder = git_dir.join("reftable");
-    let mut result = find_once(&folder, name);
-    // Git may join tables and delete the old ones between the reading of the list and of a table.
-    for _ in 0..2 {
-        if result.is_ok() {
-            break;
-        }
-        result = find_once(&folder, name);
-    }
-    result
+    again(|| {
+        let mut target = None;
+        each(git_dir, &mut |found, what| {
+            if found != name {
+                return Ok(false);
+            }
+            target = match what {
+                Found::Commit(id) => Some(Target::Commit(id)),
+                Found::Name(name) => Some(name_target(name)?),
+                Found::Deleted => None,
+            };
+            Ok(true)
+        })?;
+        Ok(target)
+    })
 }
 
-fn find_once(folder: &Path, name: &[u8]) -> Result<Option<Target>, Error> {
+/// The name of every reference.
+pub(crate) fn names(git_dir: &Path) -> Result<Vec<BString>, Error> {
+    again(|| {
+        // Whether each one is there. The newest table comes first, and decides.
+        let mut all = BTreeMap::new();
+        each(git_dir, &mut |name, what| {
+            let is_there = !matches!(what, Found::Deleted);
+            all.entry(BString::from(name)).or_insert(is_there);
+            Ok(false)
+        })?;
+        let there = all.into_iter().filter(|(_, is_there)| *is_there);
+        Ok(there.map(|(name, _)| name).collect())
+    })
+}
+
+/// Git may join tables and delete the old ones between the reading of the list and of a table.
+fn again<T>(read: impl Fn() -> Result<T, Error>) -> Result<T, Error> {
+    read().or_else(|_| read()).or_else(|_| read())
+}
+
+fn each(git_dir: &Path, look: Look) -> Result<(), Error> {
+    let folder = git_dir.join("reftable");
     let list = read(&folder.join("tables.list"))?.ok_or_else(invalid)?;
     let tables: Vec<_> = list.lines().take(MAX_TABLES + 1).collect();
     if tables.len() > MAX_TABLES {
@@ -48,18 +80,16 @@ fn find_once(folder: &Path, name: &[u8]) -> Result<Option<Target>, Error> {
             return Err(invalid());
         }
         let bytes = read(&folder.join(file))?.ok_or(Error::NotFound)?;
-        match find_in(&bytes, name)? {
-            Some(Found::Is(target)) => return Ok(Some(target)),
-            Some(Found::Deleted) => return Ok(None),
-            None => {}
+        if each_in(&bytes, look)? {
+            break;
         }
     }
-    Ok(None)
+    Ok(())
 }
 
 /// shortcut: it reads the references in order, without the index of the table. Use the index if a repository
 /// with a very large number of branches is slow.
-fn find_in(table: &[u8], wanted: &[u8]) -> Result<Option<Found>, Error> {
+fn each_in(table: &[u8], look: Look) -> Result<bool, Error> {
     let mut start = Bytes(table);
     if start.take(4)? != b"REFT" {
         return Err(invalid());
@@ -86,7 +116,7 @@ fn find_in(table: &[u8], wanted: &[u8]) -> Result<Option<Found>, Error> {
         block.take(header)?;
         // The references come first. After them there is always something else, at least the end of the table.
         if block.take(1)? != b"r" {
-            return Ok(None);
+            return Ok(false);
         }
         let len = block.number(3)?;
         let records = rest.get(header + 4..len).ok_or_else(invalid)?;
@@ -94,8 +124,8 @@ fn find_in(table: &[u8], wanted: &[u8]) -> Result<Option<Found>, Error> {
         let (records, places) = records.split_last_chunk().ok_or_else(invalid)?;
         let places = usize::from(u16::from_be_bytes(*places)) * 3;
         let records = records.len().checked_sub(places).ok_or_else(invalid)?;
-        if let Some(found) = find_in_block(&rest[header + 4..][..records], wanted, hash_len)? {
-            return Ok(Some(found));
+        if each_in_block(&rest[header + 4..][..records], hash_len, look)? {
+            return Ok(true);
         }
         // Zeros may complete the block.
         let is_padded = len < block_size && rest.get(len) == Some(&0);
@@ -105,7 +135,7 @@ fn find_in(table: &[u8], wanted: &[u8]) -> Result<Option<Found>, Error> {
     }
 }
 
-fn find_in_block(records: &[u8], wanted: &[u8], hash_len: usize) -> Result<Option<Found>, Error> {
+fn each_in_block(records: &[u8], hash_len: usize, look: Look) -> Result<bool, Error> {
     let mut records = Bytes(records);
     let mut name = vec![];
     while !records.0.is_empty() {
@@ -127,23 +157,19 @@ fn find_in_block(records: &[u8], wanted: &[u8], hash_len: usize) -> Result<Optio
                     // Where an annotated tag leads.
                     records.take(hash_len)?;
                 }
-                Found::Is(Target::Commit(id))
+                Found::Commit(id)
             }
             3 => {
                 let len = records.varint()?;
-                let target = records.take(len)?;
-                if name != wanted {
-                    continue;
-                }
-                Found::Is(name_target(target)?)
+                Found::Name(records.take(len)?)
             }
             _ => return Err(invalid()),
         };
-        if name == wanted {
-            return Ok(Some(found));
+        if look(&name, found)? {
+            return Ok(true);
         }
     }
-    Ok(None)
+    Ok(false)
 }
 
 fn invalid() -> Error {

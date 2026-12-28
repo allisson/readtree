@@ -150,7 +150,7 @@ Every choice applies right away: the language (English or Brazilian Portuguese),
 
 ## Limits
 
-- Commit history comes in version 0.10. Comparison of branches and blame are planned for before version 1.0.
+- Commit history and comparison of branches come in version 0.10. Blame is planned for before version 1.0.
 - Editing, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose.
 - The search finds literal text, not regular expressions, and stops at 2,000 results. It skips files over 5 MB.
 - Files over 5 MB open without colors, and files over 500 MB do not open.

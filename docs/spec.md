@@ -18,7 +18,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Platforms | macOS, Windows and Linux | Handoff |
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
-| Git scope in v1 | Local changes (staged, unstaged and untracked), and commit history, which are ready, and comparison of branches and blame, still to build | Decided |
+| Git scope in v1 | Local changes (staged, unstaged and untracked), commit history and comparison of branches, which are ready, and blame, still to build | Decided |
 | Repository and documentation | `github.com/allisson/readtree`, and its `README.md` is the documentation. No site, domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
@@ -28,14 +28,14 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
 
-Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6. The behavior of the others is not written here yet.
+Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, and the comparison of branches in section 4.7. The behavior of the others is not written here yet.
 
 ## 3. Concepts
 
 - **Project:** a folder opened by the user, with or without Git.
 - **Project context:** open tabs, active tab, expanded folders, scroll position, selected panel (Files, Changes, Search or History) and search term. Each project has its own.
 - **File tab:** shows the current content on disk.
-- **Changes tab:** shows the diff of one file. The staged and unstaged diffs of the same file, and the one of each commit, are separate tabs.
+- **Changes tab:** shows the diff of one file. The staged and unstaged diffs of the same file, the one of each commit and the one of each comparison are separate tabs.
 
 ## 4. Functional requirements
 
@@ -244,7 +244,7 @@ Options other than language, font and theme are **[Proposed]**.
 
 | ID | Requirement | Done when |
 | --- | --- | --- |
-| H1 | List the commits that lead to the current one | The list has the commits of `git log`, in the same order, in the test repositories |
+| H1 | List the commits that lead to the current one, or to the last one of another branch | The list has the commits of `git log`, in the same order, in the test repositories |
 | H2 | Show the message of a commit and the files it changed | The files and their types match `git diff --no-renames` between the commit and its first parent |
 | H3 | Show the diff of each file of a commit | The lines match the ones of Git |
 | H4 | Follow the repository | A new commit or another branch shows without reopening the project |
@@ -262,6 +262,29 @@ The rules below are **[Proposed]**:
 - **Partial clone:** a commit or a file that is missing locally is never downloaded, and the app says so.
 - What `git replace` changes has no effect, and a message in another encoding than UTF-8 may show some wrong letters. A message shows up to 100,000 characters.
 - On December 27, 2026, in a repository with 100,000 commits, the first ones came in 13 ms, and finding the only commit of a folder took 2.8 s, outside the interface thread.
+
+### 4.7 Comparison of branches
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| B1 | Choose a branch, and another one to compare it with | The list has the branches of `git branch --all`, and works from the keyboard |
+| B2 | List the commits that only the branch has | The list has the commits of `git log base..branch`, in the same order, for every two branches of the test repositories |
+| B3 | Show the files that the branch changed, and the diff of each one | The files and the lines match `git diff --no-renames base...branch` |
+| B4 | Follow the repository | A new commit in one of the two shows without reopening the project |
+
+The rules below are **[Proposed]**:
+
+- Two fields at the top of History choose the branches. The first one starts as the current branch, whatever it is, and the second one as none, which shows the history of the first. Both find a branch by part of its name. The choice stays while the project is open, and does not come back when the app opens again.
+- The list has the branches of this computer by name, and then the ones of others, as Git had them after the last `git fetch`. The app never asks another computer for them. Tags are not there, and neither is `origin/HEAD`, which is another name of one of the others.
+- With two branches, the first row is "All the changes", selected from the start. Its files are the ones that the branch changed since it left the other one, as in a pull request: what only the other branch changed is not there. The commits come below, and work as in section 4.6.
+- A diff of "All the changes" opens in a Changes tab, with the start of the hashes of the two commits after the name of the file. The tab stays with these two commits, even if the branches go on.
+- **No commit of its own:** when the other branch already has everything, the panel says so.
+- **More than one commit in common:** after merges in both directions, the files are compared with the newest one, as in Git.
+- **No commit in common:** the files of the two branches are compared directly, and the panel says so. This also happens in a shallow clone that was cut after the branches parted.
+- **Branch that went away:** the panel says so, and the field asks for another one.
+- **Subfolder of a repository:** as in section 4.6, only the commits and the files of the opened folder show. For a merge with commits that the other branch also has, the list of Git may depend on the dates of the commits. The one of the app does not.
+- **Wrong dates:** when more than 100 commits in a row have a date before the one of their parent, the list may have commits that both branches have. Git has the same limit, with fewer commits.
+- On December 27, 2026, in a repository with 100,000 commits, a comparison took 11 ms when the branches parted 10 commits before the end, and 0.47 s when they parted near the start, outside the interface thread.
 
 ## 5. Read-only guarantee
 

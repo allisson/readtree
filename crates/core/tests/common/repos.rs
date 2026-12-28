@@ -115,6 +115,12 @@ pub fn build(base: &Path) -> Vec<Repo> {
             write(&dir, name, bytes);
         }
         commit(&dir);
+        // The newest table hides a branch that an older one has.
+        git(&dir, &["branch", "gone"]);
+        git(&dir, &["branch", "feature/ção"]);
+        git(&dir, &["pack-refs", "--all"]);
+        git(&dir, &["branch", "-q", "-D", "gone"]);
+        git(&dir, &["branch", "feature/new"]);
         write(&dir, "a.txt", "one\nTWO\n");
         fs::remove_file(dir.join("b.txt")).unwrap();
         write(&dir, "dir/c.txt", "staged\n");
@@ -467,6 +473,7 @@ fn with_history(base: &Path, dir: PathBuf) -> PathBuf {
             .current_dir(&dir);
         let out = git.output().unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
     };
     let commit = |date: u32, message: &str| {
         git(&dir, &["add", "-A"]);
@@ -520,6 +527,33 @@ fn with_history(base: &Path, dir: PathBuf) -> PathBuf {
     // The folder on the disk still has the old ones.
     git(&dir, &["config", "core.symlinks", "false"]);
     git(&dir, &["reset", "-q", "--hard"]);
+
+    // Branches to compare. Each one has the files of another commit.
+    let branch = |name: &str, date: u32, files: &str, parents: &[&str]| {
+        let files = format!("{files}^{{tree}}");
+        let parents = parents.iter().flat_map(|parent| ["-p", parent]);
+        let args = ["commit-tree", &files, "-m", name];
+        let id = at(
+            start + date,
+            &Vec::from_iter(args.into_iter().chain(parents)),
+        );
+        git(&dir, &["branch", name, &id]);
+    };
+    branch("alone", 200, "main", &[]);
+    // Two merges of the same commits, so two of them are the last ones in common.
+    branch("left", 210, "other", &["other"]);
+    branch("right", 220, "side", &["other"]);
+    branch("left-merge", 230, "main", &["left", "right"]);
+    branch("right-merge", 240, "side~1", &["right", "left"]);
+    // Dates that go back.
+    branch("early", 1, "other", &["left-merge"]);
+    branch("after-early", 250, "side", &["early"]);
+    branch("other-early", 2, "main~2", &["left-merge"]);
+    // Merges with commits that the other branch also has. It is the newest: Git may decide whether a merge
+    // changed a folder before it gets to the other branch, and then the answer depends on the dates.
+    branch("with-main", 290, "main", &["side~1", "main"]);
+    branch("with-older", 270, "main~1", &["side~1", "main~1"]);
+    branch("with-both", 280, "side", &["with-older", "main~2"]);
     dir
 }
 

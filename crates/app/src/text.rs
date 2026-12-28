@@ -95,6 +95,15 @@ texts! {
     history: "History", "Histórico";
     no_changed_files: "No file changed here.", "Nenhum arquivo alterado aqui.";
     merge: "It joins branches. The files are compared with the first one.", "Une branches. A comparação é com o primeiro deles.";
+    branch: "Branch: ", "Branch: ";
+    current_branch: "current", "atual";
+    compare_with: "Compare with: ", "Comparar com: ";
+    no_comparison: "none", "nenhum";
+    choose_branch: "Choose a branch", "Escolha um branch";
+    find_branch: "Find a branch", "Buscar um branch";
+    all_changes: "All the changes", "Todas as alterações";
+    all_changes_hint: "Everything that this branch changed since it left the other one.", "Tudo o que este branch alterou desde que saiu do outro.";
+    not_related: "These branches have no commit in common, so everything that is not the same in them is here.", "Estes branches não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
     search_term: "Search the project", "Buscar no projeto";
     match_case: "Match case", "Diferenciar maiúsculas de minúsculas";
     toggle_side: "Show or hide side panel", "Mostrar ou esconder o painel lateral";
@@ -263,20 +272,40 @@ pub fn history_notice(
 ) -> Option<&'static str> {
     match start {
         Ok(None) => changes_notice(&Ok(None)),
+        Err(Error::NotFound) => Some(pick(
+            "This branch does not exist anymore. Choose another one.",
+            "Este branch não existe mais. Escolha outro.",
+        )),
         Err(e) => changes_notice(&Err(e.clone())),
+        Ok(Some(history)) if history.is_comparison() => match (is_empty, history.is_part) {
+            (true, false) => Some(pick(
+                "This branch has no commit that the other one does not have.",
+                "Este branch não tem nenhum commit que o outro não tenha.",
+            )),
+            (true, true) => Some(pick(
+                "No commit that only this branch has changed this folder, which is part of a larger repository.",
+                "Nenhum commit que só este branch tem alterou esta pasta, que faz parte de um repositório maior.",
+            )),
+            (false, true) => history_part(),
+            (false, false) => None,
+        },
         Ok(Some(history)) => match (is_empty, history.is_part) {
             (true, false) => Some(pick("No commits yet.", "Ainda sem commits.")),
             (true, true) => Some(pick(
                 "No commit changed this folder, which is part of a larger repository.",
                 "Nenhum commit alterou esta pasta, que faz parte de um repositório maior.",
             )),
-            (false, true) => Some(pick(
-                "This folder is part of a larger repository. Only the commits that changed it show.",
-                "Esta pasta faz parte de um repositório maior. Só aparecem commits que alteraram algo nela.",
-            )),
+            (false, true) => history_part(),
             (false, false) => None,
         },
     }
+}
+
+fn history_part() -> Option<&'static str> {
+    Some(pick(
+        "This folder is part of a larger repository. Only the commits that changed it show.",
+        "Esta pasta faz parte de um repositório maior. Só aparecem commits que alteraram algo nela.",
+    ))
 }
 
 /// Below the commits that could be read.
@@ -439,6 +468,7 @@ pub fn file_in(name: &str, folder: &str) -> String {
 pub fn changes_of(name: &str, versions: Versions) -> String {
     match versions {
         Versions::Commit(id) => format!("{name} ({id})"),
+        Versions::Between(from, to) => format!("{name} ({from}..{to})"),
         Versions::Local(Group::Staged) => {
             pick(format!("{name} (staged)"), format!("{name} (no stage)"))
         }
