@@ -82,12 +82,12 @@ Measured in the real app, with the repository of the [Rust language](https://git
 
 | What | Median | Worst |
 | --- | --- | --- |
-| Open the app, with no project | 0.20 s | 0.23 s |
-| Open the app with the repository, and list its changes | 0.61 s | 0.63 s |
-| First results of a search in all the files | 24 ms | 27 ms |
-| Search all the files to the end | 1.7 s | 1.9 s |
-| Memory with no project | 85 MB | 85 MB |
-| Memory with the repository open, after two searches | 93 MB | 94 MB |
+| Open the app, with no project | 0.19 s | 0.19 s |
+| Open the app with the repository, and list its changes | 0.54 s | 0.56 s |
+| First results of a search in all the files | 24 ms | 24 ms |
+| Search all the files to the end | 1.7 s | 1.7 s |
+| Memory with no project | 40 MB | 40 MB |
+| Memory with the repository open, after two searches | 94 MB | 94 MB |
 
 Five runs of version 0.10.0, on December 28, 2026, with other apps open and the files already in the disk cache of the system. The first time after the computer starts is slower. There is no index: each search reads the files again. Windows and Linux were not measured.
 
