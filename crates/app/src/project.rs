@@ -1,5 +1,6 @@
 //! One open project: its tree, its search and its tabs. It keeps its place while another one shows.
 
+use crate::blame::LineCommits;
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
@@ -146,6 +147,8 @@ struct FileTab {
     changed_lines: Vec<Range<usize>>,
     /// Marks them next to the numbers of the editor.
     changed_marks: Option<GutterDecorationCollection>,
+    /// Who wrote each line, when the person asked for it in this tab.
+    blame: Option<LineCommits>,
     /// The result of the search that opened the file.
     found_mark: Option<TextDecorationCollection>,
     /// Where the page was when another tab came. A change of the text loses it while nothing is drawn.
@@ -179,6 +182,7 @@ impl FileTab {
             marks: None,
             changed_lines: vec![],
             changed_marks: None,
+            blame: None,
             found_mark: None,
             scroll: None,
             opening: Task::ready(()),
@@ -677,6 +681,8 @@ impl ProjectView {
             return self.compare_versions(versions, window, cx);
         }
         cx.notify();
+        self.read_blame(cx);
+        let tab = &mut self.tabs[self.front];
         if !self.unstaged.contains_key(&tab.path) {
             tab.changed_lines = vec![];
             tab.mark_changes(cx);
@@ -695,6 +701,57 @@ impl ProjectView {
                     this.tabs[ix].mark_changes(cx);
                 }
             });
+        });
+    }
+
+    /// Shows or hides who wrote each line of the file on the screen.
+    fn toggle_blame(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(self.front) else {
+            return;
+        };
+        tab.blame = match tab.blame {
+            Some(_) => None,
+            None => Some(LineCommits::new()),
+        };
+        self.read_blame(cx);
+        cx.notify();
+    }
+
+    /// Finds the commit of each line of the file on the screen, if its tab shows them. While it does, another
+    /// call only makes it read again, or a program that writes all the time would never let it finish.
+    fn read_blame(&mut self, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[self.front];
+        let Some(blame) = &mut tab.blame else {
+            return;
+        };
+        blame.is_old = true;
+        if !blame.reading.is_ready() {
+            return;
+        }
+        let (core, id, path) = (self.core.clone(), self.id, tab.path.clone());
+        blame.reading = cx.spawn(async move |this, cx| {
+            loop {
+                let next = this.update(cx, |this, _| {
+                    let ix = this.find_tab(&path, None)?;
+                    let tab = &mut this.tabs[ix];
+                    Some((tab.blame.as_mut()?.next()?, tab.large))
+                });
+                let Ok(Some((next, large))) = next else {
+                    // The notice may be another one now.
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                    return;
+                };
+                let (core, file) = (core.clone(), path.clone());
+                let read = cx.background_spawn(async move { next.read(&core, id, &file, large) });
+                let read = read.await;
+                let _ = this.update(cx, |this, cx| {
+                    let ix = this.find_tab(&path, None);
+                    if let Some(blame) = ix.and_then(|ix| this.tabs[ix].blame.as_mut()) {
+                        blame.set(read);
+                        cx.notify();
+                    }
+                });
+            }
         });
     }
 
@@ -1729,7 +1786,8 @@ impl ProjectView {
         message(title, body, cx).child(buttons)
     }
 
-    fn content(&self, cx: &Context<Self>) -> gpui::Div {
+    /// `roomy` when there is room for more than the text.
+    fn content(&self, roomy: bool, cx: &Context<Self>) -> gpui::Div {
         let Some(tab) = self.tabs.get(self.front) else {
             return message(text::no_file(), text::no_file_hint(), cx);
         };
@@ -1832,15 +1890,34 @@ impl ProjectView {
                         .when(settings.wrap_lines && tab.long_line, |file| {
                             file.child(banner(Alert::info("not-wrapped", text::not_wrapped()), cx))
                         })
+                        .children(
+                            tab.blame
+                                .as_ref()
+                                .map(|blame| blame.bar(state.read(cx), cx)),
+                        )
                         .child(
-                            div().flex_1().min_h_0().pt(px(2.)).px_2().child(
-                                Editor::new(state)
-                                    .readonly(true)
-                                    .appearance(false)
-                                    .line_height(settings::line_height(&settings))
-                                    .font_features(settings::font_features(&settings))
-                                    .h(relative(1.)),
-                            ),
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .pt(px(2.))
+                                .px_2()
+                                .flex()
+                                // The commits are on the left, and are drawn after the text.
+                                .flex_row_reverse()
+                                .child(
+                                    div().flex_1().min_w_0().h_full().child(
+                                        Editor::new(state)
+                                            .readonly(true)
+                                            .appearance(false)
+                                            .line_height(settings::line_height(&settings))
+                                            .font_features(settings::font_features(&settings))
+                                            .h(relative(1.)),
+                                    ),
+                                )
+                                .children(
+                                    (tab.blame.as_ref().filter(|_| roomy))
+                                        .map(|blame| blame.column(state, cx)),
+                                ),
                         ),
                 }),
         }
@@ -2216,6 +2293,18 @@ impl Render for ProjectView {
                     });
                     text_button("view-file", text::view_file(), cx).on_click(open)
                 }))
+                // The document has no lines, and without Git nobody knows who wrote them.
+                .when(self.head.is_some() && self.text().is_some(), |bar| {
+                    let is_on = tab.blame.is_some();
+                    let toggle = cx.listener(|this, _, window, cx| {
+                        this.toggle_blame(cx);
+                        // The arrows go through the lines.
+                        this.focus_content(window, cx);
+                    });
+                    let button = text_button("blame", text::blame(), cx).toggled(is_on);
+                    let behind = cx.theme().muted;
+                    bar.child(button.when(is_on, |b| b.bg(behind)).on_click(toggle))
+                })
                 .when_some(
                     (self.unstaged.get(&tab.path)).filter(|_| tab.versions.is_none()),
                     |bar, from| {
@@ -2252,7 +2341,7 @@ impl Render for ProjectView {
                     .mb_1p5()
                     .border_1()
                     .border_color(file_ring)
-                    .child(self.content(cx)),
+                    .child(self.content(roomy, cx)),
             );
         let content = sheet(cx).child(content);
         let side = match self.side {

@@ -157,6 +157,14 @@ texts! {
     side_by_side: "Side by side", "Lado a lado";
     view_file: "View file", "Ver arquivo";
     view_changes: "View changes", "Ver alterações";
+    /// The name of the command of Git that does the same.
+    blame: "Blame", "Autoria";
+    view_commit: "View commit", "Ver commit";
+    not_committed: "Not committed yet", "Ainda sem commit";
+    finding_commits: "Finding the commit of each line…", "Procurando o commit de cada linha…";
+    no_lines: "The file is empty.", "O arquivo está vazio.";
+    /// A symbolic link, a file that Git LFS keeps, or one that has just changed.
+    no_line_commits: "Git does not keep these lines in the history of this file.", "O Git não guarda estas linhas no histórico deste arquivo.";
     no_changed_lines: "No changed lines", "Nenhuma linha alterada";
     no_changed_lines_hint: "Both versions have the same text.", "As duas versões têm o mesmo texto.";
     line_numbers: "Line numbers", "Números de linha";

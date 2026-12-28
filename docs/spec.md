@@ -18,7 +18,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Platforms | macOS, Windows and Linux | Handoff |
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
-| Git scope in v1 | Local changes (staged, unstaged and untracked), commit history and comparison of branches, which are ready, and blame, still to build | Decided |
+| Git scope in v1 | Local changes (staged, unstaged and untracked), commit history, comparison of branches and blame | Decided |
 | Repository and documentation | `github.com/allisson/readtree`, and its `README.md` is the documentation. No site, domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
@@ -28,7 +28,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
 
-Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, the comparison of branches in section 4.7, the renamed files in section 4.4 (G7), and the wider search in section 4.2 (C8). The behavior of blame is not written here yet.
+Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, the comparison of branches in section 4.7, the renamed files in section 4.4 (G7), the wider search in section 4.2 (C8), and blame in section 4.8.
 
 ## 3. Concepts
 
@@ -294,6 +294,27 @@ The rules below are **[Proposed]**:
 - **Subfolder of a repository:** as in section 4.6, only the commits and the files of the opened folder show. For a merge with commits that the other branch also has, the list of Git may depend on the dates of the commits. The one of the app does not.
 - **Wrong dates:** when more than 100 commits in a row have a date before the one of their parent, the list may have commits that both branches have. Git has the same limit, with fewer commits.
 - On December 27, 2026, in a repository with 100,000 commits, a comparison took 11 ms when the branches parted 10 commits before the end, and 0.47 s when they parted near the start, outside the interface thread.
+
+### 4.8 Blame
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| L1 | Show which commit wrote each line of a file | The commit of each line, and the name that the file had in it, match `git blame` in the test repositories |
+| L2 | Go from a line to its commit | View commit opens what that commit changed in the file, from the keyboard too |
+| L3 | Follow the disk and the repository | A line changed on the disk, or a new commit, shows without a click |
+
+The rules below are **[Proposed]**:
+
+- The Blame button, next to the path of a file, shows and hides it in that tab. It is off in a new tab, and when the app opens again. A Markdown document has the button only in its source, and a project without Git has none.
+- A column to the left of the text has the author and the day of each run of lines from the same commit. They stay on the screen while some line of the run does. In a window without room for the column, only the bar below shows.
+- A bar above the text has the commit of the line with the cursor: the first paragraph of its message, the author, the day and the start of the hash. The arrows go through the lines, and a click in the column takes the cursor to that line. The other lines of the same commit stand out in the column.
+- View commit opens the diff of the file in that commit, compared with the first parent, as in section 4.6. It is not there when the file was outside the opened folder at the time.
+- It is about the file on the disk. A line that is in no commit says "Not committed yet", and so does every line of an untracked file. During a merge, the lines that come from the other branch already have their commit.
+- The rules are the ones of `git blame` without options: it follows a renamed file, also when only the index knows the new name, and not lines moved or copied from another file. `blame.ignoreRevsFile` and the rest of the configuration of Git have no effect.
+- **Symbolic link:** it has no commits, because the text on the screen is the one of the other file. The same happens with a downloaded Git LFS file, because Git keeps only its pointer.
+- **Shallow clone:** the lines from before the cut show the last commit that is there, as in Git.
+- **Partial clone:** if an old version of the file is missing locally, the bar says so and nothing is downloaded.
+- On December 28, 2026, the lines of 422 files of 4 real repositories, with 505 to 5,480 commits, were the same as in Git 2.98. The slowest file took 0.4 s, and one in a repository with 100,000 commits took 0.9 s, outside the interface thread.
 
 ## 5. Read-only guarantee
 

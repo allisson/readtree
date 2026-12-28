@@ -83,6 +83,7 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
     let mut app = App::start(command);
     app.tell("wait 1000");
     app.tell("resize 1000 700");
+    let mut blamed = 0;
     for repo in &all {
         // The one of before was closed, so this one is the first.
         app.tell(&format!("key {KEY}-1"));
@@ -90,6 +91,14 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
         for _ in 0..4 {
             app.tell("key down enter");
             app.tell("wait 50");
+        }
+        // Who wrote each line of the last file, if there is one. An error is an answer too.
+        if app.tell("find role:button label:Blame")["count"] == 1 {
+            app.tell("click role:button label:Blame");
+            app.until("find role:group id:line-commit", |e| {
+                (e["label"].as_str()).is_some_and(|label| !label.starts_with("Finding"))
+            });
+            blamed += 1;
         }
         app.tell("click role:tab label:Changes");
         let expected: BTreeSet<_> = match repo.name {
@@ -177,6 +186,7 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
         }
         app.close_project();
     }
+    assert!(blamed > all.len() / 2, "only {blamed} files showed it");
     app.until(&format!("find {PROJECT_MENU}"), |e| e.is_null());
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());

@@ -12,7 +12,10 @@ use gix::bstr::{BStr, ByteSlice};
 use gix::index::entry::{Flags, Mode};
 use gix::index::fs::Metadata;
 use gix::objs::Kind;
-use gix_imara_diff::{Algorithm, Diff, InternedInput, sources::lines};
+use gix_imara_diff::{
+    Algorithm, Diff, InternedInput,
+    sources::{byte_lines, lines},
+};
 use std::collections::HashMap;
 use std::fs;
 use std::ops::Range;
@@ -65,11 +68,11 @@ pub struct NotText {
 }
 
 /// One version of the file.
-struct Side {
-    mode: Mode,
+pub(crate) struct Side {
+    pub mode: Mode,
     size: u64,
     /// All of it, except in a large binary file, which has one zero here.
-    content: Vec<u8>,
+    pub content: Vec<u8>,
 }
 
 impl Side {
@@ -267,7 +270,7 @@ pub(crate) fn added(loaded: &Loaded, path: &BStr, limit: u64) -> Result<File, Er
 }
 
 /// The version on the disk, as Git would keep it. `entry` is the one of the index.
-fn on_disk(
+pub(crate) fn on_disk(
     loaded: &Loaded,
     path: &BStr,
     entry: Option<(Mode, ObjectId)>,
@@ -339,7 +342,28 @@ fn on_disk(
     Ok(Some(Side::whole(mode, content)))
 }
 
-fn compare(input: &InternedInput<&str>) -> Diff {
+/// The changes from a content to another: the lines of the old one, and then the ones of the new.
+pub(crate) fn hunks(old: &[u8], new: &[u8]) -> Vec<(Range<usize>, Range<usize>)> {
+    let (old, new) = without_common_end(old, new);
+    let diff = compare(&InternedInput::new(byte_lines(old), byte_lines(new)));
+    let range = |lines: Range<u32>| lines.start as usize..lines.end as usize;
+    let hunks = diff.hunks().map(|h| (range(h.before), range(h.after)));
+    hunks.collect()
+}
+
+/// Git leaves out the end that both have, in blocks, when nobody asks for the lines around the changes. With
+/// the same lines many times, that decides which of them is the new one.
+fn without_common_end<'a>(old: &'a [u8], new: &'a [u8]) -> (&'a [u8], &'a [u8]) {
+    const BLOCK: usize = 1024;
+    let blocks = old.rchunks_exact(BLOCK).zip(new.rchunks_exact(BLOCK));
+    let same = blocks.take_while(|(old, new)| old == new).count() * BLOCK;
+    // Up to the end of the line that the cut would leave without its end.
+    let end = &old[old.len() - same..];
+    let same = end.find_byte(b'\n').map_or(0, |at| same - at - 1);
+    (&old[..old.len() - same], &new[..new.len() - same])
+}
+
+fn compare<T: AsRef<[u8]>>(input: &InternedInput<T>) -> Diff {
     let mut diff = Diff::compute(Algorithm::Myers, input);
     diff.postprocess_lines(input);
     diff

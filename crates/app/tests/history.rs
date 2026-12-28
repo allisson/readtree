@@ -272,3 +272,102 @@ fn a_renamed_file_is_one_change() {
     app.until(&group("1 line added, 0 removed"), there);
     picture(&mut app, "renamed-commit");
 }
+
+#[test]
+fn each_line_shows_its_commit() {
+    let dir = TempDir::new("line-commits");
+    let home = TempDir::new("line-commits-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let commit = |message: &str| {
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", message]);
+        let hash = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+        String::from_utf8(hash).unwrap().trim().to_string()
+    };
+    let lines = |second: &str| {
+        let rest: String = (3..60).map(|n| format!("line {n}\n")).collect();
+        format!("one\n{second}\n{rest}")
+    };
+    fs::write(repo.join("old.txt"), lines("two")).unwrap();
+    fs::write(repo.join("read.md"), "# Title\n").unwrap();
+    commit("Start");
+    git(&repo, &["mv", "old.txt", "new.txt"]);
+    fs::write(repo.join("new.txt"), lines("TWO")).unwrap();
+    let renamed = commit("Rename and change");
+    let on_disk = lines("TWO").replace("line 3\n", "changed\n");
+    fs::write(repo.join("new.txt"), &on_disk).unwrap();
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1200 700");
+    let there = |e: &Value| !e.is_null();
+    let button = "role:button label:Blame";
+    // A document has no lines until its source shows.
+    app.until("find role:treeitem label:read.md", there);
+    app.tell("click role:treeitem label:read.md");
+    app.until("find id:document", there);
+    assert_eq!(app.tell(&format!("find {button}"))["count"], 0);
+    app.tell("click role:tab label:Source");
+    app.until(&format!("find {button}"), there);
+
+    app.tell("click role:treeitem label:new.txt");
+    app.until("find role:button label:'View changes'", there);
+    app.tell(&format!("click {button}"));
+    let bar = "find role:group id:line-commit";
+    let starts = |text: &'static str| {
+        move |e: &Value| e["label"].as_str().is_some_and(|l| l.starts_with(text))
+    };
+    app.until(bar, starts("Start · t · "));
+    // The cursor goes through the lines from the keyboard.
+    app.tell("key down");
+    app.until(bar, starts("Rename and change · t · "));
+    picture(&mut app, "blame");
+    app.tell("key down");
+    app.until(bar, |e| e["label"] == "Not committed yet");
+    assert_eq!(app.tell("find role:button label:'View commit'")["count"], 0);
+    // The empty line at the end goes with the one before.
+    app.tell(&format!(
+        "key {}",
+        if cfg!(target_os = "macos") {
+            "cmd-down"
+        } else {
+            "ctrl-end"
+        }
+    ));
+    app.until(bar, starts("Start · t · "));
+    picture(&mut app, "blame-end");
+    assert_eq!(before, snapshot(&dir.0));
+
+    // It follows the disk and the commits.
+    fs::write(repo.join("new.txt"), format!("{on_disk}last\n")).unwrap();
+    app.until(bar, |e| e["label"] == "Not committed yet");
+    commit("The last one");
+    app.until(bar, starts("The last one · t · "));
+
+    // The diff has the name that the file had before.
+    app.tell(&format!(
+        "key {}",
+        if cfg!(target_os = "macos") {
+            "cmd-up"
+        } else {
+            "ctrl-home"
+        }
+    ));
+    app.tell("key down");
+    app.until(bar, starts("Rename and change · t · "));
+    app.tell("click role:button label:'View commit'");
+    app.until(&format!("find role:tab label:'new.txt ({renamed})'"), there);
+    app.until("find role:group label:'Renamed from old.txt'", there);
+    // The other tab still shows them, until the button hides them.
+    app.tell("click role:tab label:new.txt");
+    app.until(bar, starts("Rename and change · t · "));
+    app.tell(&format!("click {button}"));
+    app.until(bar, Value::is_null);
+}
