@@ -162,7 +162,7 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 
 **Exit when:** people outside the project have used the app on all three systems, and there is no open issue about data loss, security or crashes.
 
-## Phase 6: history and a wider search (0.10 and later)
+## Phase 6: history and a wider search (0.10)
 
 Everything here comes before 1.0, in the suggested order. Each item first writes its behavior in the spec, and can be published on its own.
 
@@ -195,4 +195,4 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: winget, and collecting issues. Phase 6 does not wait for them: it is built, and what is left is to publish it.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Next is phase 7, which starts with what the beta reveals.
