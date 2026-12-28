@@ -178,7 +178,7 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
-- [ ] Document known limits.
+- [x] Document known limits.
 
 **Exit when:** every v1 requirement is done or was removed from the spec on purpose.
 
@@ -195,4 +195,4 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Next is phase 7, which starts with what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
