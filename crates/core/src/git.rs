@@ -241,7 +241,7 @@ pub(crate) fn repo_at(workdir: &Path) -> Result<Option<Repo>, Error> {
 }
 
 /// The configuration of the repository.
-fn local_config(repo: &Repo) -> Result<File, Error> {
+pub(crate) fn local_config(repo: &Repo) -> Result<File, Error> {
     // shortcut: files that the repository configuration includes are not read. Check each of their paths
     // here if someone sets `core.excludesFile` that way.
     let parse = |bytes: &[u8]| {

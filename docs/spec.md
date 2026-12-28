@@ -18,7 +18,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Platforms | macOS, Windows and Linux | Handoff |
 | Minimum versions | macOS 15 (arm64, x64), Windows 11 (x64), Linux with glibc 2.39 and X11 or Wayland, such as Ubuntu 24.04 (x64, arm64) | Decided |
 | Stack | Rust, with GPUI and GPUI Kit for the interface. Chosen over Tauri and Svelte in phase 0, on December 24, 2026, for scrolling, startup and memory | Decided |
-| Git scope in v1 | Local changes (staged, unstaged and untracked), which are ready, and commit history, comparison of branches and blame, still to build | Decided |
+| Git scope in v1 | Local changes (staged, unstaged and untracked), and commit history, which are ready, and comparison of branches and blame, still to build | Decided |
 | Repository and documentation | `github.com/allisson/readtree`, and its `README.md` is the documentation. No site, domain or GitHub organization of its own | Decided |
 | Settings | A dedicated screen with language, fonts and theme (system, light or dark) | Decided |
 | Fonts | None ship with the app: it uses the system fonts or the ones the person types in | Decided |
@@ -28,14 +28,14 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
 
-Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. Their behavior is not written here yet.
+Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6. The behavior of the others is not written here yet.
 
 ## 3. Concepts
 
 - **Project:** a folder opened by the user, with or without Git.
-- **Project context:** open tabs, active tab, expanded folders, scroll position, selected panel (Files, Changes or Search) and search term. Each project has its own.
+- **Project context:** open tabs, active tab, expanded folders, scroll position, selected panel (Files, Changes, Search or History) and search term. Each project has its own.
 - **File tab:** shows the current content on disk.
-- **Changes tab:** shows the diff of one file. The staged and unstaged diffs of the same file are separate tabs.
+- **Changes tab:** shows the diff of one file. The staged and unstaged diffs of the same file, and the one of each commit, are separate tabs.
 
 ## 4. Functional requirements
 
@@ -63,7 +63,7 @@ Rules for several projects (P1, P2, P4) **[Proposed]**:
 
 Rules for file tabs (P2) **[Proposed]**:
 
-- One click on a file of the side panel (Files, Changes or Search) shows it in a temporary tab, with its name in italics. The next file takes its place, so a project has one temporary tab at most.
+- One click on a file of the side panel (Files, Changes, Search or History) shows it in a temporary tab, with its name in italics. The next file takes its place, so a project has one temporary tab at most.
 - Two clicks keep the tab, on the file or on the tab. From the keyboard, it is Enter again on the same file, or on the same result of the search. In both cases the keyboard stays in the side panel.
 - What the person asks for by name opens in a tab to keep: go to file, the terminal, a link in a document, View file and View changes.
 - A new tab comes after the last one. A file that is already open goes to its tab.
@@ -240,6 +240,29 @@ Options other than language, font and theme are **[Proposed]**.
 - Settings live in a text file in the user's configuration folder, with one `name = value` in each line. An invalid value falls back to the default without blocking startup. The app reads the file only when it opens, and writes all of it after each change. If it cannot, the footer says so.
 - The file is `readtree/settings.txt`, inside `~/Library/Application Support` on macOS, `%APPDATA%` on Windows, and `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 
+### 4.6 Commit history
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| H1 | List the commits that lead to the current one | The list has the commits of `git log`, in the same order, in the test repositories |
+| H2 | Show the message of a commit and the files it changed | The files and their types match `git diff --no-renames` between the commit and its first parent |
+| H3 | Show the diff of each file of a commit | The lines match the ones of Git |
+| H4 | Follow the repository | A new commit or another branch shows without reopening the project |
+
+The rules below are **[Proposed]**:
+
+- History is the fourth tab of the side panel. In a narrow panel the names of the tabs are cut, and show whole on hover. Each commit has the first paragraph of its message in one line, the author and the day. The day is the one of the author, in the time zone of the author, as in Git. The order follows the date when each one was committed, so the days may not be in order.
+- The commit that the mouse or the arrows select shows below the list: the whole message, the author, the start of the hash, the date and the files. The files follow the rules of temporary tabs (P2).
+- The diff opens in a Changes tab, with the start of the hash after the name of the file. It has everything of section 4.4 for a diff, and does not follow the disk, because a commit does not change. View file opens the file as it is now.
+- The list reads 100 commits at a time, and more when it gets near the end. It reads the history again when the panel shows and after each change in the project. The selected commit stays selected, and goes away if it is not in the current branch anymore.
+- **Merge:** the files are compared with the first parent, and the panel says so. It has no files when the merge brought nothing to that side.
+- **First commit:** every file shows as added.
+- **Subfolder of a repository:** it lists only the commits that changed the opened folder, and only the files in it, and says so. When one side of a merge has the same folder as the merge, only that side is followed, as `git log -- .` does.
+- **Shallow clone:** the list ends where the clone was cut, and the last commit shows every file as added, as in Git.
+- **Partial clone:** a commit or a file that is missing locally is never downloaded, and the app says so.
+- What `git replace` changes has no effect, and a message in another encoding than UTF-8 may show some wrong letters. A message shows up to 100,000 characters.
+- On December 27, 2026, in a repository with 100,000 commits, the first ones came in 13 ms, and finding the only commit of a folder took 2.8 s, outside the interface thread.
+
 ## 5. Read-only guarantee
 
 This is the core promise of the product and must be verified by a test.
@@ -254,7 +277,7 @@ This is the core promise of the product and must be verified by a test.
 8. Only the core adds a project, from the system folder picker, the terminal command, or the session and recent projects it saved itself. The interface refers to a project by an identifier and to a file by its path inside that project, never by an absolute path. **[Proposed]**
 9. A path that comes from the project, such as an image address or the target of a symbolic link, is checked as text before any disk call. A path that names another computer (`//host/file`, `\\host\file`) is always refused, and an address in Markdown must be relative. On Windows, only looking up such a path already connects to that computer, and may offer the user's credentials to it. **[Proposed]**
 
-**Required test:** before and after an automated session, record the list of files and folders, the modification date of each one and the hash of every file, including those in `.git`. Nothing may change, appear or disappear. For a worktree or subfolder, the test also covers the repository data outside the project. One session uses the project full of traps, and another opens each test repository of section 4.4 and all its changes.
+**Required test:** before and after an automated session, record the list of files and folders, the modification date of each one and the hash of every file, including those in `.git`. Nothing may change, appear or disappear. For a worktree or subfolder, the test also covers the repository data outside the project. One session uses the project full of traps, and another opens each test repository of section 4.4, all its changes and its last commit.
 
 **Program test:** a repository configured with a hook, filters, a `textconv`, an external diff command, an `fsmonitor` program and one that fetches missing objects, that each leave a trace when run. No trace may appear. The same test first uses the real Git in an equal repository, where every trace must appear. On macOS and Linux, a false `git` in the path of the app must not run either.
 
@@ -291,7 +314,7 @@ The search targets use `rust-lang/rust` at the commit recorded in `phase-0.md` a
 | Layer | Responsibility |
 | --- | --- |
 | Interface (GPUI) | Screens, tabs, shortcuts and presentation |
-| Core functions | Typed boundary: list folder, read file, search content, get status, get diff |
+| Core functions | Typed boundary: list folder, read file, search content, get status, get commits, get diff |
 | Core | Disk access, search, Git, diff computation, file watching and cache |
 
 The core is a library crate that does not depend on GPUI, so it can be tested without opening a window. Slow work runs outside the interface thread.
@@ -346,7 +369,7 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Project sidebar:** one icon per project, with the number of changed files (for inactive projects, the number from their last update, which is the one when the app opens if the project has not been on the screen since), the open project button and, at the bottom, the settings. The icon is the first letter of the name, on a color that no other open project has while there are up to six. A file that is both staged and unstaged counts once, no number shows without changes, and above 99 it shows "99+". The name shows on hover and on focus, with the exact number. Ctrl+1 to Ctrl+9 follow the order of the sidebar.
 - **Look [Proposed]:** the content is a sheet with round corners above a blue-gray ground, where the bars and the side panel are. The blue and the lines of the file tree come from the icon of the app. A file has an icon for its type, whose color only helps the shape. A result of the search stays marked in the file that it opens. The keyboard shows where it is on the selected row of a list, or around the list without one. Without an open project, the mark of the app shows next to the recent ones when the window is at least 900 px wide.
 - **Top bar:** current project, whose name opens a menu to open another one or close it, the branch, go to file, text size and theme. It takes the place of the title bar of the system, so an empty part of it moves the window, and two clicks there do what the system does with a title bar. On Windows and Linux it has the buttons of the window too. If a Linux desktop insists on its own title bar, both show.
-- **Side panel:** switches between Files, Changes and Search, and can be hidden.
+- **Side panel:** switches between Files, Changes, Search and History, and can be hidden.
 - **Main area:** tabs, file path, actions for the type of content, and the content itself.
 - **Footer:** diff summary, notices and "Read-only".
 - **Themes:** light and dark. Follows the system by default.

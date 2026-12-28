@@ -7,6 +7,7 @@ mod diff;
 mod document;
 mod go_to;
 mod heading;
+mod history;
 mod icons;
 mod images;
 mod language;

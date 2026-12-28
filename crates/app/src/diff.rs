@@ -10,7 +10,7 @@ use gpui_kit::component::diff::{
     DiffState,
 };
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use readtree_core::{Core, Error, Group, NotText, ProjectId, RelPath, Settings};
+use readtree_core::{Core, Error, NotText, ProjectId, RelPath, Settings, Versions};
 use std::sync::Arc;
 
 /// The mode that Git gives to a submodule.
@@ -48,13 +48,13 @@ impl Compared {
 pub async fn compare(
     core: Arc<Core>,
     id: ProjectId,
-    group: Group,
+    versions: Versions,
     path: RelPath,
     large: bool,
     background: &BackgroundExecutor,
 ) -> Result<Compared, Error> {
     let work = async move {
-        let diff = core.diff(id, group, &path, large)?;
+        let diff = core.diff(id, versions, &path, large)?;
         let files = DiffFile::parse(&diff.patch).map_err(|e| Error::Other(e.to_string()))?;
         let file = files.into_iter().next().ok_or(Error::NotFound)?;
         let language = match diff.patch.len() <= project::MAX_COLORED_BYTES {

@@ -1,6 +1,7 @@
 //! The lines that changed in one file (docs/spec.md, section 4.4, G5).
 
 use crate::git::{Opened, bytes_of, head_commit, repo_at};
+use crate::history::{CommitId, Stored};
 use crate::path::RelPath;
 use crate::read::{check_size, decode, limit, starts_binary};
 use crate::status::{Compare, Group, Loaded, Setup, has_folder, is_missing, mode_of, rel};
@@ -25,6 +26,15 @@ const CONTEXT: u32 = 10;
 
 /// Over this many added and removed lines, the person has to agree first (docs/spec.md, section 6).
 const MAX_CHANGED_LINES: u32 = 5_000;
+
+/// Which two versions of a file to compare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Versions {
+    /// The ones of a local change.
+    Local(Group),
+    /// The one of a commit, and the one before it.
+    Commit(CommitId),
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDiff {
@@ -75,11 +85,14 @@ impl Side {
 
 pub(crate) fn diff(
     root: &Path,
-    group: Group,
+    which: Versions,
     file: &RelPath,
     large: bool,
 ) -> Result<FileDiff, Error> {
-    let (old, new) = versions(root, group, file, limit(large))?;
+    let (old, new) = match which {
+        Versions::Local(group) => versions(root, group, file, limit(large))?,
+        Versions::Commit(commit) => in_commit(root, commit, file, limit(large))?,
+    };
     if old.is_none() && new.is_none() {
         return Err(Error::NotFound);
     }
@@ -138,6 +151,21 @@ pub(crate) fn changed_lines(
     Ok(changes.map(|c| c.start as usize..c.end as usize).collect())
 }
 
+/// The version of a file before a commit and the one in it.
+fn in_commit(
+    root: &Path,
+    commit: CommitId,
+    file: &RelPath,
+    limit: u64,
+) -> Result<(Option<Side>, Option<Side>), Error> {
+    let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
+    let mut path = stored.prefix.clone();
+    path.extend_from_slice(&bytes_of(file.as_path())?);
+    let (old, new) = stored.trees_of(commit)?;
+    let side = |tree| in_tree(&stored.objects, tree, path.as_bstr(), limit);
+    Ok((old.map_or(Ok(None), side)?, side(new)?))
+}
+
 /// The old and the new version of a file in one group. `None` for one that does not exist.
 fn versions(
     root: &Path,
@@ -187,8 +215,18 @@ fn committed(loaded: &Loaded, path: &BStr, limit: u64) -> Result<Option<Side>, E
     let Some(commit) = head_commit(repo)? else {
         return Ok(None);
     };
+    in_tree(objects, objects.tree_of(&commit)?, path, limit)
+}
+
+/// The version of a recorded folder.
+fn in_tree(
+    objects: &Objects,
+    tree: ObjectId,
+    path: &BStr,
+    limit: u64,
+) -> Result<Option<Side>, Error> {
     let mut files = vec![];
-    objects.files(objects.tree_of(&commit)?, b"".into(), path, &mut files)?;
+    objects.files(tree, b"".into(), path, &mut files)?;
     let file = files.iter().find(|f| f.path == path);
     file.map(|f| recorded(objects, mode_of(f.kind), &f.id, limit))
         .transpose()

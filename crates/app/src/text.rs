@@ -1,7 +1,8 @@
 //! Every text of the interface, in one place, in English and in Brazilian Portuguese (docs/spec.md, S3).
 
 use readtree_core::{
-    ChangeKind, Error, Group, Head, Language, MAX_FILE_BYTES, NotText, Progress, Status,
+    ChangeKind, Error, Group, Head, History, Language, MAX_FILE_BYTES, NotText, Progress, Status,
+    Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -91,6 +92,9 @@ texts! {
     files: "Files", "Arquivos";
     changes: "Changes", "Alterações";
     search: "Search", "Busca";
+    history: "History", "Histórico";
+    no_changed_files: "No file changed here.", "Nenhum arquivo alterado aqui.";
+    merge: "It joins branches. The files are compared with the first one.", "Une branches. A comparação é com o primeiro deles.";
     search_term: "Search the project", "Buscar no projeto";
     match_case: "Match case", "Diferenciar maiúsculas de minúsculas";
     toggle_side: "Show or hide side panel", "Mostrar ou esconder o painel lateral";
@@ -252,6 +256,57 @@ pub fn changes_notice(read: &Result<Option<Status>, Error>) -> Option<&'static s
     }
 }
 
+/// What the History panel says above the commits. They may be none.
+pub fn history_notice(
+    start: &Result<Option<History>, Error>,
+    is_empty: bool,
+) -> Option<&'static str> {
+    match start {
+        Ok(None) => changes_notice(&Ok(None)),
+        Err(e) => changes_notice(&Err(e.clone())),
+        Ok(Some(history)) => match (is_empty, history.is_part) {
+            (true, false) => Some(pick("No commits yet.", "Ainda sem commits.")),
+            (true, true) => Some(pick(
+                "No commit changed this folder, which is part of a larger repository.",
+                "Nenhum commit alterou esta pasta, que faz parte de um repositório maior.",
+            )),
+            (false, true) => Some(pick(
+                "This folder is part of a larger repository. Only the commits that changed it show.",
+                "Esta pasta faz parte de um repositório maior. Só aparecem commits que alteraram algo nela.",
+            )),
+            (false, false) => None,
+        },
+    }
+}
+
+/// Below the commits that could be read.
+pub fn older_commits(e: &Error) -> &'static str {
+    match e {
+        Error::MissingObject => pick(
+            "The older commits are not on this computer, and Readtree never downloads them.",
+            "Cada commit mais antigo que estes não está neste computador, e o Readtree nunca baixa nenhum.",
+        ),
+        _ => pick(
+            "The older commits could not be read.",
+            "Não foi possível ler nenhum commit mais antigo.",
+        ),
+    }
+}
+
+/// In place of the files of a commit.
+pub fn commit_error(e: &Error) -> &'static str {
+    match e {
+        Error::MissingObject => pick(
+            "Its files are not on this computer, and Readtree never downloads them.",
+            "O conteúdo dele não está neste computador, e o Readtree nunca o baixa.",
+        ),
+        _ => pick(
+            "Its files could not be read.",
+            "Não foi possível ler o conteúdo dele.",
+        ),
+    }
+}
+
 pub fn group(group: Group) -> &'static str {
     match group {
         Group::Conflict => pick("In conflict", "Em conflito"),
@@ -381,9 +436,12 @@ pub fn file_in(name: &str, folder: &str) -> String {
 }
 
 /// The name of a tab with the changes of a file.
-pub fn changes_of(name: &str, group: Group) -> String {
-    match group {
-        Group::Staged => pick(format!("{name} (staged)"), format!("{name} (no stage)")),
+pub fn changes_of(name: &str, versions: Versions) -> String {
+    match versions {
+        Versions::Commit(id) => format!("{name} ({id})"),
+        Versions::Local(Group::Staged) => {
+            pick(format!("{name} (staged)"), format!("{name} (no stage)"))
+        }
         _ => pick(format!("{name} (changes)"), format!("{name} (alterações)")),
     }
 }

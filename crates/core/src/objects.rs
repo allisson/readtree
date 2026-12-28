@@ -4,9 +4,10 @@ use crate::git::{Repo, join_to, read};
 use crate::path::local;
 use crate::{Error, MAX_FILE_BYTES};
 use gix::ObjectId;
-use gix::bstr::{BStr, BString};
+use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
 use gix::objs::{CommitRefIter, Find as _, FindHeader as _, Kind, TreeRefIter};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -28,6 +29,13 @@ pub(crate) struct Recorded {
     pub path: BString,
     pub kind: EntryKind,
     pub id: ObjectId,
+}
+
+/// One file that is not the same in two recorded folders. `None` for the side that does not have it.
+pub(crate) struct Changed {
+    pub path: BString,
+    pub old: Option<EntryKind>,
+    pub new: Option<EntryKind>,
 }
 
 impl Objects {
@@ -152,5 +160,80 @@ impl Objects {
             }
         }
         Ok(())
+    }
+
+    /// What a recorded folder has directly inside it.
+    fn entries(&self, tree: &ObjectId) -> Result<BTreeMap<BString, (EntryKind, ObjectId)>, Error> {
+        let mut buffer = vec![];
+        let tree = self.read(tree, Kind::Tree, &mut buffer)?;
+        let entries = TreeRefIter::from_bytes(tree, self.kind).map(|entry| {
+            let entry = entry.map_err(|e| Error::Other(e.to_string()))?;
+            let what = (entry.mode.kind(), entry.oid.to_owned());
+            Ok((entry.filename.to_owned(), what))
+        });
+        entries.collect()
+    }
+
+    /// What a recorded folder has at `path`, which ends with `/`.
+    pub fn at(&self, tree: ObjectId, path: &BStr) -> Result<Option<(EntryKind, ObjectId)>, Error> {
+        let mut found = Some((EntryKind::Tree, tree));
+        for name in path.split_str("/").filter(|name| !name.is_empty()) {
+            let Some((EntryKind::Tree, tree)) = found else {
+                return Ok(None);
+            };
+            found = self.entries(&tree)?.remove(name.as_bstr());
+        }
+        Ok(found)
+    }
+
+    /// The files inside `prefix`, as in [`Self::files`], that are not the same in two recorded folders. It
+    /// does not read the folders that are the same in both.
+    pub fn changed(
+        &self,
+        old: Option<ObjectId>,
+        new: ObjectId,
+        prefix: &BStr,
+    ) -> Result<Vec<Changed>, Error> {
+        let mut found = vec![];
+        let mut todo = vec![(BString::default(), old, Some(new))];
+        let mut seen = 0;
+        while let Some((folder, old, new)) = todo.pop() {
+            let entries = |tree: Option<ObjectId>| match tree {
+                Some(tree) => self.entries(&tree),
+                None => Ok(BTreeMap::new()),
+            };
+            let (mut old, new) = (entries(old)?, entries(new)?);
+            let mut pairs: Vec<_> = (new.into_iter())
+                .map(|(name, new)| (old.remove(&name), Some(new), name))
+                .collect();
+            pairs.extend(old.into_iter().map(|(name, old)| (Some(old), None, name)));
+            for (old, new, name) in pairs {
+                let mut path = folder.clone();
+                path.extend_from_slice(&name);
+                seen += 1;
+                if seen > MAX_FILES || path.len() > MAX_PATH_BYTES {
+                    return Err(Error::Other("the commit has too many files".into()));
+                }
+                if old == new {
+                    continue;
+                }
+                // A folder may take the place of a file, or the other way. Then both changed.
+                let split = |side: Option<(EntryKind, ObjectId)>| match side {
+                    Some((EntryKind::Tree, id)) => (Some(id), None),
+                    side => (None, side.map(|(kind, _)| kind)),
+                };
+                let ((old_tree, old), (new_tree, new)) = (split(old), split(new));
+                if path.starts_with(prefix) && (old.is_some() || new.is_some()) {
+                    let path = path.clone();
+                    found.push(Changed { path, old, new });
+                }
+                path.push(b'/');
+                let is_near = path.starts_with(prefix) || prefix.starts_with(&path);
+                if is_near && (old_tree.is_some() || new_tree.is_some()) {
+                    todo.push((path, old_tree, new_tree));
+                }
+            }
+        }
+        Ok(found)
     }
 }

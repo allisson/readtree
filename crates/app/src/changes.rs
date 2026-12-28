@@ -11,7 +11,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, Theme, h_flex, v_flex};
-use readtree_core::{Change, ChangeKind, Error, Group, Status};
+use readtree_core::{Change, ChangeKind, Error, Group, RelPath, Status, Versions};
 use std::collections::HashSet;
 
 /// The changes, or `None` without Git.
@@ -66,7 +66,7 @@ impl ChangesPanel {
             if let Some((group, path)) = change.map(|c| (c.group, c.path.clone())) {
                 let _ = view.update(cx, |view, cx| match group {
                     Group::Conflict => view.open_file(path, None, false, window, cx),
-                    _ => view.open_diff(path, group, false, window, cx),
+                    _ => view.open_diff(path, Versions::Local(group), false, window, cx),
                 });
             }
         });
@@ -118,6 +118,61 @@ pub fn row(at: IndexPath, selected: bool, focused: bool, cx: &App) -> ListItem {
         .py_0()
         .rounded(px(9.))
         .when(selected && focused, |row| row.shadow(inner_ring(cx)))
+}
+
+/// A file that changed, with the letter of the change.
+pub fn change_row(
+    at: IndexPath,
+    kind: ChangeKind,
+    path: &RelPath,
+    selected: bool,
+    focused: bool,
+    cx: &App,
+) -> ListItem {
+    let (name, full) = (path.name(), path.to_string());
+    let folder = full.strip_suffix(&name).unwrap_or("");
+    let folder = folder.trim_end_matches('/').to_string();
+    let (letter, meaning) = text::change(kind);
+    // The keyboard has no other way to see what the letter means.
+    let shown = if selected { meaning } else { letter };
+    let theme = cx.theme();
+    let letter = div()
+        .id("kind")
+        .flex_none()
+        .text_size(px(11.))
+        .line_height(px(14.))
+        .px(px(7.))
+        .py(px(2.))
+        .rounded(px(6.))
+        .font_bold()
+        .text_color(color(kind, theme))
+        .bg(tint(kind, theme))
+        .tooltip(move |window, cx| Tooltip::new(meaning).build(window, cx))
+        .child(shown);
+    row(at, selected, focused, cx).my(px(1.)).child(
+        h_flex()
+            .h(px(32.))
+            .gap_2()
+            .text_size(px(13.5))
+            .child(icons::file(&name, theme))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(selected, |name| name.font_semibold())
+                    .child(name),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(theme.muted_foreground)
+                    .child(folder),
+            )
+            .child(letter),
+    )
 }
 
 /// If the keyboard is in the list, for who is using it.
@@ -182,53 +237,15 @@ impl ListDelegate for Rows {
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
         let change = self.get(at)?;
-        let (name, full) = (change.path.name(), change.path.to_string());
-        let folder = full.strip_suffix(&name).unwrap_or("");
-        let folder = folder.trim_end_matches('/').to_string();
         let selected = self.selected == Some(at);
-        let (letter, kind) = text::change(change.kind);
-        // The keyboard has no other way to see what the letter means.
-        let shown = if selected { kind } else { letter };
-        let theme = cx.theme();
-        let letter = div()
-            .id("kind")
-            .flex_none()
-            .text_size(px(11.))
-            .line_height(px(14.))
-            .px(px(7.))
-            .py(px(2.))
-            .rounded(px(6.))
-            .font_bold()
-            .text_color(color(change.kind, theme))
-            .bg(tint(change.kind, theme))
-            .tooltip(move |window, cx| Tooltip::new(kind).build(window, cx))
-            .child(shown);
-        Some(
-            row(at, selected, self.focused, cx).my(px(1.)).child(
-                h_flex()
-                    .h(px(32.))
-                    .gap_2()
-                    .text_size(px(13.5))
-                    .child(icons::file(&name, theme))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .when(selected, |name| name.font_semibold())
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(theme.muted_foreground)
-                            .child(folder),
-                    )
-                    .child(letter),
-            ),
-        )
+        Some(change_row(
+            at,
+            change.kind,
+            &change.path,
+            selected,
+            self.focused,
+            cx,
+        ))
     }
 
     fn item_accessibility_label(&self, at: IndexPath, _: &App) -> Option<SharedString> {

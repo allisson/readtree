@@ -18,7 +18,7 @@ fn names(app: &mut App) -> Vec<String> {
     let tabs = app.tell("find role:tab");
     let label = |e: &Value| e["label"].as_str().unwrap().to_string();
     let all = tabs["elements"].as_array().unwrap().iter().map(label);
-    all.filter(|l| !["Files", "Changes", "Search"].contains(&l.as_str()))
+    all.filter(|l| !["Files", "Changes", "Search", "History"].contains(&l.as_str()))
         .collect()
 }
 

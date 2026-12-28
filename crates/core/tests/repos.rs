@@ -9,7 +9,7 @@ mod repos;
 
 use common::{TempDir, git, snapshot};
 use readtree_core::{
-    Change, ChangeKind, Core, Error, Group, Head, Kind, NotText, ProjectId, RelPath,
+    Change, ChangeKind, Core, Error, Group, Head, Kind, NotText, ProjectId, RelPath, Versions,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -100,7 +100,7 @@ fn changed_lines(folder: &Path, change: &Change, mode: Option<u32>) -> Vec<Range
 fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
     for change in core.status(id).unwrap().unwrap().changes {
         let name = format!("{}: {}", repo.name, change.path);
-        let diff = core.diff(id, change.group, &change.path, false);
+        let diff = core.diff(id, Versions::Local(change.group), &change.path, false);
         let text = || fs::read_to_string(repo.folder.join(change.path.to_string())).unwrap();
         match (repo.name, change.kind) {
             (_, ChangeKind::Conflict) => {}
@@ -145,6 +145,93 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
     }
 }
 
+/// Compares the commits, their files and the lines of each one with the real Git.
+fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
+    let text = |args: &[&str]| String::from_utf8(git(&repo.folder, args)).unwrap();
+    let mut history = core.history(id).unwrap().unwrap();
+    let mut commits = vec![];
+    while !history.is_done() {
+        commits.extend(core.commits(id, &mut history).unwrap());
+    }
+    assert_eq!(core.history(id).unwrap().unwrap(), history, "{}", repo.name);
+    if repo.name == "no-commits" {
+        assert_eq!(commits, []);
+        return 0;
+    }
+    let mut log = vec!["log", "--no-show-signature", "--format=%h|%an|%ai|%s"];
+    log.extend(["--abbrev=7", "HEAD"]);
+    if history.is_part {
+        log.extend(["--", "."]);
+    }
+    let ours = (commits.iter()).map(|c| format!("{}|{}|{}|{}", c.id, c.author, c.date, c.subject));
+    let ours: Vec<_> = ours.collect();
+    assert_eq!(ours, Vec::from_iter(text(&log).lines()), "{}", repo.name);
+
+    for commit in &commits {
+        let (id_text, name) = (commit.id.to_string(), format!("{}: {commit:?}", repo.name));
+        let details = core.commit(id, commit.id).unwrap();
+        assert_eq!(
+            details.message,
+            text(&["log", "-1", "--format=%B", &id_text]).trim()
+        );
+        let parents = text(&["log", "-1", "--format=%p", &id_text]);
+        let first = parents.split_whitespace().next();
+        assert_eq!(details.is_merge, parents.split_whitespace().count() > 1);
+        // The empty folder, which every repository knows.
+        let empty = text(&["hash-object", "-t", "tree", "--stdin"]);
+        let diff = |options: &[&str], end: &[&str]| {
+            let first = first.unwrap_or(empty.trim());
+            let args = ["diff", "--no-ext-diff", "--no-renames", "--relative"];
+            text(&[&args[..], options, &[first, &id_text], end].concat())
+        };
+        let files = diff(&["--name-status", "-z"], &["--"]);
+        let files: Vec<_> = files.split_terminator('\0').collect();
+        let files = files.chunks(2).map(|f| format!("{} {}", f[0], f[1]));
+        let ours = details.files.iter().map(|(kind, path)| {
+            let kind = match kind {
+                ChangeKind::Modified => "M",
+                ChangeKind::Added => "A",
+                ChangeKind::Deleted => "D",
+                ChangeKind::Type => "T",
+                kind => panic!("{kind:?}"),
+            };
+            format!("{kind} {path}")
+        });
+        assert_eq!(
+            ours.collect::<Vec<_>>(),
+            files.collect::<Vec<_>>(),
+            "{name}"
+        );
+        for (_, path) in &details.files {
+            let ours = core.diff(id, Versions::Commit(commit.id), path, false);
+            if repo.name == "partial" {
+                assert_eq!(ours, Err(Error::MissingObject), "{name}");
+                continue;
+            }
+            let ours = ours.unwrap();
+            if ours.not_text.is_some() {
+                assert_eq!(repo.name, "not-text", "{name}");
+                continue;
+            }
+            let path = path.to_string();
+            // The same name was a folder before, and Git would show what was in it too.
+            let inside = format!(":(exclude){path}/*");
+            let (patch, raw) = (
+                diff(&["--no-textconv"], &["--", &path, &inside]),
+                diff(&["--raw"], &["--", &path, &inside]),
+            );
+            let mode = |text: &str| u32::from_str_radix(text, 8).ok().filter(|m| *m > 0);
+            let theirs = lines(&patch, [mode(&raw[1..7]), mode(&raw[8..14])]);
+            assert_eq!(
+                lines(&ours.patch, [ours.old_mode, ours.new_mode]),
+                theirs,
+                "{name}: {path}"
+            );
+        }
+    }
+    commits.len()
+}
+
 /// What the interface does with the files, besides the changes. Returns how many it read.
 fn read_everything(core: &Core, id: ProjectId) -> usize {
     let _watch = core.watch(id);
@@ -181,7 +268,7 @@ fn check_programs(base: &Path) {
     assert_eq!(listed(&core, id), Ok(expected));
     assert_eq!(core.head(id), Ok(Some(Head::Branch("main".into()))));
     for change in core.status(id).unwrap().unwrap().changes {
-        let diff = core.diff(id, change.group, &change.path, false);
+        let diff = core.diff(id, Versions::Local(change.group), &change.path, false);
         let lines = core.changed_lines(id, &change.path, false);
         let error = match change.path.name().as_str() {
             "clean.txt" | "process.txt" => Error::NeedsFilter,
@@ -205,7 +292,7 @@ fn each_repository_has_its_case() {
     let base = TempDir::new("repos");
     let all = repos::build(&base.0);
     let before = snapshot(&base.0);
-    let mut read = 0;
+    let (mut read, mut commits) = (0, 0);
     for repo in &all {
         let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
@@ -223,6 +310,7 @@ fn each_repository_has_its_case() {
             name => assert_eq!(list, Ok(expected), "{name}"),
         }
         check_diffs(&core, id, repo);
+        commits += check_history(&core, id, repo);
         read += read_everything(&core, id);
         let head = core.head(id);
         match repo.name {
@@ -233,6 +321,7 @@ fn each_repository_has_its_case() {
     }
     assert_eq!(before, snapshot(&base.0), "reading changed something");
     assert!(read > all.len(), "only {read} files were read");
+    assert!(commits > all.len() + 10, "only {commits} commits were read");
     check_programs(&base.0);
 
     // Only an administrator can give a file to another person, so Git is told that the owner is another.

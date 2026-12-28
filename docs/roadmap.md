@@ -166,7 +166,7 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 
 Everything here comes before 1.0, in the suggested order. Each item first writes its behavior in the spec, and can be published on its own.
 
-- [ ] Show the commit history, with the diff of each commit.
+- [x] Show the commit history, with the diff of each commit (docs/spec.md, section 4.6).
 - [ ] Compare two branches.
 - [ ] Detect renamed files.
 - [ ] Search with regular expressions and across every open project.

@@ -136,6 +136,42 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
             // The content comes after the tab.
             app.tell("wait 100");
         }
+        // The last commit, with one of its files. Both lists show at the same time.
+        app.tell("click role:tab label:History");
+        let nothing = match repo.name {
+            "no-commits" => Some("No commits yet."),
+            // Git does not know what is in it.
+            "deep subfolder" => {
+                Some("No commit changed this folder, which is part of a larger repository.")
+            }
+            _ => None,
+        };
+        if let Some(nothing) = nothing {
+            let notice = format!("find role:group label:'{nothing}'");
+            app.until(&notice, |e| !e.is_null());
+        } else {
+            app.until("find role:listitem", |e| !e.is_null());
+            app.tell("click role:listitem nth=0");
+            let has = |app: &mut App, target: &str, check: &dyn Fn(&str) -> bool| {
+                for _ in 0..100 {
+                    let found = app.tell(&format!("find role:{target}"));
+                    let labels = found["elements"].as_array().unwrap().iter();
+                    if labels.filter_map(|e| e["label"].as_str()).any(check) {
+                        return;
+                    }
+                    app.tell("wait 100");
+                }
+                panic!("{}: no {target} of the last commit", repo.name);
+            };
+            // A commit ends with its time zone.
+            has(&mut app, "listitem", &|l| l.ends_with(char::is_alphabetic));
+            app.tell("key tab tab down enter");
+            has(&mut app, "tab", &|l| {
+                let hash = l.strip_suffix(')').and_then(|l| l.rsplit('(').next());
+                hash.is_some_and(|h| h.len() == 7 && h.chars().all(|c| c.is_ascii_hexdigit()))
+            });
+            app.tell("wait 100");
+        }
         app.close_project();
     }
     app.until(&format!("find {PROJECT_MENU}"), |e| e.is_null());
