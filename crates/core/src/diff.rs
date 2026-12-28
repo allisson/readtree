@@ -1,9 +1,10 @@
 //! The lines that changed in one file (docs/spec.md, section 4.4, G5).
 
-use crate::git::{Opened, bytes_of, head_commit, repo_at};
+use crate::git::{Opened, bytes_of, hash_kind, head_commit, repo_at};
 use crate::history::{CommitId, Stored};
 use crate::path::RelPath;
 use crate::read::{check_size, decode, limit, starts_binary};
+use crate::renames::File;
 use crate::status::{Compare, Group, Loaded, Setup, has_folder, is_missing, mode_of, rel};
 use crate::{Error, objects::Objects};
 use gix::ObjectId;
@@ -48,6 +49,8 @@ pub struct FileDiff {
     pub new_mode: Option<u32>,
     /// Then the patch has no lines.
     pub not_text: Option<NotText>,
+    /// The name of the old version, when it is another one.
+    pub from: Option<RelPath>,
 }
 
 /// A version that changed cannot be shown as text.
@@ -89,15 +92,25 @@ pub(crate) fn diff(
     root: &Path,
     which: Versions,
     file: &RelPath,
+    from: Option<&RelPath>,
     large: bool,
 ) -> Result<FileDiff, Error> {
-    let (old, new) = match which {
-        Versions::Local(group) => versions(root, group, file, limit(large))?,
-        Versions::Commit(commit) => in_trees(root, |s| s.trees_of(commit), file, limit(large))?,
+    let get = |file: &RelPath| match which {
+        Versions::Local(group) => versions(root, group, file, limit(large)),
+        Versions::Commit(commit) => in_trees(root, |s| s.trees_of(commit), file, limit(large)),
         Versions::Between(from, to) => {
-            in_trees(root, |s| s.trees_between(from, to), file, limit(large))?
+            in_trees(root, |s| s.trees_between(from, to), file, limit(large))
         }
     };
+    let (mut old, new) = get(file)?;
+    // The repository may have changed since the list said that it has another name.
+    let mut from = from.filter(|_| old.is_none() && new.is_some());
+    if let Some(name) = from {
+        match get(name)? {
+            (Some(side), None) => old = Some(side),
+            _ => from = None,
+        }
+    }
     if old.is_none() && new.is_none() {
         return Err(Error::NotFound);
     }
@@ -134,6 +147,7 @@ pub(crate) fn diff(
         old_mode,
         new_mode,
         not_text,
+        from: from.cloned(),
     })
 }
 
@@ -235,6 +249,21 @@ fn in_tree(
     let file = files.iter().find(|f| f.path == path);
     file.map(|f| recorded(objects, mode_of(f.kind), &f.id, limit))
         .transpose()
+}
+
+/// A file that Git knows only by name, as it would keep it.
+pub(crate) fn added(loaded: &Loaded, path: &BStr, limit: u64) -> Result<File, Error> {
+    let side = on_disk(loaded, path, None, limit)?.ok_or(Error::NotFound)?;
+    let kind = hash_kind(&loaded.rules.opened.config);
+    let id = gix::objs::compute_hash(kind, Kind::Blob, &side.content);
+    // It is not all here.
+    check_size(side.size, side.content.len() as u64)?;
+    Ok(File {
+        path: path.to_owned(),
+        mode: side.mode,
+        id: id.map_err(|e| Error::Other(e.to_string()))?,
+        content: Some(side.content),
+    })
 }
 
 /// The version on the disk, as Git would keep it. `entry` is the one of the index.

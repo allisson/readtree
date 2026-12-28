@@ -34,8 +34,8 @@ pub(crate) struct Recorded {
 /// One file that is not the same in two recorded folders. `None` for the side that does not have it.
 pub(crate) struct Changed {
     pub path: BString,
-    pub old: Option<EntryKind>,
-    pub new: Option<EntryKind>,
+    pub old: Option<(EntryKind, ObjectId)>,
+    pub new: Option<(EntryKind, ObjectId)>,
 }
 
 impl Objects {
@@ -84,14 +84,32 @@ impl Objects {
         })
     }
 
-    /// Reads an object to `buffer`. In a partial clone, it may not be there, and nothing downloads it.
+    /// The size of an object. In a partial clone, it may not be there, and nothing downloads it.
+    pub fn size(&self, id: &ObjectId) -> Result<u64, Error> {
+        Ok(self.header(id)?.size)
+    }
+
+    /// Reads an object to `buffer`.
     pub fn read<'a>(
         &self,
         id: &ObjectId,
         kind: Kind,
         buffer: &'a mut Vec<u8>,
     ) -> Result<&'a [u8], Error> {
-        let other = |e: gix::Error| Error::Other(e.to_string());
+        let header = self.header(id)?;
+        if header.size > MAX_FILE_BYTES {
+            return Err(Error::TooLarge(header.size));
+        }
+        let found = self.store.try_find(id, buffer);
+        let found = found.map_err(|e| Error::Other(e.to_string()))?;
+        let found = found.ok_or(Error::MissingObject)?;
+        match found.kind == kind {
+            true => Ok(found.data),
+            false => Err(Error::Other("a Git object is not valid".into())),
+        }
+    }
+
+    fn header(&self, id: &ObjectId) -> Result<gix::objs::Header, Error> {
         let hex = id.to_string();
         for dir in &self.dirs {
             let folder = dir.join(&hex[..2]);
@@ -103,17 +121,9 @@ impl Objects {
                 return Err(Error::Outside);
             }
         }
-        let header = self.store.try_header(id).map_err(other)?;
-        let header = header.ok_or(Error::MissingObject)?;
-        if header.size > MAX_FILE_BYTES {
-            return Err(Error::TooLarge(header.size));
-        }
-        let found = self.store.try_find(id, buffer).map_err(other)?;
-        let found = found.ok_or(Error::MissingObject)?;
-        match found.kind == kind {
-            true => Ok(found.data),
-            false => Err(Error::Other("a Git object is not valid".into())),
-        }
+        let header = self.store.try_header(id);
+        let header = header.map_err(|e| Error::Other(e.to_string()))?;
+        header.ok_or(Error::MissingObject)
     }
 
     /// The folder that a commit recorded.
@@ -220,7 +230,7 @@ impl Objects {
                 // A folder may take the place of a file, or the other way. Then both changed.
                 let split = |side: Option<(EntryKind, ObjectId)>| match side {
                     Some((EntryKind::Tree, id)) => (Some(id), None),
-                    side => (None, side.map(|(kind, _)| kind)),
+                    side => (None, side),
                 };
                 let ((old_tree, old), (new_tree, new)) = (split(old), split(new));
                 if path.starts_with(prefix) && (old.is_some() || new.is_some()) {

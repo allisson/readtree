@@ -127,6 +127,7 @@ mod tests {
             check("link".into(), 4.5, theme.link, &rows);
             for kind in [
                 ChangeKind::Modified,
+                ChangeKind::Renamed,
                 ChangeKind::Type,
                 ChangeKind::Added,
                 ChangeKind::Untracked,

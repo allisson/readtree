@@ -10,7 +10,8 @@ use crate::git::{
 use crate::objects::Objects;
 use crate::path::RelPath;
 use crate::read::check_size;
-use crate::{Error, MAX_FILE_BYTES};
+use crate::renames::{self, File};
+use crate::{Error, MAX_FILE_BYTES, diff};
 use gix::ObjectId;
 use gix::attrs::search::{MetadataCollection, Outcome};
 use gix::attrs::{Search, StateRef};
@@ -45,6 +46,8 @@ pub enum ChangeKind {
     Modified,
     Added,
     Deleted,
+    /// With another name or in another folder. Its content may have changed too.
+    Renamed,
     /// Such as a file replaced by a symbolic link.
     Type,
     Untracked,
@@ -58,6 +61,8 @@ pub struct Change {
     pub group: Group,
     pub kind: ChangeKind,
     pub path: RelPath,
+    /// The old name of one that is [`ChangeKind::Renamed`].
+    pub from: Option<RelPath>,
     /// A whole repository inside the project, which Git does not look into.
     pub is_folder: bool,
 }
@@ -81,15 +86,13 @@ pub(crate) fn status(root: &Path) -> Result<Option<Status>, Error> {
         index,
         prefix,
     } = &loaded;
-    let Opened {
-        repo, config, case, ..
-    } = &*rules.opened;
+    let Opened { repo, case, .. } = &*rules.opened;
     let mut found = Found {
         prefix: prefix.as_bstr(),
         changes: vec![],
     };
     staged(repo, objects, index, &mut found)?;
-    unstaged(repo, config, *case, objects, index, &mut found)?;
+    unstaged(&loaded, &mut found)?;
     untracked(root, rules, *case, index, &mut found)?;
     let mut changes = found.changes;
     changes.sort_by(|(a, path_a), (b, path_b)| (a.group, path_a).cmp(&(b.group, path_b)));
@@ -147,15 +150,38 @@ struct Found<'a> {
 
 impl Found<'_> {
     fn add(&mut self, group: Group, kind: ChangeKind, path: &BStr) -> Result<(), Error> {
-        let inside = path.strip_prefix(self.prefix.as_bytes()).unwrap_or(path);
         let change = Change {
             group,
             kind,
-            path: rel(inside.as_bstr())?,
+            path: self.inside(path)?,
+            from: None,
             is_folder: false,
         };
         self.changes.push((change, path.to_owned()));
         Ok(())
+    }
+
+    /// The files that are only on one side, or that have another name on each one.
+    fn add_one_sided(
+        &mut self,
+        group: Group,
+        objects: &Objects,
+        mut deleted: Vec<File>,
+        mut added: Vec<File>,
+    ) -> Result<(), Error> {
+        deleted.sort_by(|a, b| a.path.cmp(&b.path));
+        added.sort_by(|a, b| a.path.cmp(&b.path));
+        for (path, kind, from) in renames::changes(objects, deleted, added) {
+            self.add(group, kind, path.as_bstr())?;
+            let from = from.map(|from| self.inside(from.as_bstr())).transpose()?;
+            self.changes.last_mut().unwrap().0.from = from;
+        }
+        Ok(())
+    }
+
+    fn inside(&self, path: &BStr) -> Result<RelPath, Error> {
+        let inside = path.strip_prefix(self.prefix.as_bytes()).unwrap_or(path);
+        rel(inside.as_bstr())
     }
 }
 
@@ -215,6 +241,7 @@ fn staged(repo: &Repo, objects: &Objects, index: &State, found: &mut Found) -> R
     let mut recorded: HashMap<_, _> = (files.iter())
         .map(|f| (f.path.as_bstr(), (f.kind, f.id)))
         .collect();
+    let mut added = vec![];
     let mut last = b"".as_bstr();
     for entry in index.prefixed_entries(found.prefix).unwrap_or_default() {
         let path = entry.path(index);
@@ -234,7 +261,15 @@ fn staged(repo: &Repo, objects: &Objects, index: &State, found: &mut Found) -> R
         let is_repo = entry.mode == Mode::COMMIT;
         let is_executable = entry.mode == Mode::FILE_EXECUTABLE;
         let kind = match recorded.remove(path) {
-            None => ChangeKind::Added,
+            None => {
+                added.push(File {
+                    path: path.to_owned(),
+                    mode: entry.mode,
+                    id: entry.id,
+                    content: None,
+                });
+                continue;
+            }
             Some((kind, _))
                 if (kind == EntryKind::Link) != is_link
                     || (kind == EntryKind::Commit) != is_repo =>
@@ -250,10 +285,13 @@ fn staged(repo: &Repo, objects: &Objects, index: &State, found: &mut Found) -> R
         };
         found.add(Group::Staged, kind, path)?;
     }
-    for path in recorded.into_keys() {
-        found.add(Group::Staged, ChangeKind::Deleted, path)?;
-    }
-    Ok(())
+    let deleted = recorded.into_iter().map(|(path, (kind, id))| File {
+        path: path.to_owned(),
+        mode: mode_of(kind),
+        id,
+        content: None,
+    });
+    found.add_one_sided(Group::Staged, objects, deleted.collect(), added)
 }
 
 /// What the configuration says about the files on the disk.
@@ -326,25 +364,46 @@ impl Setup {
     }
 }
 
-fn unstaged(
-    repo: &Repo,
-    config: &Config,
-    case: Case,
-    objects: &Objects,
-    index: &State,
-    found: &mut Found,
-) -> Result<(), Error> {
-    let mut setup = Setup::new(repo, config, case)?;
+fn unstaged(loaded: &Loaded, found: &mut Found) -> Result<(), Error> {
+    let Opened {
+        repo, config, case, ..
+    } = &*loaded.rules.opened;
+    let (objects, index) = (&loaded.objects, &loaded.index);
+    let mut setup = Setup::new(repo, config, *case)?;
     let entries = index.prefixed_entries(found.prefix).unwrap_or_default();
-    let mut to_read = vec![];
+    let (mut to_read, mut deleted, mut added) = (vec![], vec![], vec![]);
     for looked in in_parts(entries, |part| look(repo, &setup, index, part)) {
         for (entry, look) in looked? {
             match look {
+                Look::Changed(ChangeKind::Deleted) => deleted.push(File {
+                    path: entry.path(index).to_owned(),
+                    mode: entry.mode,
+                    id: entry.id,
+                    content: None,
+                }),
+                Look::Changed(ChangeKind::Added) => added.push(entry.path(index)),
                 Look::Changed(kind) => found.add(Group::Unstaged, kind, entry.path(index))?,
                 Look::Read(reason) => to_read.push((entry, reason)),
             }
         }
     }
+    // Git knows only the names of the added ones, so most of the time there are none.
+    let mut read = vec![];
+    let mut left = MAX_ADDED_BYTES;
+    for (at, path) in added.into_iter().enumerate() {
+        let file = match deleted.is_empty() || at >= MAX_ADDED {
+            true => None,
+            false => diff::added(loaded, path, left).ok(),
+        };
+        match file {
+            Some(file) => {
+                left -= file.content.as_ref().map_or(0, |c| c.len() as u64);
+                read.push(file);
+            }
+            None => found.add(Group::Unstaged, ChangeKind::Added, path)?,
+        }
+    }
+    found.add_one_sided(Group::Unstaged, objects, deleted, read)?;
     if to_read.is_empty() {
         return Ok(());
     }
@@ -367,6 +426,11 @@ fn unstaged(
     }
     Ok(())
 }
+
+/// How many files that Git knows only by name are read, to find out if they had another one, and how many bytes
+/// they may have together. Few people have even one.
+const MAX_ADDED: usize = 1_000;
+const MAX_ADDED_BYTES: u64 = 100 * 1024 * 1024;
 
 /// Splits the work among a few threads, and gives the results in order.
 fn in_parts<'a, T: Sync, R: Send>(items: &'a [T], work: impl Fn(&'a [T]) -> R + Sync) -> Vec<R> {

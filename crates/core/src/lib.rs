@@ -17,6 +17,7 @@ mod path;
 mod read;
 mod reftable;
 mod remote;
+mod renames;
 mod search;
 mod session;
 mod settings;
@@ -28,7 +29,7 @@ pub use diff::{FileDiff, NotText, Versions};
 pub use find::Files;
 pub use git::{Branch, Head};
 pub use handover::Given;
-pub use history::{Commit, CommitDetails, CommitId, Fork, History};
+pub use history::{ChangedFile, Commit, CommitDetails, CommitId, Fork, History};
 pub use image::{Image, ImageKind};
 pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
@@ -220,20 +221,22 @@ impl Core {
         id: ProjectId,
         from: CommitId,
         to: CommitId,
-    ) -> Result<Vec<(ChangeKind, RelPath)>, Error> {
+    ) -> Result<Vec<ChangedFile>, Error> {
         history::changed_files(&self.roots(id).0, from, to)
     }
 
-    /// Compares two versions of a file that `status`, `commit` or `changed_files` lists. `large` says that the person
-    /// agreed to open a large file, or one with many changes.
+    /// Compares two versions of a file that `status`, `commit` or `changed_files` lists. `from` is the old
+    /// name that they give, and counts only while the old version has no file with the new one. `large` says
+    /// that the person agreed to open a large file, or one with many changes.
     pub fn diff(
         &self,
         id: ProjectId,
         which: Versions,
         file: &RelPath,
+        from: Option<&RelPath>,
         large: bool,
     ) -> Result<FileDiff, Error> {
-        diff::diff(&self.roots(id).0, which, file, large)
+        diff::diff(&self.roots(id).0, which, file, from, large)
     }
 
     /// The lines of a file, from zero, that are not in the index. An empty range is the place where lines

@@ -28,7 +28,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
 
-Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, and the comparison of branches in section 4.7. The behavior of the others is not written here yet.
+Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, and the comparison of branches in section 4.7, and the renamed files in section 4.4 (G7). The behavior of the others is not written here yet.
 
 ## 3. Concepts
 
@@ -157,11 +157,12 @@ Rules for the project search (C8):
 | G1 | Recognize repositories | Works at the root, in a subfolder and in a worktree |
 | G2 | Show the current branch | A detached HEAD shows the short hash. A repository with no commits has its own message |
 | G3 | List changes grouped into "In conflict", "Unstaged" and "Staged" | The list matches the reference command below in the test repositories |
-| G4 | Identify the type of change | M, A, D, T (type changed, such as a file replaced by a symbolic link), U (untracked) and C (in conflict), with the full name on hover and on focus |
+| G4 | Identify the type of change | M, A, D, R (renamed), T (type changed, such as a file replaced by a symbolic link), U (untracked) and C (in conflict), with the full name on hover and on focus |
 | G5 | Show a unified or side-by-side diff | Additions and removals have both a color and a sign, and unchanged sections are collapsed |
 | G6 | Update when the disk changes | The list and the diff reflect the change without reopening the project |
+| G7 | Show a renamed file as one change, here, in a commit and in a comparison | The files and their old names match the ones of `git diff -M` in the test repositories |
 
-The reference command for G3 is `git --no-optional-locks status --porcelain=v2 --no-renames --untracked-files=all --ignore-submodules=dirty -- .`, run in the opened folder. Only the tests run it, never the app. The only accepted differences are the filter cases and the repository owned by another user, both listed below.
+The reference command for G3 is `git --no-optional-locks status --porcelain=v2 --find-renames --untracked-files=all --ignore-submodules=dirty -- .`, run in the opened folder. Only the tests run it, never the app. The only accepted differences are the filter cases and the repository owned by another user, both listed below.
 
 Untracked files show in the "Unstaged" group, with the type U.
 
@@ -182,7 +183,13 @@ Cases v1 must handle:
 - **Subfolder of a repository:** Changes lists only what is inside the opened folder and says that the repository is larger. **[Proposed]**
 - **Permission change:** shows as M, and the diff shows the old and the new mode.
 - **Merge conflict:** the file shows in the "In conflict" group. It opens as text, with a notice and the conflict lines marked: the ones with `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`, only when they come in the order that Git writes them. A Markdown document in conflict shows its source, unless the person chose Reading in that tab. A file without these lines, such as when one side deleted it, has another notice. Both go away when Git no longer says that the file is in conflict. **[Proposed]**
-- **Renamed file:** it may show as deleted plus added. Rename detection comes in phase 6.
+- **Renamed file:** a deleted file and an added one with at least half of the content in common show as one change, with the type R and the new name. The row also has the old path, after an arrow, and the diff compares the two and says the old path above the lines. A file only moved to another folder counts too. The rules are the ones of `git diff -M`, whatever the configuration of Git says. **[Proposed]**
+    - An untracked file is not compared, as in Git. A file renamed outside Git shows as D and U until someone stages it.
+    - Copies are not detected. Neither is a file that comes from outside the opened folder, which shows as added.
+    - With more than a million pairs of files left to compare, only the ones with the same content, or with a name that nobody else has, count. This limit is the one of Git.
+    - These limits are only of the app, so that a project cannot use all the memory or time: only the same content counts for a file over 10 MB, or when the files left to compare have more than 200 MB together. A file missing in a partial clone is also compared only by its content, and never downloaded.
+    - On December 28, 2026, comparing 1,000 deleted files with 1,000 added ones of 10 KB, all different, took 2 s, outside the interface thread. It took 2 ms when they had the same content.
+    - An open tab stays with the old name while the old version does not have the new one. After the commit, it has nothing left to compare.
 - **Submodule:** shows as a single item, and only when its commit differs from the recorded one. Changes to files inside it are not reported.
 - **Line endings:** CRLF-only differences follow the repository configuration.
 - **File encoding set in Git:** when `.gitattributes` defines `working-tree-encoding`, the core converts the file before comparing it. If it cannot, the file shows "Could not compare". **[Proposed]**
@@ -245,7 +252,7 @@ Options other than language, font and theme are **[Proposed]**.
 | ID | Requirement | Done when |
 | --- | --- | --- |
 | H1 | List the commits that lead to the current one, or to the last one of another branch | The list has the commits of `git log`, in the same order, in the test repositories |
-| H2 | Show the message of a commit and the files it changed | The files and their types match `git diff --no-renames` between the commit and its first parent |
+| H2 | Show the message of a commit and the files it changed | The files and their types match `git diff -M` between the commit and its first parent |
 | H3 | Show the diff of each file of a commit | The lines match the ones of Git |
 | H4 | Follow the repository | A new commit or another branch shows without reopening the project |
 
@@ -269,7 +276,7 @@ The rules below are **[Proposed]**:
 | --- | --- | --- |
 | B1 | Choose a branch, and another one to compare it with | The list has the branches of `git branch --all`, and works from the keyboard |
 | B2 | List the commits that only the branch has | The list has the commits of `git log base..branch`, in the same order, for every two branches of the test repositories |
-| B3 | Show the files that the branch changed, and the diff of each one | The files and the lines match `git diff --no-renames base...branch` |
+| B3 | Show the files that the branch changed, and the diff of each one | The files and the lines match `git diff -M base...branch` |
 | B4 | Follow the repository | A new commit in one of the two shows without reopening the project |
 
 The rules below are **[Proposed]**:

@@ -28,6 +28,9 @@ fn row(change: &str) -> String {
         "unstaged" => "Unstaged",
         _ => "Staged",
     };
+    if let ("R", Some((from, path))) = (kind, path.split_once(" -> ")) {
+        return format!("{group}: {path}, Renamed from {from}");
+    }
     let kind = match kind {
         "M" => "Modified",
         "A" => "Added",

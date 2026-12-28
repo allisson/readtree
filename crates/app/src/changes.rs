@@ -63,10 +63,11 @@ impl ChangesPanel {
             };
             let change = this.list.read(cx).delegate().get(*at);
             // The keyboard stays in the list, to open the next one, like in the tree.
-            if let Some((group, path)) = change.map(|c| (c.group, c.path.clone())) {
-                let _ = view.update(cx, |view, cx| match group {
+            if let Some(change) = change.cloned() {
+                let (path, from) = (change.path, change.from);
+                let _ = view.update(cx, |view, cx| match change.group {
                     Group::Conflict => view.open_file(path, None, false, window, cx),
-                    _ => view.open_diff(path, Versions::Local(group), false, window, cx),
+                    group => view.open_diff(path, from, Versions::Local(group), false, window, cx),
                 });
             }
         });
@@ -120,11 +121,11 @@ pub fn row(at: IndexPath, selected: bool, focused: bool, cx: &App) -> ListItem {
         .when(selected && focused, |row| row.shadow(inner_ring(cx)))
 }
 
-/// A file that changed, with the letter of the change.
+/// A file that changed, with the letter of the change, and its old name if it has another one now.
 pub fn change_row(
     at: IndexPath,
     kind: ChangeKind,
-    path: &RelPath,
+    (path, from): (&RelPath, Option<&RelPath>),
     selected: bool,
     focused: bool,
     cx: &App,
@@ -132,6 +133,10 @@ pub fn change_row(
     let (name, full) = (path.name(), path.to_string());
     let folder = full.strip_suffix(&name).unwrap_or("");
     let folder = folder.trim_end_matches('/').to_string();
+    let folder = match from {
+        Some(from) => text::after(&folder, from),
+        None => folder,
+    };
     let (letter, meaning) = text::change(kind);
     // The keyboard has no other way to see what the letter means.
     let shown = if selected { meaning } else { letter };
@@ -183,14 +188,16 @@ pub fn is_focused<D: ListDelegate>(list: &Entity<ListState<D>>, window: &Window,
 /// What is behind the letter of a change.
 pub fn tint(kind: ChangeKind, theme: &Theme) -> Hsla {
     match kind {
-        ChangeKind::Modified | ChangeKind::Type => theme.description_list_label,
+        ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Type => {
+            theme.description_list_label
+        }
         _ => color(kind, theme).opacity(TINT),
     }
 }
 
 pub fn color(kind: ChangeKind, theme: &Theme) -> Hsla {
     match kind {
-        ChangeKind::Modified | ChangeKind::Type => theme.blue,
+        ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Type => theme.blue,
         ChangeKind::Added | ChangeKind::Untracked => theme.green,
         ChangeKind::Deleted | ChangeKind::Conflict => theme.red,
         ChangeKind::NotCompared => theme.muted_foreground,
@@ -241,7 +248,7 @@ impl ListDelegate for Rows {
         Some(change_row(
             at,
             change.kind,
-            &change.path,
+            (&change.path, change.from.as_ref()),
             selected,
             self.focused,
             cx,
@@ -250,8 +257,9 @@ impl ListDelegate for Rows {
 
     fn item_accessibility_label(&self, at: IndexPath, _: &App) -> Option<SharedString> {
         let change = self.get(at)?;
-        let (group, (_, kind)) = (text::group(change.group), text::change(change.kind));
-        Some(format!("{group}: {}, {kind}", change.path).into())
+        let group = text::group(change.group);
+        let file = text::changed_file(change.kind, &change.path, change.from.as_ref());
+        Some(format!("{group}: {file}").into())
     }
 
     fn render_empty(

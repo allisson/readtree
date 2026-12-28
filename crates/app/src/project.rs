@@ -35,7 +35,7 @@ use readtree_core::{
     ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath,
     Settings, Versions, Watch, conflict_lines,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -111,6 +111,8 @@ struct FileTab {
     path: RelPath,
     /// The tab shows the changes between them, and not the file.
     versions: Option<Versions>,
+    /// The old name of the file, as the list of changes says.
+    from: Option<RelPath>,
     /// The next file of the side panel takes its place. There is one at most.
     temporary: bool,
     /// It comes from the last session, and is read only when it comes to the screen.
@@ -159,6 +161,7 @@ impl FileTab {
         Self {
             path,
             versions,
+            from: None,
             temporary: false,
             unread: true,
             large: false,
@@ -312,7 +315,7 @@ pub struct ProjectView {
     /// The files in conflict, as of the last time that the app read the changes.
     conflicts: Vec<RelPath>,
     /// The files that are not the same as in the index, without the ones that Git does not know.
-    unstaged: HashSet<RelPath>,
+    unstaged: HashMap<RelPath, Option<RelPath>>,
     /// Dropping it cancels the comparison of the file on the screen.
     comparing: Task<()>,
     reading_status: Task<()>,
@@ -397,7 +400,7 @@ impl ProjectView {
             changes,
             history: None,
             conflicts: vec![],
-            unstaged: HashSet::new(),
+            unstaged: HashMap::new(),
             comparing: Task::ready(()),
             reading_status: Task::ready(()),
             is_reading_status: false,
@@ -582,10 +585,15 @@ impl ProjectView {
                     let read = core.status(id);
                     let status = read.as_ref().ok().and_then(Option::as_ref);
                     let unstaged = status.into_iter().flat_map(|s| &s.changes).filter(|c| {
-                        let kinds = [ChangeKind::Modified, ChangeKind::Added, ChangeKind::Type];
+                        let kinds = [
+                            ChangeKind::Modified,
+                            ChangeKind::Added,
+                            ChangeKind::Renamed,
+                            ChangeKind::Type,
+                        ];
                         c.group == Group::Unstaged && kinds.contains(&c.kind)
                     });
-                    let unstaged = unstaged.map(|c| c.path.clone()).collect();
+                    let unstaged = unstaged.map(|c| (c.path.clone(), c.from.clone())).collect();
                     (read, unstaged)
                 };
                 let (read, unstaged) = background.spawn(read).await;
@@ -593,6 +601,13 @@ impl ProjectView {
                     let changes = this.changes.clone();
                     let status = read.as_ref().ok().and_then(Option::as_ref);
                     let all = status.into_iter().flat_map(|s| &s.changes);
+                    // One that is not in the list anymore keeps what it had.
+                    for change in all.clone() {
+                        let versions = Some(Versions::Local(change.group));
+                        if let Some(ix) = this.find_tab(&change.path, versions) {
+                            this.tabs[ix].from = change.from.clone();
+                        }
+                    }
                     let conflicts = all.filter(|c| c.group == Group::Conflict);
                     let conflicts = conflicts.map(|c| c.path.clone()).collect();
                     changes.update(cx, |changes, cx| changes.show(read, window, cx));
@@ -650,7 +665,7 @@ impl ProjectView {
             return self.compare_versions(versions, window, cx);
         }
         cx.notify();
-        if !self.unstaged.contains(&tab.path) {
+        if !self.unstaged.contains_key(&tab.path) {
             tab.changed_lines = vec![];
             tab.mark_changes(cx);
             return;
@@ -1247,17 +1262,19 @@ impl ProjectView {
         tabs.position(|t| t.path == *path && t.versions == versions)
     }
 
-    /// Shows what changed in a file. If its tab is already open, it compares the file again. `focus` is the
-    /// one of `open_file`.
+    /// Shows what changed in a file, which was `from` before if it has another name now. If its tab is already
+    /// open, it compares the file again. `focus` is the one of `open_file`.
     pub fn open_diff(
         &mut self,
         path: RelPath,
+        from: Option<RelPath>,
         versions: Versions,
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let ix = self.tab_of(path, Some(versions), &None, focus);
+        self.tabs[ix].from = from;
         self.tabs[ix].unread = false;
         // This compares it too.
         self.bring(ix, window, cx);
@@ -1286,11 +1303,14 @@ impl ProjectView {
                 let next = this.update(cx, |this, _| {
                     let ix = this.find_tab(&path, Some(versions))?;
                     let tab = &mut this.tabs[ix];
-                    std::mem::take(&mut tab.diff_old).then_some(tab.large)
+                    std::mem::take(&mut tab.diff_old).then(|| (tab.from.clone(), tab.large))
                 });
-                let Ok(Some(large)) = next else { return };
+                let Ok(Some((from, large))) = next else {
+                    return;
+                };
                 let (core, file) = (core.clone(), path.clone());
-                let compared = diff::compare(core, id, versions, file, large, &background).await;
+                let compared =
+                    diff::compare(core, id, versions, (file, from), large, &background).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     this.show_diff(&path, versions, compared, window, cx)
                 });
@@ -1396,7 +1416,10 @@ impl ProjectView {
         tab.large = true;
         let (path, place) = (tab.path.clone(), tab.place.take());
         match tab.versions {
-            Some(versions) => self.open_diff(path, versions, true, window, cx),
+            Some(versions) => {
+                let from = tab.from.clone();
+                self.open_diff(path, from, versions, true, window, cx)
+            }
             None => self.open_file(path, place, true, window, cx),
         }
     }
@@ -2161,13 +2184,14 @@ impl Render for ProjectView {
                     });
                     text_button("view-file", text::view_file(), cx).on_click(open)
                 }))
-                .when(
-                    tab.versions.is_none() && self.unstaged.contains(&tab.path),
-                    |bar| {
-                        let path = tab.path.clone();
+                .when_some(
+                    (self.unstaged.get(&tab.path)).filter(|_| tab.versions.is_none()),
+                    |bar, from| {
+                        let (path, from) = (tab.path.clone(), from.clone());
                         let open = cx.listener(move |this, _, window, cx| {
                             this.open_diff(
                                 path.clone(),
+                                from.clone(),
                                 Versions::Local(Group::Unstaged),
                                 true,
                                 window,

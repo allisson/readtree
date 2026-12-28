@@ -1,6 +1,7 @@
 //! One small repository for each Git case of the spec (section 4.4), and what the real Git says of it.
 
 use crate::common::{git, link};
+use readtree_core::{ChangeKind, ChangedFile};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -189,12 +190,76 @@ pub fn build(base: &Path) -> Vec<Repo> {
     git(&dir, &["mv", "a.txt", "z.txt"]);
     fs::rename(dir.join("b.txt"), dir.join("y.txt")).unwrap();
     let changes = [
-        "staged A z.txt",
-        "staged D a.txt",
+        "staged R a.txt -> z.txt",
         "unstaged D b.txt",
         "unstaged U y.txt",
     ];
     add("rename", &dir, &changes);
+
+    let long = |name: &str| -> String { (0..20).map(|n| format!("{name} {n}\n")).collect() };
+    let to = |dir: &Path, from: &str, to: &str| {
+        let to = dir.join(to);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::rename(dir.join(from), to).unwrap();
+    };
+    // Few in each repository, because the window of the tests may be small.
+    let dir = empty("renames folder", &[]);
+    for name in ["edited", "same", "half", "crlf", "outside", "known"] {
+        write(&dir, &format!("dir/{name}.txt"), long(name));
+    }
+    commit(&dir);
+    to(&dir, "dir/edited.txt", "dir/new/edited.txt");
+    write(&dir, "dir/new/edited.txt", long("edited") + "one more\n");
+    to(&dir, "dir/same.txt", "dir/other name.txt");
+    fs::remove_file(dir.join("dir/half.txt")).unwrap();
+    let less = long("half")[..80].to_string() + &long("x");
+    write(&dir, "dir/not half.txt", less);
+    to(&dir, "dir/crlf.txt", "dir/lf.txt");
+    write(&dir, "dir/lf.txt", long("crlf").replace('\n', "\r\n"));
+    to(&dir, "dir/outside.txt", "outside.txt");
+    git(&dir, &["add", "-A"]);
+    to(&dir, "dir/known.txt", "dir/known by name.txt");
+    git(&dir, &["add", "-N", "dir/known by name.txt"]);
+    let changes = [
+        "staged A not half.txt",
+        "staged D half.txt",
+        "staged D outside.txt",
+        "staged R crlf.txt -> lf.txt",
+        "staged R edited.txt -> new/edited.txt",
+        "staged R same.txt -> other name.txt",
+        "unstaged R known.txt -> known by name.txt",
+    ];
+    add("renames folder", &dir.join("dir"), &changes);
+
+    // Two files with the same content, and another one with the same name.
+    let dir = repo(
+        "renames",
+        &[
+            ("empty.txt", b""),
+            ("a.bin", &[&[0, 13, 10][..], &[7; 500]].concat()),
+            ("one/twin.txt", b"twin\n"),
+            ("two/twin.txt", b"twin\n"),
+            ("again.txt", long("again").as_bytes()),
+        ],
+    );
+    to(&dir, "empty.txt", "still empty.txt");
+    to(&dir, "a.bin", "b.bin");
+    write(&dir, "b.bin", [&[0, 13, 10][..], &[7; 520]].concat());
+    to(&dir, "one/twin.txt", "three/other.txt");
+    to(&dir, "two/twin.txt", "three/twin.txt");
+    to(&dir, "again.txt", "then.txt");
+    git(&dir, &["add", "-A"]);
+    // It changes once more after that.
+    write(&dir, "then.txt", long("again") + "last\n");
+    let changes = [
+        "staged R a.bin -> b.bin",
+        "staged R again.txt -> then.txt",
+        "staged R empty.txt -> still empty.txt",
+        "staged R one/twin.txt -> three/other.txt",
+        "staged R two/twin.txt -> three/twin.txt",
+        "unstaged M then.txt",
+    ];
+    add("renames", &dir, &changes);
 
     let source = repo("submodule-source", text);
     let dir = repo("submodule", text);
@@ -672,13 +737,45 @@ pub fn ran(traces: &Path) -> Vec<String> {
     names
 }
 
+/// The files of a commit, written like the ones of Git.
+pub fn names(files: &[ChangedFile]) -> Vec<String> {
+    let line = |file: &ChangedFile| {
+        let kind = match file.kind {
+            ChangeKind::Modified => "M",
+            ChangeKind::Added => "A",
+            ChangeKind::Deleted => "D",
+            ChangeKind::Renamed => "R",
+            ChangeKind::Type => "T",
+            kind => panic!("{kind:?}"),
+        };
+        let from = file.from.as_ref().map(|from| format!("{from} -> "));
+        format!("{kind} {}{}", from.unwrap_or_default(), file.path)
+    };
+    files.iter().map(line).collect()
+}
+
+/// The answer of `git diff --name-status -z`.
+pub fn names_of_git(text: &str) -> Vec<String> {
+    let mut parts = text.split_terminator('\0');
+    let mut all = vec![];
+    while let Some(kind) = parts.next() {
+        let path = parts.next().unwrap();
+        all.push(match kind.starts_with('R') {
+            // How much is the same comes after the letter.
+            true => format!("R {path} -> {}", parts.next().unwrap()),
+            false => format!("{kind} {path}"),
+        });
+    }
+    all
+}
+
 /// The reference command of the spec (G3). `-z` only keeps the names as they are.
 pub fn reference(folder: &Path) -> Command {
     let mut git = Command::new("git");
     git.env("LC_ALL", "C")
         .current_dir(folder)
         .args(["--no-optional-locks", "status", "--porcelain=v2", "-z"])
-        .args(["--no-renames", "--untracked-files=all"])
+        .args(["--find-renames", "--untracked-files=all"])
         .args(["--ignore-submodules=dirty", "--", "."]);
     git
 }
@@ -689,23 +786,32 @@ pub fn changes(folder: &Path) -> BTreeSet<String> {
     assert!(out.status.success(), "{out:?}");
     let prefix = String::from_utf8(git(folder, &["rev-parse", "--show-prefix"])).unwrap();
     let mut all = BTreeSet::new();
-    for line in String::from_utf8(out.stdout)
-        .unwrap()
-        .split_terminator('\0')
-    {
+    let out = String::from_utf8(out.stdout).unwrap();
+    let mut lines = out.split_terminator('\0');
+    while let Some(line) = lines.next() {
         // With `-z`, the paths start at the root of the repository.
-        let mut add = |group: &str, kind: &str, path: &str| {
-            let path = path.strip_prefix(prefix.trim_end()).unwrap();
-            assert!(all.insert(format!("{group} {kind} {path}")));
+        let mut add = |group: &str, kind: &str, from: Option<&str>, path: &str| {
+            let inside = |path: &str| path.strip_prefix(prefix.trim_end()).unwrap().to_string();
+            let from = from.map(|from| inside(from) + " -> ").unwrap_or_default();
+            assert!(all.insert(format!("{group} {kind} {from}{}", inside(path))));
         };
         match line.split_at(2) {
-            ("? ", path) => add("unstaged", "U", path),
-            ("u ", rest) => add("conflict", "C", rest.splitn(10, ' ').last().unwrap()),
+            ("? ", path) => add("unstaged", "U", None, path),
+            ("u ", rest) => add("conflict", "C", None, rest.splitn(10, ' ').last().unwrap()),
             ("1 ", rest) => {
                 let path = rest.splitn(8, ' ').last().unwrap();
                 for (group, kind) in [("staged", &rest[..1]), ("unstaged", &rest[1..2])] {
                     if kind != "." {
-                        add(group, kind, path);
+                        add(group, kind, None, path);
+                    }
+                }
+            }
+            ("2 ", rest) => {
+                let path = rest.splitn(9, ' ').last().unwrap();
+                let from = lines.next().unwrap();
+                for (group, kind) in [("staged", &rest[..1]), ("unstaged", &rest[1..2])] {
+                    if kind != "." {
+                        add(group, kind, (kind == "R").then_some(from), path);
                     }
                 }
             }

@@ -1,8 +1,8 @@
 //! Every text of the interface, in one place, in English and in Brazilian Portuguese (docs/spec.md, S3).
 
 use readtree_core::{
-    ChangeKind, Error, Group, Head, History, Language, MAX_FILE_BYTES, NotText, Progress, Status,
-    Versions,
+    ChangeKind, Error, Group, Head, History, Language, MAX_FILE_BYTES, NotText, Progress, RelPath,
+    Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -350,6 +350,7 @@ pub fn change(kind: ChangeKind) -> (&'static str, &'static str) {
         ChangeKind::Modified => ("M", pick("Modified", "Modificado")),
         ChangeKind::Added => ("A", pick("Added", "Adicionado")),
         ChangeKind::Deleted => ("D", pick("Deleted", "Apagado")),
+        ChangeKind::Renamed => ("R", pick("Renamed", "Renomeado")),
         ChangeKind::Type => ("T", pick("Type changed", "Tipo alterado")),
         ChangeKind::Untracked => ("U", pick("Untracked", "Não rastreado")),
         ChangeKind::Conflict => ("C", pick("In conflict", "Em conflito")),
@@ -358,6 +359,26 @@ pub fn change(kind: ChangeKind) -> (&'static str, &'static str) {
             (text, text)
         }
     }
+}
+
+/// A file that changed, in words.
+pub fn changed_file(kind: ChangeKind, path: &RelPath, from: Option<&RelPath>) -> String {
+    match from {
+        Some(from) => format!("{path}, {}", renamed(from)),
+        None => format!("{path}, {}", change(kind).1),
+    }
+}
+
+pub fn renamed(from: &RelPath) -> String {
+    pick(
+        format!("Renamed from {from}"),
+        format!("Renomeado de {from}"),
+    )
+}
+
+/// The folder of a file, and where it was before.
+pub fn after(folder: &str, from: &RelPath) -> String {
+    format!("{folder} ← {from}").trim_start().into()
 }
 
 /// The name of a project in the sidebar when its folder did not open.
