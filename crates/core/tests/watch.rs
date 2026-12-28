@@ -102,6 +102,8 @@ fn reading_and_what_is_outside_are_not_changes() {
     // Windows may save the date of a new folder only when someone opens it, and reports that once. If each
     // read were a change, the app would read again forever.
     read_everything(&core, id, &RelPath::root());
+    // This also opens the folders that the app does not, such as the ones in `.git`.
+    snapshot(&dir.0);
     settle(&watch);
     let before = snapshot(&dir.0);
     read_everything(&core, id, &RelPath::root());
