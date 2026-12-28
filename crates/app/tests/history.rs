@@ -215,3 +215,60 @@ fn a_folder_without_git_has_no_history() {
         text.starts_with("This folder is not a Git repository.")
     });
 }
+
+#[test]
+fn a_renamed_file_is_one_change() {
+    let dir = TempDir::new("renamed");
+    let home = TempDir::new("renamed-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let lines = "one\ntwo\nthree\nfour\nfive\n";
+    fs::write(repo.join("src/old.txt"), lines).unwrap();
+    fs::write(repo.join("moved.txt"), lines.repeat(2)).unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "First"]);
+    git(&repo, &["mv", "src/old.txt", "src/new.txt"]);
+    git(&repo, &["mv", "moved.txt", "src/moved.txt"]);
+    fs::write(repo.join("src/new.txt"), format!("{lines}six\n")).unwrap();
+    git(&repo, &["add", "-A"]);
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 700");
+    app.tell("click role:tab label:Changes");
+    let row = |label: &str| format!("role:listitem label:'{label}'");
+    let group = |label: &str| format!("find role:group label:'{label}'");
+    let there = |e: &Value| !e.is_null();
+    // One with the same content has no lines, and says what changed.
+    let moved = row("Staged: src/moved.txt, Renamed from moved.txt");
+    app.until(&format!("find {moved}"), there);
+    app.tell(&format!("click {moved}"));
+    app.until(&group("Renamed from moved.txt"), there);
+    picture(&mut app, "moved");
+    let new = row("Staged: src/new.txt, Renamed from src/old.txt");
+    app.tell(&format!("click {new}"));
+    app.until(&group("Renamed from src/old.txt"), there);
+    app.until(&group("1 line added, 0 removed"), there);
+    picture(&mut app, "renamed");
+    assert_eq!(before, snapshot(&dir.0));
+
+    // After the commit, the open tab has nothing left to compare, and the history has the same change.
+    git(&repo, &["commit", "-q", "-m", "Rename"]);
+    app.until(&group("Renamed from src/old.txt"), Value::is_null);
+    app.until(&group("1 line added, 0 removed"), Value::is_null);
+    app.tell("click role:tab label:History");
+    app.until("find role:listitem", there);
+    app.tell("click role:listitem nth=0");
+    let new = row("src/new.txt, Renamed from src/old.txt");
+    app.until(&format!("find {new}"), there);
+    app.tell(&format!("click {new}"));
+    app.until(&group("Renamed from src/old.txt"), there);
+    app.until(&group("1 line added, 0 removed"), there);
+    picture(&mut app, "renamed-commit");
+}

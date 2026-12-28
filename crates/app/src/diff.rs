@@ -22,6 +22,7 @@ pub struct Compared {
     old_mode: Option<u32>,
     new_mode: Option<u32>,
     not_text: Option<NotText>,
+    from: Option<RelPath>,
     /// It does not wrap, like a file with such a line.
     long_line: bool,
     /// How many lines come before the first change.
@@ -44,17 +45,17 @@ impl Compared {
     }
 }
 
-/// Outside the interface thread.
+/// Outside the interface thread. The file comes with its old name, if it had another one.
 pub async fn compare(
     core: Arc<Core>,
     id: ProjectId,
     versions: Versions,
-    path: RelPath,
+    (path, from): (RelPath, Option<RelPath>),
     large: bool,
     background: &BackgroundExecutor,
 ) -> Result<Compared, Error> {
     let work = async move {
-        let diff = core.diff(id, versions, &path, large)?;
+        let diff = core.diff(id, versions, &path, from.as_ref(), large)?;
         let files = DiffFile::parse(&diff.patch).map_err(|e| Error::Other(e.to_string()))?;
         let file = files.into_iter().next().ok_or(Error::NotFound)?;
         let language = match diff.patch.len() <= project::MAX_COLORED_BYTES {
@@ -71,6 +72,7 @@ pub async fn compare(
             old_mode: diff.old_mode,
             new_mode: diff.new_mode,
             not_text: diff.not_text,
+            from: diff.from,
             long_line: project::has_long_line(&diff.patch),
         })
     };
@@ -187,15 +189,20 @@ impl DiffView {
 
     pub fn view<T>(&self, name: &str, settings: &Settings, cx: &Context<T>) -> gpui::Div {
         let modes = self.now.old_mode.zip(self.now.new_mode);
-        let mode = modes.filter(|(old, new)| old != new).map(|(old, new)| {
-            let text = text::mode_changed(old, new);
+        let modes = modes.filter(|(old, new)| old != new);
+        let notices = [
+            ("from", self.now.from.as_ref().map(text::renamed)),
+            ("mode", modes.map(|(old, new)| text::mode_changed(old, new))),
+        ];
+        let notices = notices.into_iter().filter_map(|(id, text)| {
+            let text = text?;
             // The driver of the tests does not see the alert.
-            div()
-                .id("mode")
+            let notice = div()
+                .id(id)
                 .test_support()
                 .role(Role::Group)
-                .aria_label(text.clone())
-                .child(project::banner(Alert::info("alert", text), cx))
+                .aria_label(text.clone());
+            Some(notice.child(project::banner(Alert::info("alert", text), cx)))
         });
         let lines = match &self.now.not_text {
             Some(not_text) => {
@@ -231,7 +238,7 @@ impl DiffView {
         };
         v_flex()
             .size_full()
-            .children(mode)
+            .children(notices)
             .when(settings.wrap_lines && self.now.long_line, |diff| {
                 diff.child(project::banner(
                     Alert::info("not-wrapped", text::not_wrapped()),

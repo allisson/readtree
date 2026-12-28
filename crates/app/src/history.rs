@@ -16,8 +16,7 @@ use gpui_kit::component::{
     ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use readtree_core::{
-    Branch, ChangeKind, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, RelPath,
-    Versions,
+    Branch, ChangedFile, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, Versions,
 };
 use std::sync::Arc;
 
@@ -118,7 +117,7 @@ struct Commits {
 }
 
 struct Files {
-    all: Vec<(ChangeKind, RelPath)>,
+    all: Vec<ChangedFile>,
     selected: Option<IndexPath>,
     focused: bool,
 }
@@ -159,11 +158,11 @@ impl HistoryPanel {
                 return;
             };
             let file = this.files.read(cx).delegate().all.get(at.row);
-            if let Some(((_, path), row)) = file.cloned().zip(this.shown.as_ref()) {
+            if let Some((file, row)) = file.cloned().zip(this.shown.as_ref()) {
                 let versions = row.versions();
                 // The keyboard stays in the list, to open the next one.
                 let _ = view.update(cx, |view, cx| {
-                    view.open_diff(path, versions, false, window, cx)
+                    view.open_diff(file.path, file.from, versions, false, window, cx)
                 });
             }
         });
@@ -387,12 +386,7 @@ impl HistoryPanel {
         });
     }
 
-    fn set_files(
-        &mut self,
-        files: Vec<(ChangeKind, RelPath)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn set_files(&mut self, files: Vec<ChangedFile>, window: &mut Window, cx: &mut Context<Self>) {
         self.files.update(cx, |list, cx| {
             list.delegate_mut().all = files;
             list.set_selected_index(None, window, cx);
@@ -621,14 +615,14 @@ impl ListDelegate for Files {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let (kind, path) = self.all.get(at.row)?;
-        let selected = self.selected == Some(at);
-        Some(change_row(at, *kind, path, selected, self.focused, cx))
+        let ChangedFile { kind, path, from } = self.all.get(at.row)?;
+        let (names, selected) = ((path, from.as_ref()), self.selected == Some(at));
+        Some(change_row(at, *kind, names, selected, self.focused, cx))
     }
 
     fn item_accessibility_label(&self, at: IndexPath, _: &App) -> Option<SharedString> {
-        let (kind, path) = self.all.get(at.row)?;
-        Some(format!("{path}, {}", text::change(*kind).1).into())
+        let file = self.all.get(at.row)?;
+        Some(text::changed_file(file.kind, &file.path, file.from.as_ref()).into())
     }
 
     fn render_empty(

@@ -9,7 +9,8 @@ mod repos;
 
 use common::{TempDir, git, snapshot};
 use readtree_core::{
-    Change, ChangeKind, Core, Error, Group, Head, Kind, NotText, ProjectId, RelPath, Versions,
+    Change, ChangeKind, ChangedFile, Core, Error, Group, Head, Kind, NotText, ProjectId, RelPath,
+    Versions,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -32,13 +33,18 @@ fn listed(core: &Core, id: ProjectId) -> Result<BTreeSet<String>, Error> {
             ChangeKind::Modified => "M",
             ChangeKind::Added => "A",
             ChangeKind::Deleted => "D",
+            ChangeKind::Renamed => "R",
             ChangeKind::Type => "T",
             ChangeKind::Untracked => "U",
             ChangeKind::Conflict => "C",
             ChangeKind::NotCompared => "?",
         };
         let end = if c.is_folder { "/" } else { "" };
-        format!("{group} {kind} {}{end}", c.path)
+        let from = c
+            .from
+            .as_ref()
+            .map_or(String::new(), |f| format!("{f} -> "));
+        format!("{group} {kind} {from}{}{end}", c.path)
     };
     let lines: BTreeSet<_> = changes.iter().map(line).collect();
     assert_eq!(lines.len(), changes.len(), "something is there twice");
@@ -60,12 +66,14 @@ fn lines(patch: &str, modes: [Option<u32>; 2]) -> (Vec<String>, [Option<u32>; 2]
 /// What Git says of the same change.
 fn reference(folder: &Path, change: &Change) -> (Vec<String>, [Option<u32>; 2]) {
     let path = change.path.to_string();
-    let mut args = vec!["--no-optional-locks", "diff", "--no-ext-diff"];
+    let from = change.from.as_ref().map(|from| from.to_string());
+    let mut args = vec!["--no-optional-locks", "diff", "--no-ext-diff", "-M"];
     args.push("--ignore-submodules=dirty");
     if change.group == Group::Staged {
         args.push("--cached");
     }
     args.extend(["--", &path]);
+    args.extend(from.as_deref());
     let patch = String::from_utf8(git(folder, &args)).unwrap();
     args.insert(3, "--raw");
     let raw = String::from_utf8(git(folder, &args)).unwrap();
@@ -100,7 +108,8 @@ fn changed_lines(folder: &Path, change: &Change, mode: Option<u32>) -> Vec<Range
 fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
     for change in core.status(id).unwrap().unwrap().changes {
         let name = format!("{}: {}", repo.name, change.path);
-        let diff = core.diff(id, Versions::Local(change.group), &change.path, false);
+        let (which, from) = (Versions::Local(change.group), change.from.as_ref());
+        let diff = core.diff(id, which, &change.path, from, false);
         let text = || fs::read_to_string(repo.folder.join(change.path.to_string())).unwrap();
         match (repo.name, change.kind) {
             (_, ChangeKind::Conflict) => {}
@@ -133,6 +142,7 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
             }
             _ => {
                 let diff = diff.unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(diff.from, change.from, "{name}");
                 let ours = lines(&diff.patch, [diff.old_mode, diff.new_mode]);
                 assert_eq!(ours, reference(&repo.folder, &change), "{name}");
                 if change.group == Group::Unstaged {
@@ -182,45 +192,35 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
         let empty = text(&["hash-object", "-t", "tree", "--stdin"]);
         let diff = |options: &[&str], end: &[&str]| {
             let first = first.unwrap_or(empty.trim());
-            let args = ["diff", "--no-ext-diff", "--no-renames", "--relative"];
+            let args = ["diff", "--no-ext-diff", "-M", "--relative"];
             text(&[&args[..], options, &[first, &id_text], end].concat())
         };
         let files = diff(&["--name-status", "-z"], &["--"]);
-        let files: Vec<_> = files.split_terminator('\0').collect();
-        let files = files.chunks(2).map(|f| format!("{} {}", f[0], f[1]));
-        let ours = details.files.iter().map(|(kind, path)| {
-            let kind = match kind {
-                ChangeKind::Modified => "M",
-                ChangeKind::Added => "A",
-                ChangeKind::Deleted => "D",
-                ChangeKind::Type => "T",
-                kind => panic!("{kind:?}"),
-            };
-            format!("{kind} {path}")
-        });
         assert_eq!(
-            ours.collect::<Vec<_>>(),
-            files.collect::<Vec<_>>(),
+            repos::names(&details.files),
+            repos::names_of_git(&files),
             "{name}"
         );
-        for (_, path) in &details.files {
-            let ours = core.diff(id, Versions::Commit(commit.id), path, false);
+        for ChangedFile { path, from, .. } in &details.files {
+            let versions = Versions::Commit(commit.id);
+            let ours = core.diff(id, versions, path, from.as_ref(), false);
             if repo.name == "partial" {
                 assert_eq!(ours, Err(Error::MissingObject), "{name}");
                 continue;
             }
             let ours = ours.unwrap();
+            assert_eq!(ours.from, *from, "{name}");
             if ours.not_text.is_some() {
-                assert_eq!(repo.name, "not-text", "{name}");
+                assert!(["not-text", "renames"].contains(&repo.name), "{name}");
                 continue;
             }
             let path = path.to_string();
             // The same name was a folder before, and Git would show what was in it too.
             let inside = format!(":(exclude){path}/*");
-            let (patch, raw) = (
-                diff(&["--no-textconv"], &["--", &path, &inside]),
-                diff(&["--raw"], &["--", &path, &inside]),
-            );
+            let from = from.as_ref().map(|from| from.to_string());
+            let mut end = vec!["--", &path, &inside];
+            end.extend(from.as_deref());
+            let (patch, raw) = (diff(&["--no-textconv"], &end), diff(&["--raw"], &end));
             let mode = |text: &str| u32::from_str_radix(text, 8).ok().filter(|m| *m > 0);
             let theirs = lines(&patch, [mode(&raw[1..7]), mode(&raw[8..14])]);
             assert_eq!(
@@ -283,20 +283,21 @@ fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
             assert_eq!(fork.is_related, is_related(a, b), "{name}");
             let dots = if fork.is_related { "..." } else { ".." };
             let range = format!("{base_name}{dots}{branch_name}");
-            let args = ["diff", "--no-ext-diff", "--no-renames", "--relative"];
-            let theirs = text(&[&args[..], &["--name-only", "-z", &range]].concat());
+            let args = ["diff", "--no-ext-diff", "-M", "--relative"];
+            let theirs = text(&[&args[..], &["--name-status", "-z", &range]].concat());
             let files = core.changed_files(id, fork.from, fork.to).unwrap();
-            let ours: Vec<_> = files.iter().map(|(_, path)| path.to_string()).collect();
-            let theirs: Vec<_> = theirs.split_terminator('\0').collect();
-            assert_eq!(ours, theirs, "{name}");
+            let theirs = repos::names_of_git(&theirs);
+            assert_eq!(repos::names(&files), theirs, "{name}");
             // The lines come from the same place for all, so one side is enough.
             let files = files.iter().filter(|_| base_name == "main");
-            for (_, path) in files {
+            for ChangedFile { path, from, .. } in files {
                 let versions = Versions::Between(fork.from, fork.to);
-                let ours = core.diff(id, versions, path, false).unwrap();
+                let ours = core.diff(id, versions, path, from.as_ref(), false).unwrap();
                 let path = path.to_string();
                 let inside = format!(":(exclude){path}/*");
-                let end = [&*range, "--", &path, &inside];
+                let from = from.as_ref().map(|from| from.to_string());
+                let mut end = vec![&*range, "--", &path, &inside];
+                end.extend(from.as_deref());
                 let patch = text(&[&args[..], &end].concat());
                 let ours = lines(&ours.patch, [None; 2]);
                 assert_eq!(ours, lines(&patch, [None; 2]), "{name}: {path}");
@@ -351,7 +352,7 @@ fn check_programs(base: &Path) {
     assert_eq!(listed(&core, id), Ok(expected));
     assert_eq!(core.head(id), Ok(Some(Head::Branch("main".into()))));
     for change in core.status(id).unwrap().unwrap().changes {
-        let diff = core.diff(id, Versions::Local(change.group), &change.path, false);
+        let diff = core.diff(id, Versions::Local(change.group), &change.path, None, false);
         let lines = core.changed_lines(id, &change.path, false);
         let error = match change.path.name().as_str() {
             "clean.txt" | "process.txt" => Error::NeedsFilter,

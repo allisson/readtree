@@ -5,10 +5,11 @@ use crate::Error;
 use crate::git::{Branch, Repo, branch_commit, find, hash_kind, head_commit, local_config, read};
 use crate::objects::Objects;
 use crate::path::RelPath;
-use crate::status::{ChangeKind, prefix_of, rel};
+use crate::renames::{self, File};
+use crate::status::{ChangeKind, mode_of, prefix_of, rel};
 use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
-use gix::objs::tree::EntryKind;
+use gix::index::entry::Mode;
 use gix::objs::{CommitRefIter, Kind};
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -55,13 +56,22 @@ pub struct Commit {
     pub date: String,
 }
 
+/// A file that is not the same in two commits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangedFile {
+    pub kind: ChangeKind,
+    pub path: RelPath,
+    /// The old name of one that is [`ChangeKind::Renamed`].
+    pub from: Option<RelPath>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitDetails {
     pub message: String,
     /// It joins branches, and `files` compares it with the first one.
     pub is_merge: bool,
     /// The ones inside the project, by path.
-    pub files: Vec<(ChangeKind, RelPath)>,
+    pub files: Vec<ChangedFile>,
 }
 
 /// Where a branch left another one.
@@ -182,26 +192,45 @@ impl Stored {
     }
 
     /// By path, only the ones inside the project.
-    fn files(
-        &self,
-        (old, new): (Option<ObjectId>, ObjectId),
-    ) -> Result<Vec<(ChangeKind, RelPath)>, Error> {
+    fn files(&self, (old, new): (Option<ObjectId>, ObjectId)) -> Result<Vec<ChangedFile>, Error> {
         let prefix = self.prefix.as_bstr();
         let mut changes = self.objects.changed(old, new, prefix)?;
         changes.sort_by(|a, b| a.path.cmp(&b.path));
-        let files = changes.into_iter().map(|change| {
-            let is = |kind| (change.old == Some(kind), change.new == Some(kind));
-            let differs = |(old, new)| old != new;
-            let kind = match (change.old, change.new) {
-                (None, _) => ChangeKind::Added,
-                (_, None) => ChangeKind::Deleted,
-                _ if differs(is(EntryKind::Link)) || differs(is(EntryKind::Commit)) => {
-                    ChangeKind::Type
-                }
-                _ => ChangeKind::Modified,
+        let inside = |path: &BString| {
+            let inside = path.strip_prefix(prefix.as_bytes());
+            rel(inside.unwrap_or(path).as_bstr())
+        };
+        let (mut files, mut deleted, mut added) = (vec![], vec![], vec![]);
+        for change in changes {
+            let file = |(kind, id)| File {
+                path: change.path.clone(),
+                mode: mode_of(kind),
+                id,
+                content: None,
             };
-            let inside = change.path.strip_prefix(prefix.as_bytes());
-            Ok((kind, rel(inside.unwrap_or(&change.path).as_bstr())?))
+            let (old, new) = match (change.old, change.new) {
+                (Some(old), Some(new)) => (mode_of(old.0), mode_of(new.0)),
+                (old, new) => {
+                    deleted.extend(old.map(file));
+                    added.extend(new.map(file));
+                    continue;
+                }
+            };
+            let differs = |mode| (old == mode) != (new == mode);
+            let kind = match differs(Mode::SYMLINK) || differs(Mode::COMMIT) {
+                true => ChangeKind::Type,
+                false => ChangeKind::Modified,
+            };
+            files.push((change.path, kind, None));
+        }
+        files.extend(renames::changes(&self.objects, deleted, added));
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let files = files.into_iter().map(|(path, kind, from)| {
+            Ok(ChangedFile {
+                kind,
+                path: inside(&path)?,
+                from: from.as_ref().map(inside).transpose()?,
+            })
         });
         files.collect()
     }
@@ -465,7 +494,7 @@ pub(crate) fn changed_files(
     root: &Path,
     from: CommitId,
     to: CommitId,
-) -> Result<Vec<(ChangeKind, RelPath)>, Error> {
+) -> Result<Vec<ChangedFile>, Error> {
     let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
     stored.files(stored.trees_between(from, to)?)
 }
