@@ -170,7 +170,7 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 - [x] Compare two branches (docs/spec.md, section 4.7).
 - [x] Detect renamed files (docs/spec.md, section 4.4, G7).
 - [x] Search with regular expressions and across every open project (docs/spec.md, section 4.2, C8).
-- [ ] Show blame by line.
+- [x] Show blame by line (docs/spec.md, section 4.8).
 
 **Exit when:** the five are published, and the tests of section 5 of the spec pass with them.
 
@@ -195,4 +195,4 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: winget, and collecting issues. Phase 6 does not wait for them.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Next, in phase 5: winget, and collecting issues. Phase 6 does not wait for them: it is built, and what is left is to publish it.

@@ -4,6 +4,7 @@
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
 
+mod blame;
 mod conflict;
 mod diff;
 mod find;
@@ -24,6 +25,7 @@ mod settings;
 mod status;
 mod watch;
 
+pub use blame::{Blame, BlamedCommit, Run};
 pub use conflict::conflict_lines;
 pub use diff::{FileDiff, NotText, Versions};
 pub use find::Files;
@@ -44,7 +46,7 @@ pub use watch::{Changes, Watch};
 use std::fs::File;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::{fmt, io};
 
 /// A file over this size opens only after the person agrees (docs/spec.md, section 6).
@@ -251,6 +253,20 @@ impl Core {
         large: bool,
     ) -> Result<Vec<Range<usize>>, Error> {
         diff::changed_lines(&self.roots(id).0, file, large)
+    }
+
+    /// Which commit wrote each line of a file, as it is on the disk. `None` without Git, and for a symbolic
+    /// link. It takes time in a long history. It gives `known` back when nothing changed since that one, and
+    /// stops when nothing else holds `wanted`. `large` says that the person agreed to open a large file.
+    pub fn blame(
+        &self,
+        id: ProjectId,
+        file: &RelPath,
+        large: bool,
+        known: Option<Arc<Blame>>,
+        wanted: &Weak<()>,
+    ) -> Result<Option<Arc<Blame>>, Error> {
+        blame::blame(&self.roots(id).0, file, large, known, wanted)
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops

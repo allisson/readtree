@@ -184,14 +184,23 @@ impl Objects {
         entries.collect()
     }
 
-    /// What a recorded folder has at `path`, which ends with `/`.
+    /// What a recorded folder has at `path`, which may end with `/`.
     pub fn at(&self, tree: ObjectId, path: &BStr) -> Result<Option<(EntryKind, ObjectId)>, Error> {
         let mut found = Some((EntryKind::Tree, tree));
         for name in path.split_str("/").filter(|name| !name.is_empty()) {
             let Some((EntryKind::Tree, tree)) = found else {
                 return Ok(None);
             };
-            found = self.entries(&tree)?.remove(name.as_bstr());
+            let mut buffer = vec![];
+            let tree = self.read(&tree, Kind::Tree, &mut buffer)?;
+            found = None;
+            for entry in TreeRefIter::from_bytes(tree, self.kind) {
+                let entry = entry.map_err(|e| Error::Other(e.to_string()))?;
+                if entry.filename == name {
+                    found = Some((entry.mode.kind(), entry.oid.to_owned()));
+                    break;
+                }
+            }
         }
         Ok(found)
     }

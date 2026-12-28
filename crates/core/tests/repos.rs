@@ -2,6 +2,8 @@
 //! the same changes, with the same lines (docs/spec.md, G3, G4 and G5).
 //! One test in its own process, because it changes the environment.
 
+#[path = "common/blame.rs"]
+mod blame;
 #[allow(dead_code)]
 mod common;
 #[path = "common/repos.rs"]
@@ -233,6 +235,69 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     commits.len()
 }
 
+/// Compares who wrote each line of every file with the real Git. Returns how many files had a commit.
+fn check_blame(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
+    // Without `--sparse`, Git writes objects to list the folders of a sparse index.
+    let tracked = String::from_utf8(git(&repo.folder, &["ls-files", "--sparse", "-z"])).unwrap();
+    let tracked: BTreeSet<_> = tracked.split_terminator('\0').collect();
+    let modes =
+        String::from_utf8(git(&repo.folder, &["ls-files", "--sparse", "-s", "-z"])).unwrap();
+    let links = modes.split('\0').filter(|line| line.starts_with("120000 "));
+    let links: BTreeSet<_> = links.map(|line| line.split_once('\t').unwrap().1).collect();
+    let mut folders = vec![RelPath::root()];
+    let mut count = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in core.list(id, &folder).unwrap() {
+            if entry.kind == Kind::Folder {
+                folders.push(entry.path);
+                continue;
+            }
+            let (path, name) = (
+                entry.path.to_string(),
+                format!("{}: {}", repo.name, entry.path),
+            );
+            let is_link = fs::symlink_metadata(repo.folder.join(&path))
+                .unwrap()
+                .is_symlink();
+            // On the disk it may be a regular file, and for Git still a link.
+            let is_link = is_link || links.contains(&*path);
+            let ours = blame::ours(core, id, &entry.path);
+            match repo.name {
+                _ if is_link => assert_eq!(ours, Ok(None), "{name}"),
+                "filter" if path.ends_with(".up") => {
+                    assert!(
+                        matches!(ours, Ok(Some(_)) | Err(Error::NeedsFilter)),
+                        "{name}"
+                    )
+                }
+                // Git would download the content that is missing.
+                "partial" => match &*path {
+                    "a.txt" => assert_eq!(ours, Err(Error::MissingObject)),
+                    _ => assert!(ours.unwrap().is_some(), "{name}"),
+                },
+                // With this index, `git blame` writes objects. The only file changed after the commit.
+                "sparse-index" => {
+                    assert_eq!(ours, Ok(Some(vec![blame::NOBODY.into()])), "{name}")
+                }
+                // Git refuses both.
+                _ if !tracked.contains(&*path) || repo.name == "no-commits" => {
+                    let ours = ours.unwrap().unwrap();
+                    assert!(
+                        ours.iter().all(|line| line == blame::NOBODY),
+                        "{name}: {ours:?}"
+                    );
+                }
+                _ => {
+                    let theirs = blame::theirs(&repo.folder, &path);
+                    count += usize::from(theirs.iter().any(|line| line != blame::NOBODY));
+                    assert_eq!(ours, Ok(Some(theirs)), "{name}");
+                }
+            }
+        }
+    }
+    count
+}
+
 /// Compares every two branches, and says how many had a difference.
 fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     let text = |args: &[&str]| String::from_utf8(git(&repo.folder, args)).unwrap();
@@ -360,6 +425,7 @@ fn check_programs(base: &Path) {
     for change in core.status(id).unwrap().unwrap().changes {
         let diff = core.diff(id, Versions::Local(change.group), &change.path, None, false);
         let lines = core.changed_lines(id, &change.path, false);
+        let _ = blame::ours(&core, id, &change.path);
         let error = match change.path.name().as_str() {
             "clean.txt" | "process.txt" => Error::NeedsFilter,
             "missing.txt" => Error::MissingObject,
@@ -382,7 +448,7 @@ fn each_repository_has_its_case() {
     let base = TempDir::new("repos");
     let all = repos::build(&base.0);
     let before = snapshot(&base.0);
-    let (mut read, mut commits, mut different) = (0, 0, 0);
+    let (mut read, mut commits, mut different, mut blamed) = (0, 0, 0, 0);
     for repo in &all {
         let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
@@ -402,6 +468,7 @@ fn each_repository_has_its_case() {
         check_diffs(&core, id, repo);
         commits += check_history(&core, id, repo);
         different += check_branches(&core, id, repo);
+        blamed += check_blame(&core, id, repo);
         read += read_everything(&core, id);
         let head = core.head(id);
         match repo.name {
@@ -414,6 +481,7 @@ fn each_repository_has_its_case() {
     assert!(read > all.len(), "only {read} files were read");
     assert!(commits > all.len() + 10, "only {commits} commits were read");
     assert!(different > 100, "only {different} branches were different");
+    assert!(blamed > all.len(), "only {blamed} files had a commit");
     check_programs(&base.0);
 
     // Only an administrator can give a file to another person, so Git is told that the owner is another.

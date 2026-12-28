@@ -10,6 +10,7 @@ use crate::status::{ChangeKind, mode_of, prefix_of, rel};
 use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
 use gix::index::entry::Mode;
+use gix::objs::tree::EntryKind;
 use gix::objs::{CommitRefIter, Kind};
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -202,12 +203,7 @@ impl Stored {
         };
         let (mut files, mut deleted, mut added) = (vec![], vec![], vec![]);
         for change in changes {
-            let file = |(kind, id)| File {
-                path: change.path.clone(),
-                mode: mode_of(kind),
-                id,
-                content: None,
-            };
+            let file = |side| file_of(&change.path, side);
             let (old, new) = match (change.old, change.new) {
                 (Some(old), Some(new)) => (mode_of(old.0), mode_of(new.0)),
                 (old, new) => {
@@ -236,27 +232,58 @@ impl Stored {
     }
 }
 
+fn file_of(path: &BString, (kind, id): (EntryKind, ObjectId)) -> File {
+    File {
+        path: path.clone(),
+        mode: mode_of(kind),
+        id,
+        content: None,
+    }
+}
+
+/// The name in the old folder of a file that only the new one has, or `None` if it is a new file.
+pub(crate) fn renamed_from(
+    objects: &Objects,
+    old: ObjectId,
+    new: ObjectId,
+    path: &BStr,
+) -> Result<Option<BString>, Error> {
+    let mut changes = objects.changed(Some(old), new, b"".into())?;
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    let (mut deleted, mut added) = (vec![], vec![]);
+    for change in changes {
+        match (change.old, change.new) {
+            (Some(old), None) => deleted.push(file_of(&change.path, old)),
+            // Only this one, as `git blame` does. Another file may also look like the same old one.
+            (None, Some(new)) if change.path == path => added.push(file_of(&change.path, new)),
+            _ => {}
+        }
+    }
+    let changes = renames::changes(objects, deleted, added);
+    Ok(changes.into_iter().find_map(|(_, _, from)| from))
+}
+
 /// Where a shallow clone was cut. The parents of these commits are not on this computer.
-fn cuts(repo: &Repo) -> Result<HashSet<ObjectId>, Error> {
+pub(crate) fn cuts(repo: &Repo) -> Result<HashSet<ObjectId>, Error> {
     let file = read(&repo.common_dir.join("shallow"))?.unwrap_or_default();
     let ids = file.lines().filter_map(|l| ObjectId::from_hex(l).ok());
     Ok(ids.collect())
 }
 
-struct Parsed {
-    tree: ObjectId,
-    parents: Vec<ObjectId>,
+pub(crate) struct Parsed {
+    pub tree: ObjectId,
+    pub parents: Vec<ObjectId>,
     author: String,
     date: String,
     /// In seconds.
-    committed: i64,
+    pub committed: i64,
     message: String,
 }
 
 impl Parsed {
     /// shortcut: a message in another encoding than UTF-8 shows some wrong letters. Read the `encoding` of
     /// the commit if someone has such a repository.
-    fn read(objects: &Objects, id: &ObjectId) -> Result<Self, Error> {
+    pub fn read(objects: &Objects, id: &ObjectId) -> Result<Self, Error> {
         let mut buffer = vec![];
         let bytes = objects.read(id, Kind::Commit, &mut buffer)?;
         let commit = || CommitRefIter::from_bytes(bytes, id.kind());
@@ -275,12 +302,23 @@ impl Parsed {
     }
 
     /// Without the parents that are not here because of a cut.
-    fn of(objects: &Objects, id: &ObjectId, cuts: &HashSet<ObjectId>) -> Result<Self, Error> {
+    pub fn of(objects: &Objects, id: &ObjectId, cuts: &HashSet<ObjectId>) -> Result<Self, Error> {
         let mut commit = Self::read(objects, id)?;
         if cuts.contains(id) {
             commit.parents.clear();
         }
         Ok(commit)
+    }
+
+    /// As the lists show it.
+    pub fn listed(&self, id: CommitId) -> Commit {
+        let subject = self.message.split("\n\n").next().unwrap_or_default();
+        Commit {
+            id,
+            subject: line(subject.into(), MAX_SUBJECT),
+            author: self.author.clone(),
+            date: self.date.clone(),
+        }
     }
 }
 
@@ -438,13 +476,7 @@ pub(crate) fn next(root: &Path, history: &mut History) -> Result<Vec<Commit>, Er
             history.add(parent, &stored.objects);
         }
         if counts {
-            let subject = commit.message.split("\n\n").next().unwrap_or_default();
-            found.push(Commit {
-                id: CommitId(id),
-                subject: line(subject.into(), MAX_SUBJECT),
-                author: commit.author,
-                date: commit.date,
-            });
+            found.push(commit.listed(CommitId(id)));
             if found.len() == PAGE {
                 break;
             }
