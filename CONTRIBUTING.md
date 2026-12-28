@@ -17,6 +17,8 @@ A new feature has to directly help to browse code, read documentation or inspect
 
 ## Report a problem
 
+Look at the [known limits](README.md#limits) first.
+
 [Fill in the form](https://github.com/allisson/readtree/issues/new?template=problem.yml). It asks for what is needed to find the problem. If you can, add a small project that shows it, without anything private.
 
 **Did Readtree change a file of your project, run a program from it, or use the network without your click?** That breaks its [main promise](docs/spec.md#5-read-only-guarantee) and comes before anything else. If a project could use it to attack someone, do not open an issue, because everyone can read it. [Report it in private](https://github.com/allisson/readtree/security/advisories/new).

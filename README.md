@@ -168,11 +168,44 @@ Every choice applies right away: the language (English or Brazilian Portuguese),
 
 ## Limits
 
-- Editing, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose.
-- The search stops at 2,000 results in each project, and skips files over 5 MB. A regular expression looks at one line at a time, without backreferences or look-around.
-- Files over 5 MB open without colors, and files over 500 MB do not open.
+Editing, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose. The limits below are known, so there is no need to report them. If one gets in your way, [say so](https://github.com/allisson/readtree/issues/new/choose): that is how the next one to fix is chosen.
+
+**Files**
+
+- Files over 5 MB open without colors, files over 50 MB ask first, and files over 500 MB do not open.
 - Text has to be in UTF-8, or in UTF-16 with a byte order mark.
+- A line over 10,000 bytes has no colors, and long lines do not wrap in a file that has one.
+
+**Search**
+
+- It stops at 2,000 results in each project, and skips files over 5 MB and what Git ignores.
+- A regular expression looks at one line at a time, without backreferences or look-around.
+- Find in file looks only for literal text. It does not work in a diff, and in a Markdown document it goes to the source.
+
+**Markdown**
+
+- A document over 1 MB, or with too many levels of quotes and lists, shows only its source. One close to 1 MB takes almost a second to open and about 370 MB of memory.
+- A link to a heading inside a list or a quote does not find it.
+
+**Git**
+
+- A file that needs an external filter to be compared shows "Could not compare", because the app does not run programs. Git LFS works without its program.
+- Nothing is downloaded. In a partial clone, what is missing stays missing, and branches from other computers are as the last `git fetch` left them.
+- A file renamed outside Git shows as deleted and untracked until you stage it.
+- When a diff on the screen changes, the lines that you expanded are collapsed again.
+- There is no history of a single file, and no comparison of tags or of any two commits.
+- Blame does not go to the version before a commit, and does not use `blame.ignoreRevsFile`.
+
+**The app**
+
+- Tabs with a diff and the branches that you compare do not come back when the app opens again.
+- Only the project on the screen follows the disk. The others update when you go to them.
+- It does not tell you when there is a new version.
+- Shortcuts cannot be changed.
 - Screen reader support is not guaranteed.
+- It was not tested on a Mac with an Intel processor, nor on a real Linux desktop, such as GNOME or KDE. The automated tests on Linux use a virtual screen.
+
+The [specification](docs/spec.md) has the rules behind each one, and the [rare cases](docs/spec.md#49-rare-cases).
 
 ## Development
 

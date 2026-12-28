@@ -316,6 +316,20 @@ The rules below are **[Proposed]**:
 - **Partial clone:** if an old version of the file is missing locally, the bar says so and nothing is downloaded.
 - On December 28, 2026, the lines of 422 files of 4 real repositories, with 505 to 5,480 commits, were the same as in Git 2.98. The slowest file took 0.4 s, and one in a repository with 100,000 commits took 0.9 s, outside the interface thread.
 
+### 4.9 Rare cases
+
+Known limits that few people should meet. Each one has a comment in the code, with `shortcut:`, that says how to fix it. **[Proposed]**
+
+- **Name that Windows does not accept:** on Windows, if Git tracks a file with a name such as `a:b`, Changes shows an error in place of the list.
+- **Name in another Unicode form:** a tracked file whose name on the disk has its accents written in another way than in Git also shows as untracked. It may show as ignored too, if a rule matches it.
+- **Configuration in more than one file:** the files that the configuration of the repository includes are not read, so an option that is only there has no effect.
+- **Conflict marks of another size:** only the marks with seven characters are found. `conflict-marker-size` of `.gitattributes` has no effect.
+- **CRLF in a huge file:** a file over 500 MB is compared without converting its line endings, so it may show as changed.
+- **More than 2 million files and folders in a commit:** the app refuses to list them, because such a repository was probably made to fill the memory.
+- **Git rules above the opened folder:** in a subfolder, a change in a `.gitignore` above it counts only when the window becomes active. So does a repository created above the folder.
+- **Path that is not valid text:** `readtree` does not open it in a window that is already open.
+- **Heading inside a list or a quote:** a link to it leaves the page where it is.
+
 ## 5. Read-only guarantee
 
 This is the core promise of the product and must be verified by a test.
