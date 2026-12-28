@@ -3,7 +3,7 @@
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
-use crate::window::{CloseProject, NextChange, NextPanel, PreviousChange, PreviousPanel};
+use crate::window::{CloseProject, Main, NextChange, NextPanel, PreviousChange, PreviousPanel};
 use crate::{
     changes::ChangesPanel, history::HistoryPanel, icons, language, outside, search::SearchPanel,
     settings, text,
@@ -12,7 +12,7 @@ use gpui::prelude::*;
 use gpui::{
     AnyElement, App, BackgroundExecutor, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
     HighlightStyle, KeyDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Subscription,
-    Task, Window, div, px, relative,
+    Task, WeakEntity, Window, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
@@ -282,6 +282,16 @@ pub struct Place {
     pub match_case: bool,
 }
 
+/// What every project has in common.
+#[derive(Clone)]
+pub struct Shared {
+    pub main: WeakEntity<Main>,
+    /// They have the same width.
+    pub panels: Entity<ResizableState>,
+    /// The search in every open project.
+    pub wide_search: Entity<SearchPanel>,
+}
+
 pub struct ProjectView {
     core: Arc<Core>,
     id: ProjectId,
@@ -310,6 +320,8 @@ pub struct ProjectView {
     /// The disk may have changed since `files`.
     pub files_old: bool,
     search: Option<Entity<SearchPanel>>,
+    /// The side panel shows the search in every open project, and not the one of this project.
+    searches_wide: bool,
     changes: Entity<ChangesPanel>,
     history: Option<Entity<HistoryPanel>>,
     /// The files in conflict, as of the last time that the app read the changes.
@@ -324,8 +336,7 @@ pub struct ProjectView {
     status_old: bool,
     side: Side,
     side_hidden: bool,
-    /// Every project has the same width.
-    panels: Entity<ResizableState>,
+    shared: Shared,
     divider: FocusHandle,
     /// The project on the screen. Only this one watches the disk.
     active: bool,
@@ -341,7 +352,7 @@ impl ProjectView {
         core: Arc<Core>,
         opened: Opened,
         color: usize,
-        panels: Entity<ResizableState>,
+        shared: Shared,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -397,6 +408,7 @@ impl ProjectView {
             files: None,
             files_old: true,
             search: None,
+            searches_wide: false,
             changes,
             history: None,
             conflicts: vec![],
@@ -407,7 +419,7 @@ impl ProjectView {
             status_old: false,
             side: Side::Files,
             side_hidden: false,
-            panels,
+            shared,
             divider: cx.focus_handle().tab_stop(true),
             active: false,
             last_focus: None,
@@ -826,6 +838,21 @@ impl ProjectView {
         cx.notify();
     }
 
+    /// Changes between the search of this project and the one in every open project. Returns the one that
+    /// shows now.
+    pub fn search_wide(
+        &mut self,
+        wide: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SearchPanel> {
+        self.side = Side::Search;
+        self.side_hidden = false;
+        self.searches_wide = wide;
+        cx.notify();
+        self.search_panel(window, cx)
+    }
+
     pub fn toggle_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.side_hidden = !self.side_hidden;
         if self.side_hidden {
@@ -848,7 +875,7 @@ impl ProjectView {
             _ => return,
         };
         cx.stop_propagation();
-        self.panels.update(cx, |panels, cx| {
+        self.shared.panels.update(cx, |panels, cx| {
             if let Some(&size) = panels.sizes().first() {
                 panels.resize_panel(0, size + step, window, cx);
             }
@@ -971,10 +998,14 @@ impl ProjectView {
         });
     }
 
+    /// The one that shows.
     fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SearchPanel> {
-        let (view, core, id) = (cx.weak_entity(), self.core.clone(), self.id);
+        if self.searches_wide {
+            return self.shared.wide_search.clone();
+        }
+        let (main, core, id) = (self.shared.main.clone(), self.core.clone(), self.id);
         self.search
-            .get_or_insert_with(|| cx.new(|cx| SearchPanel::new(view, core, id, window, cx)))
+            .get_or_insert_with(|| cx.new(|cx| SearchPanel::new(main, core, Some(id), window, cx)))
             .clone()
     }
 
@@ -2086,6 +2117,7 @@ impl Render for ProjectView {
         let side = match self.side_hidden {
             true => px(0.),
             false => self
+                .shared
                 .panels
                 .read(cx)
                 .sizes()
@@ -2262,7 +2294,7 @@ impl Render for ProjectView {
         let tabs = segments("side", names, Some(self.side as usize), behind, choose, cx);
         div().size_full().track_focus(&self.focus).child(
             h_resizable("panels")
-                .with_state(&self.panels)
+                .with_state(&self.shared.panels)
                 .with_handle_appearance(Rc::new(divider))
                 .child(
                     resizable_panel()

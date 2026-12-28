@@ -3,7 +3,7 @@ mod common;
 use common::{TempDir, build, git, snapshot};
 use readtree_core::{
     Core, Entry, Error, Group, Hit, ImageKind, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress,
-    ProjectId, RelPath, Versions,
+    ProjectId, Query, RelPath, Versions,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -33,7 +33,14 @@ impl Opened {
     }
     /// Each hit as `path:line`, and how the search ended.
     fn search(&self, term: &str, match_case: bool) -> (Vec<String>, Progress) {
-        let search = self.core.search(self.id, term, match_case);
+        self.search_for(Query {
+            term: term.into(),
+            match_case,
+            regex: false,
+        })
+    }
+    fn search_for(&self, query: Query) -> (Vec<String>, Progress) {
+        let search = self.core.search(self.id, query.clone());
         let mut lines = vec![];
         for _ in 0..3000 {
             let (found, progress) = search.take();
@@ -46,7 +53,7 @@ impl Opened {
             }
             sleep(Duration::from_millis(10));
         }
-        panic!("the search for {term:?} did not end");
+        panic!("{query:?} did not end");
     }
 }
 
@@ -247,6 +254,18 @@ fn searches_only_what_the_project_shows() {
     assert_eq!(progress, expected);
     // `denied.txt`. Windows has no such file, and the superuser reads it.
     assert!(unread <= 2, "{unread}");
+
+    let regex = |term: &str| {
+        o.search_for(Query {
+            term: term.into(),
+            match_case: true,
+            regex: true,
+        })
+    };
+    let lines = ["empty/z.txt:3", ".env:1", "a16.txt:1"];
+    assert_eq!(regex(r"^n\w+$").0, lines);
+    let error = Some(Error::InvalidPattern("unclosed group".into()));
+    assert_eq!(regex("(").1.error, error);
 }
 
 #[test]

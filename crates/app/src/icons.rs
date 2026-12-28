@@ -21,6 +21,8 @@ icon_assets!(
         Lock,
         SlidersHorizontal,
         CaseSensitive,
+        Regex,
+        Layers,
         BookOpen,
         Palette
     ]
@@ -97,7 +99,9 @@ mod tests {
             IconName::CaseSensitive,
             IconName::GitCompare,
             IconName::Keyboard,
+            IconName::Layers,
             IconName::Palette,
+            IconName::Regex,
             IconName::SlidersHorizontal,
             IconName::File,
             IconName::FileCode,

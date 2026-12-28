@@ -1,47 +1,57 @@
-//! Search the project (docs/spec.md, C8): the term and the results, in the side panel.
+//! Search the project, or every open one (docs/spec.md, C8): the term and the results, in the side panel.
 
 use crate::icons::IconName;
-use crate::look::{icon_button, inner_ring};
-use crate::{
-    changes, icons,
-    project::{Place, ProjectView},
-    text,
-};
+use crate::look::{icon_button, inner_ring, tile};
+use crate::window::{self, Main};
+use crate::{changes, icons, project::Place, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, Focusable as _, SharedString, Subscription, Task, WeakEntity, Window,
-    div, px,
+    div, px, relative, rgb,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IndexPath, Selectable as _, StyledExt as _, h_flex, v_flex,
 };
-use readtree_core::{Core, Found, Progress, ProjectId};
+use readtree_core::{Core, Error, Found, Progress, ProjectId, Query};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Results come from many files at once. This draws them together.
 const GATHER: Duration = Duration::from_millis(30);
 
-/// One per project, so each keeps its own term.
+/// One per project, so each keeps its own term, and one for all of them.
 pub struct SearchPanel {
-    view: WeakEntity<ProjectView>,
+    main: WeakEntity<Main>,
     core: Arc<Core>,
-    project: ProjectId,
+    /// `None` for every open project.
+    project: Option<ProjectId>,
     term: Entity<InputState>,
     match_case: bool,
-    /// The term of the results on the screen.
-    searched: String,
+    regex: bool,
+    /// What found the results on the screen.
+    searched: Query,
     results: Entity<ListState<Results>>,
-    progress: Option<Progress>,
+    /// Of each project, in the order of the results. Empty without a search.
+    progress: Vec<(Rc<Owner>, Progress)>,
     /// Dropping it stops the search.
     running: Task<()>,
     _subscriptions: [Subscription; 2],
 }
 
+/// The project of a result.
+struct Owner {
+    id: ProjectId,
+    name: SharedString,
+    color: usize,
+}
+
 struct Results {
-    found: Vec<Found>,
+    found: Vec<(Rc<Owner>, Found)>,
+    /// Each file says its project.
+    everywhere: bool,
     selected: Option<IndexPath>,
     /// The person is using the list from the keyboard.
     focused: bool,
@@ -49,16 +59,18 @@ struct Results {
 
 impl SearchPanel {
     pub fn new(
-        view: WeakEntity<ProjectView>,
+        main: WeakEntity<Main>,
         core: Arc<Core>,
-        project: ProjectId,
+        project: Option<ProjectId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let term = cx.new(|cx| InputState::new(window, cx).placeholder(text::search_term()));
+        let name = term_name(project.is_none());
+        let term = cx.new(|cx| InputState::new(window, cx).placeholder(name));
         let results = cx.new(|cx| {
             let empty = Results {
                 found: vec![],
+                everywhere: project.is_none(),
                 selected: None,
                 focused: false,
             };
@@ -78,14 +90,15 @@ impl SearchPanel {
             }
         });
         Self {
-            view,
+            main,
             core,
             project,
             term,
             match_case: false,
-            searched: String::new(),
+            regex: false,
+            searched: Query::default(),
             results,
-            progress: None,
+            progress: vec![],
             running: Task::ready(()),
             _subscriptions: [typed, chosen],
         }
@@ -93,9 +106,9 @@ impl SearchPanel {
 
     /// The field keeps its text from when it was created.
     pub fn use_language(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.term.update(cx, |term, cx| {
-            term.set_placeholder(text::search_term(), window, cx)
-        });
+        let name = term_name(self.project.is_none());
+        self.term
+            .update(cx, |term, cx| term.set_placeholder(name, window, cx));
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -105,57 +118,173 @@ impl SearchPanel {
         });
     }
 
+    fn query(&self, cx: &App) -> Query {
+        Query {
+            term: self.term.read(cx).value().to_string(),
+            match_case: self.match_case,
+            regex: self.regex,
+        }
+    }
+
     fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        let term = self.term.read(cx).value();
-        if term.is_empty() {
+        let query = self.query(cx);
+        if query.term.is_empty() {
             self.running = Task::ready(());
-            self.progress = None;
-            self.show(vec![], true, cx);
+            self.start(vec![], query, cx);
             return;
         }
-        let search = self.core.search(self.project, &term, self.match_case);
+        let owners = self.owners(cx);
+        let core = self.core.clone();
         self.running = cx.spawn_in(window, async move |this, cx| {
             let mut first = true;
-            loop {
-                search.changed().await;
-                let (found, progress) = search.take();
-                let done = progress.done;
-                let shown = this.update(cx, |this, cx| {
-                    this.progress = Some(progress);
-                    if first {
-                        this.searched = term.to_string();
+            // One at a time, so that the others do not delay the first.
+            for owner in &owners {
+                let search = core.search(owner.id, query.clone());
+                loop {
+                    search.changed().await;
+                    let (found, progress) = search.take();
+                    let done = progress.done;
+                    let invalid = matches!(progress.error, Some(Error::InvalidPattern(_)));
+                    let shown = this.update(cx, |this, cx| {
+                        if std::mem::take(&mut first) {
+                            this.start(owners.clone(), query.clone(), cx);
+                        }
+                        this.show(owner, found, progress, cx)
+                    });
+                    match shown {
+                        Ok(true) if !done => {}
+                        // It is the same in every project.
+                        Ok(_) if invalid => return,
+                        Ok(_) => break,
+                        Err(_) => return,
                     }
-                    this.show(found, first, cx);
-                    cx.notify();
-                });
-                if done || shown.is_err() {
-                    return;
+                    cx.background_executor().timer(GATHER).await;
                 }
-                first = false;
-                cx.background_executor().timer(GATHER).await;
             }
         });
     }
 
+    /// Where to search, the one on the screen first.
+    fn owners(&self, cx: &App) -> Vec<Rc<Owner>> {
+        let projects = self.main.upgrade().map(|main| main.read(cx).in_order());
+        let owners = projects.into_iter().flatten().map(|project| {
+            let project = project.read(cx);
+            Rc::new(Owner {
+                id: project.id(),
+                name: project.name(),
+                color: project.color,
+            })
+        });
+        let here = |owner: &Rc<Owner>| self.project.is_none_or(|id| id == owner.id);
+        owners.filter(here).collect()
+    }
+
     /// The results of the last term stay until there are new ones, so the list does not blink.
-    fn show(&mut self, found: Vec<Found>, first: bool, cx: &mut Context<Self>) {
+    fn start(&mut self, owners: Vec<Rc<Owner>>, query: Query, cx: &mut Context<Self>) {
+        self.searched = query;
+        let waiting = |owner| (owner, Progress::default());
+        self.progress = owners.into_iter().map(waiting).collect();
         self.results.update(cx, |list, cx| {
             let results = list.delegate_mut();
-            if first {
-                results.found.clear();
-                results.selected = None;
-            }
-            results.found.extend(found);
+            results.found.clear();
+            results.selected = None;
             cx.notify();
         });
     }
 
+    /// False if the project closed meanwhile.
+    fn show(
+        &mut self,
+        owner: &Rc<Owner>,
+        found: Vec<Found>,
+        progress: Progress,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(last) = self.progress.iter_mut().find(|(o, _)| o.id == owner.id) else {
+            return false;
+        };
+        last.1 = progress;
+        self.results.update(cx, |list, cx| {
+            let found = found.into_iter().map(|file| (owner.clone(), file));
+            list.delegate_mut().found.extend(found);
+            cx.notify();
+        });
+        cx.notify();
+        true
+    }
+
+    /// Takes away what a project that closes has here.
+    pub fn forget(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        self.progress.retain(|(owner, _)| owner.id != project);
+        self.results.update(cx, |list, cx| {
+            let results = list.delegate_mut();
+            let before = results.found.len();
+            results.found.retain(|(owner, _)| owner.id != project);
+            // Its place is the one of another result now.
+            if results.found.len() != before {
+                results.selected = None;
+            }
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Changes between this project and every open one, with the same term.
+    fn change_reach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project = self
+            .main
+            .upgrade()
+            .and_then(|m| m.read(cx).active().cloned());
+        let Some(project) = project else { return };
+        let (query, wide) = (self.query(cx), self.project.is_some());
+        self.running = Task::ready(());
+        let other = project.update(cx, |project, cx| project.search_wide(wide, window, cx));
+        other.update(cx, |other, cx| {
+            other.match_case = query.match_case;
+            other.regex = query.regex;
+            other
+                .term
+                .update(cx, |term, cx| term.set_value(query.term, window, cx));
+            other.search(window, cx);
+            other.focus(window, cx);
+        });
+    }
+
+    fn status(&self) -> Option<String> {
+        let everywhere = self.project.is_none();
+        let mut total = Progress {
+            done: true,
+            ..Progress::default()
+        };
+        let mut errors = vec![];
+        for (owner, p) in &self.progress {
+            match &p.error {
+                Some(e) if everywhere && !matches!(e, Error::InvalidPattern(_)) => {
+                    let what = text::cannot_open(Some(&owner.name));
+                    errors.push(format!("{what}. {}", text::error(e)));
+                }
+                Some(e) => total.error = Some(e.clone()),
+                None => {}
+            }
+            total.done &= p.done;
+            total.more |= p.more;
+            total.hits += p.hits;
+            total.files += p.files;
+            total.large += p.large;
+            total.encoding += p.encoding;
+            total.unread += p.unread;
+        }
+        self.progress.first()?;
+        errors.insert(0, text::progress(&total, everywhere));
+        Some(errors.join(" "))
+    }
+
     fn open(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
         let found = &self.results.read(cx).delegate().found;
-        let Some((file, hit)) = found
+        let Some((owner, file, hit)) = found
             .get(at.section)
-            .and_then(|file| Some((file, file.hits.get(at.row)?)))
+            .and_then(|(owner, file)| Some((owner.id, file, file.hits.get(at.row)?)))
         else {
             return;
         };
@@ -163,13 +292,40 @@ impl SearchPanel {
         let place = Place {
             line: hit.line,
             columns: hit.columns.clone(),
-            term: self.searched.clone(),
-            match_case: self.match_case,
+            // The editor finds only literal text, so with a regular expression it marks only the result.
+            term: match self.searched.regex {
+                true => String::new(),
+                false => self.searched.term.clone(),
+            },
+            match_case: self.searched.match_case,
         };
         // The keyboard stays in the list, to open the next one, like in the tree.
-        let _ = self.view.update(cx, |view, cx| {
-            view.open_file(path, Some(place), false, window, cx)
+        if self.project.is_some() {
+            let project = self
+                .main
+                .upgrade()
+                .and_then(|m| m.read(cx).active().cloned());
+            if let Some(project) = project {
+                project.update(cx, |p, cx| {
+                    p.open_file(path, Some(place), false, window, cx)
+                });
+            }
+            return;
+        }
+        let shown = self.main.update(cx, |main, cx| {
+            main.open_result(owner, path, place, window, cx)
         });
+        // Another project that comes to the screen takes it.
+        if shown.is_ok_and(|shown| shown) {
+            self.results.focus_handle(cx).focus(window, cx);
+        }
+    }
+}
+
+fn term_name(everywhere: bool) -> &'static str {
+    match everywhere {
+        true => text::search_everywhere(),
+        false => text::search_term(),
     }
 }
 
@@ -181,7 +337,9 @@ impl ListDelegate for Results {
     }
 
     fn items_count(&self, section: usize, _: &App) -> usize {
-        self.found.get(section).map_or(0, |file| file.hits.len())
+        self.found
+            .get(section)
+            .map_or(0, |(_, file)| file.hits.len())
     }
 
     fn render_section_header(
@@ -190,10 +348,21 @@ impl ListDelegate for Results {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<impl IntoElement> {
-        let file = self.found.get(section)?;
+        let (owner, file) = self.found.get(section)?;
         let (name, full) = (file.path.name(), file.path.to_string());
         let folder = full.strip_suffix(&name).unwrap_or("");
         let folder = folder.trim_end_matches('/').to_string();
+        let owner = self.everywhere.then(|| {
+            let color = rgb(window::COLORS[owner.color % window::COLORS.len()]).into();
+            let letter = window::initial(&owner.name);
+            h_flex()
+                .flex_none()
+                .max_w(relative(0.4))
+                .gap_1p5()
+                .text_size(px(12.))
+                .child(tile(letter, color, px(16.), px(5.)).text_size(px(9.5)))
+                .child(div().min_w_0().truncate().child(owner.name.clone()))
+        });
         let muted = cx.theme().muted_foreground;
         Some(
             h_flex()
@@ -204,6 +373,7 @@ impl ListDelegate for Results {
                 .gap_2()
                 .text_size(px(13.))
                 .line_height(px(16.))
+                .children(owner)
                 .child(icons::file(&name, cx.theme()))
                 .child(div().flex_none().font_semibold().child(name))
                 .child(
@@ -230,7 +400,7 @@ impl ListDelegate for Results {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let hit = self.found.get(at.section)?.hits.get(at.row)?;
+        let hit = self.found.get(at.section)?.1.hits.get(at.row)?;
         let theme = cx.theme();
         let (before, rest) = hit.excerpt.split_at(hit.marked.start);
         let (marked, after) = rest.split_at(hit.marked.len());
@@ -261,9 +431,13 @@ impl ListDelegate for Results {
     }
 
     fn item_accessibility_label(&self, at: IndexPath, _: &App) -> Option<SharedString> {
-        let file = self.found.get(at.section)?;
+        let (owner, file) = self.found.get(at.section)?;
         let hit = file.hits.get(at.row)?;
-        Some(format!("{}:{} {}", file.path, hit.line + 1, hit.excerpt).into())
+        let project = match self.everywhere {
+            true => format!("{}: ", owner.name),
+            false => String::new(),
+        };
+        Some(format!("{project}{}:{} {}", file.path, hit.line + 1, hit.excerpt).into())
     }
 
     fn render_empty(
@@ -293,14 +467,54 @@ impl Render for SearchPanel {
             results.focused = focused;
             results.selected.is_none()
         });
-        let status = self.progress.as_ref().map(text::progress);
+        let everywhere = self.project.is_none();
+        let option = |id, icon, name, on| {
+            icon_button(id, icon, cx)
+                .size(px(28.))
+                .rounded(px(8.))
+                .tooltip(name)
+                .toggled(on)
+                .selected(on)
+        };
+        let options = h_flex()
+            .gap(px(1.))
+            .child(
+                option(
+                    "match-case",
+                    IconName::CaseSensitive,
+                    text::match_case(),
+                    self.match_case,
+                )
+                .accessibility_label(text::MATCH_CASE_LABEL)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.match_case = !this.match_case;
+                    this.search(window, cx);
+                })),
+            )
+            .child(
+                option("regex", IconName::Regex, text::use_regex(), self.regex).on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.regex = !this.regex;
+                        this.search(window, cx);
+                    }),
+                ),
+            )
+            .child(
+                option(
+                    "everywhere",
+                    IconName::Layers,
+                    text::search_everywhere(),
+                    everywhere,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.change_reach(window, cx))),
+            );
         v_flex()
             .size_full()
             .child(
                 // `Input` has another `h`, only for one with many lines.
                 Styled::h(
                     Input::new(&self.term)
-                        .aria_label(text::search_term())
+                        .aria_label(term_name(everywhere))
                         .pl_3()
                         .pr(px(5.))
                         .rounded(px(11.))
@@ -312,23 +526,11 @@ impl Render for SearchPanel {
                                 .size(px(15.))
                                 .text_color(cx.theme().muted_foreground),
                         )
-                        .suffix(
-                            icon_button("match-case", IconName::CaseSensitive, cx)
-                                .size(px(28.))
-                                .rounded(px(8.))
-                                .accessibility_label(text::MATCH_CASE_LABEL)
-                                .tooltip(text::match_case())
-                                .toggled(self.match_case)
-                                .selected(self.match_case)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.match_case = !this.match_case;
-                                    this.search(window, cx);
-                                })),
-                        ),
+                        .suffix(options),
                     px(38.),
                 ),
             )
-            .children(status.map(|status| {
+            .children(self.status().map(|status| {
                 div()
                     .px(px(10.))
                     .pt_3()

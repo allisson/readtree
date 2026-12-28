@@ -49,7 +49,7 @@ fn each_project_keeps_its_place() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:604 struct Result;"
     });
-    app.tell("key tab tab down enter");
+    app.tell("key tab tab tab tab down enter");
     app.until(editor, |e| e["value"] == text.as_str());
     app.tell("wait 500");
     // The list, the tabs, the button and the file.
@@ -101,6 +101,83 @@ fn each_project_keeps_its_place() {
     }
     app.until(&format!("find {PROJECT_MENU}"), Value::is_null);
     assert_eq!(app.tell("find role:tree")["count"], 0);
+    assert_eq!(before, snapshot(&dir.0));
+}
+
+#[test]
+fn a_search_reaches_every_project() {
+    let dir = TempDir::new("search-all");
+    let home = TempDir::new("search-all-home");
+    let [one, two] = ["one", "two"].map(|name| dir.0.join(name));
+    for (folder, file, content) in [
+        (&one, "a.txt", "first tide10\ntide\n"),
+        (&two, "b.md", "# Title\n\nother tide22\n"),
+    ] {
+        fs::create_dir(folder).unwrap();
+        fs::write(folder.join(file), content).unwrap();
+    }
+    let mut command = Command::new(APP);
+    command.args([&two, &one]);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.until("find role:treeitem label:a.txt", |e| !e.is_null());
+    let before = snapshot(&dir.0);
+    let (row, editor) = ("find role:listitem", "find role:multilinetextinput");
+    let field = "find role:textinput";
+    let labels = |app: &mut App| -> Vec<String> {
+        let rows = app.tell(row)["elements"].as_array().unwrap().clone();
+        let label = |e: &Value| e["label"].as_str().unwrap().to_string();
+        rows.iter().map(label).collect()
+    };
+    let says = |app: &mut App, expected: &[&str]| {
+        for _ in 0..50 {
+            if labels(app) == expected {
+                return;
+            }
+            app.tell("wait 100");
+        }
+        assert_eq!(labels(app), expected);
+    };
+    app.tell(&format!("key {KEY}-shift-f"));
+    app.tell("type 'tide\\d+$'");
+    says(&mut app, &[]);
+    // The second option after the term makes it a regular expression.
+    app.tell("key tab tab space");
+    says(&mut app, &["a.txt:1 first tide10"]);
+    // The next one searches every project, the one on the screen first, with the same term.
+    app.tell("key tab space");
+    let both = ["one: a.txt:1 first tide10", "two: b.md:3 other tide22"];
+    says(&mut app, &both);
+    let term = app.until(field, |e| e["focused"] == true);
+    assert_eq!(term["value"], "tide\\d+$");
+    app.tell("wait 300");
+    if let Ok(picture) = std::env::var("SEARCH_PICTURE") {
+        app.tell(&format!("screenshot '{picture}'"));
+    }
+    // The result in the other project brings it to the screen, with the list and the keyboard in it.
+    app.tell("key tab tab tab tab down down enter");
+    app.until(editor, |e| e["value"] == "# Title\n\nother tide22\n");
+    app.until("find role:treeitem", Value::is_null);
+    says(&mut app, &both);
+    app.tell("wait 500");
+    app.tell("key up enter");
+    app.until(editor, |e| e["value"] == "first tide10\ntide\n");
+    says(&mut app, &both);
+    // A project that closes takes its results with it.
+    app.tell("click role:button label:two");
+    says(&mut app, &both);
+    app.close_project();
+    says(&mut app, &both[..1]);
+    // Back to only one, with the same term. A mistake in it finds nothing, and the search goes on after it.
+    app.tell(&format!("key {KEY}-shift-f"));
+    app.tell("key tab tab tab space");
+    says(&mut app, &["a.txt:1 first tide10"]);
+    app.until(field, |e| e["focused"] == true);
+    app.tell("type 'tide('");
+    says(&mut app, &[]);
+    app.tell(&format!("key {KEY}-shift-f"));
+    app.tell("type 'tide'");
+    says(&mut app, &["a.txt:1 first tide10", "a.txt:2 tide"]);
     assert_eq!(before, snapshot(&dir.0));
 }
 

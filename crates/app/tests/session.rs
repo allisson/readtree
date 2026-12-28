@@ -280,7 +280,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:2 println!(\"changed\");"
     });
-    app.tell("key tab tab down enter");
+    // After the three options of the search.
+    app.tell("key tab tab tab tab down enter");
     let editor = "find role:multilinetextinput";
     app.until(editor, |e| {
         e["value"]
@@ -351,7 +352,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:313 struct Result;"
     });
-    app.tell("key tab tab down enter");
+    app.tell("key tab tab tab tab down enter");
     app.tell("wait 500");
     let line = app.until(fold, |e| !e.is_null());
     for _ in 0..6 {

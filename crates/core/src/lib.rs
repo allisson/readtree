@@ -35,7 +35,7 @@ pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
 pub use read::{Entry, Kind};
 pub use remote::RemoteImage;
-pub use search::{Found, Hit, Progress, Search};
+pub use search::{Found, Hit, MAX_HITS, Progress, Query, Search};
 pub use session::{Opened, Session};
 pub use settings::{Language, LineHeight, Settings, TEXT_SIZES, Theme};
 pub use status::{Change, ChangeKind, Group, Status};
@@ -83,6 +83,9 @@ pub enum Error {
     NeedsFilter,
     /// The repository has a format that the app cannot read yet.
     UnsupportedRepository,
+    /// The regular expression of a search has a mistake, or would take too much memory. Says which one, in
+    /// English.
+    InvalidPattern(String),
     Other(String),
 }
 
@@ -256,10 +259,10 @@ impl Core {
         find::files(&self.roots(id).0, wanted)
     }
 
-    /// Searches the files of the project for a text, on other threads. Dropping the result stops it.
-    pub fn search(&self, id: ProjectId, term: &str, match_case: bool) -> Search {
+    /// Searches the files of the project for a text or a regular expression, on other threads. Dropping the result stops it.
+    pub fn search(&self, id: ProjectId, query: Query) -> Search {
         let (root, named) = self.roots(id);
-        Search::start(root, named, term, match_case)
+        Search::start(root, named, query)
     }
 
     /// Reads a file as text, following a symbolic link only while it stays in the project. `large` says
