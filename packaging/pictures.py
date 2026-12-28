@@ -120,6 +120,18 @@ TIDE_NEW = TIDE.replace(
     harbor.mean + waves.sum::<f64>()
 """,
 ).replace("{height:.1} m", "{height:.2} m")
+# The file as each commit left it, from the newest to the oldest.
+TIDE_HEIGHT = TIDE.split("\n/// The text with")[0]
+TIDE_PLAIN = "".join(line for line in TIDE_HEIGHT.splitlines(True) if not line.startswith("///"))
+TIDE_FIRST = TIDE_PLAIN.replace(
+    """    let mut total = harbor.mean;
+    for wave in waves {
+        total += wave.height * (wave.speed * hour - wave.phase).cos();
+    }
+    total
+""",
+    "    harbor.mean\n",
+)
 
 
 def make_project(folder):
@@ -130,28 +142,42 @@ def make_project(folder):
     def git(*args, code=0):
         settings = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
         command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+        settings |= who
         result = subprocess.run(command, cwd=folder, env=os.environ | settings, capture_output=True)
         assert result.returncode == code, result
+
+    who = {}
+
+    def commit(day, name, message):
+        date = f"2026-{day}T10:00:00+0000"
+        who.update(GIT_AUTHOR_NAME=name, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        git("add", ".")
+        git("commit", "-qm", message)
 
     write("README.md", README)
     write("docs/stations.md", STATIONS)
     write("Cargo.toml", '[package]\nname = "tideline"\nversion = "0.3.0"\nedition = "2024"\n')
     write("src/main.rs", MAIN)
     write("src/harbor.rs", HARBOR)
-    write("src/tide.rs", TIDE)
+    write("src/tide.rs", TIDE_FIRST)
     git("init", "-q", "-b", "main")
-    git("add", ".")
-    git("commit", "-qm", "first")
+    commit("11-03", "Marina Prado", "Start with three harbors")
+    write("src/tide.rs", TIDE_PLAIN)
+    commit("11-09", "Theo Lind", "Add one wave for each constant")
+    write("src/tide.rs", TIDE_HEIGHT)
+    commit("11-17", "Ana Duarte", "Explain the units of a wave")
+    write("src/tide.rs", TIDE)
+    commit("11-24", "Marina Prado", "Print the height of each hour")
     git("switch", "-qc", "station")
     write("src/harbor.rs", HARBOR.replace("mean: 1.24", "mean: 1.27"))
-    git("commit", "-qam", "station")
+    commit("12-01", "Ana Duarte", "Read the new station of Recife")
     git("switch", "-q", "main")
     write("src/harbor.rs", HARBOR.replace("mean: 1.24", "mean: 1.21"))
-    git("commit", "-qam", "main")
+    commit("12-04", "Theo Lind", "Correct the mean tide of Recife")
     git("switch", "-qc", "radians")
 
     def conflict():
-        git("commit", "-qam", "radians")
+        commit("12-10", "Theo Lind", "Use radians for the angle")
         git("merge", "station", code=1)
 
     write("src/tide.rs", TIDE_NEW)
@@ -198,11 +224,23 @@ def take(theme):
             tell("click role:treeitem label:README.md")
             picture("reading")
             tell("key cmd-shift-f")
-            tell("type height")
-            tell("key enter")
+            tell(r"type 'fn \w+'")
+            # The second option after the term makes it a regular expression.
+            tell("key tab tab space")
             until("role:listitem")
             tell("key tab tab down down down enter")
             picture("search")
+            tell("click role:button label:Blame")
+            until("id:line-commit")
+            picture("blame")
+            tell("click role:button label:Blame")
+            tell("click role:tab label:History")
+            until("role:listitem")
+            # The branches come first, then the commits, the message and the files.
+            tell("key tab tab tab down down down down")
+            tell("wait 700")
+            tell("key tab tab down enter")
+            picture("history")
             tell("click role:tab label:Changes")
             until("role:listitem")
             tell("key tab down down enter")

@@ -9,7 +9,7 @@ It is made in Rust, with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit
   <img src="docs/images/diff-light.webp" alt="The Readtree window with the diff of a Rust file. The side panel lists two unstaged files and one staged file.">
 </picture>
 
-**Version 0.9.0 is out, as a beta.** [Install it](#install), and [report it](https://github.com/allisson/readtree/issues/new/choose) if something does not work.
+**Readtree is in beta.** [Install it](#install), and [report it](https://github.com/allisson/readtree/issues/new/choose) if something does not work.
 
 - [What it does to your project](#what-it-does-to-your-project)
 - [What you can do](#what-you-can-do)
@@ -42,20 +42,38 @@ Markdown opens formatted, with tables, images and code. Links between documents 
 
 ### Find it in the whole project
 
-Results show as they are found, by file, with the line and its text. Or go to a file by name, in every open project. What Git ignores stays out.
+Results show as they are found, by file, with the line and its text. Search for a text or a regular expression, in one project or in every open one. Or go to a file by name. What Git ignores stays out.
 
 <picture>
   <source srcset="docs/images/search-dark.webp" media="(prefers-color-scheme: dark)">
-  <img src="docs/images/search-light.webp" alt="The results of a search for the word height in two files, and one of them open at the line.">
+  <img src="docs/images/search-light.webp" alt="The results of a search with a regular expression that finds each function, and a file open at one of them.">
 </picture>
 
 ### See what changed
 
-The Changes panel lists what is staged, unstaged and in conflict, and opens each diff, unified or side by side. The lines of a conflict are marked in the code. Everything follows the disk while you work in another tool.
+The Changes panel lists what is staged, unstaged and in conflict, and opens each diff, unified or side by side. A renamed file is one change, with both names. The lines of a conflict are marked in the code. Everything follows the disk while you work in another tool.
 
 <picture>
   <source srcset="docs/images/conflict-dark.webp" media="(prefers-color-scheme: dark)">
   <img src="docs/images/conflict-light.webp" alt="A Rust file in conflict after a merge, with the lines of the conflict marked.">
+</picture>
+
+### Go through the history
+
+The History panel lists the commits of a branch, with the message, the files and the diff of each one. It also compares two branches: what one has that the other does not.
+
+<picture>
+  <source srcset="docs/images/history-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/history-light.webp" alt="The list of commits, the message and the files of one of them, and the diff of a Rust file in that commit.">
+</picture>
+
+### Know who wrote each line
+
+Blame shows the author and the day of each run of lines, also from before the file was renamed. From a line, one click opens what its commit changed.
+
+<picture>
+  <source srcset="docs/images/blame-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/blame-light.webp" alt="A Rust file with the author and the day next to its lines, and the commit of the line with the cursor.">
 </picture>
 
 ## Benchmarks
@@ -64,14 +82,14 @@ Measured in the real app, with the repository of the [Rust language](https://git
 
 | What | Median | Worst |
 | --- | --- | --- |
-| Open the app, with no project | 0.24 s | 0.25 s |
-| Open the app with the repository, and list its changes | 0.69 s | 1.04 s |
-| First results of a search in all the files | 23 ms | 30 ms |
-| Search all the files to the end | 2.2 s | 2.5 s |
-| Memory with no project | 43 MB | 43 MB |
-| Memory with the repository open, after two searches | 96 MB | 97 MB |
+| Open the app, with no project | 0.19 s | 0.19 s |
+| Open the app with the repository, and list its changes | 0.54 s | 0.56 s |
+| First results of a search in all the files | 24 ms | 24 ms |
+| Search all the files to the end | 1.7 s | 1.7 s |
+| Memory with no project | 40 MB | 40 MB |
+| Memory with the repository open, after two searches | 94 MB | 94 MB |
 
-Five runs, on December 26, 2026, with other apps open and the files already in the disk cache of the system. The first time after the computer starts is slower. There is no index: each search reads the files again. Windows and Linux were not measured.
+Five runs of version 0.10.0, on December 28, 2026, with other apps open and the files already in the disk cache of the system. The first time after the computer starts is slower. There is no index: each search reads the files again. Windows and Linux were not measured.
 
 To repeat it, on macOS, `packaging/bench.py` says how.
 
@@ -150,7 +168,6 @@ Every choice applies right away: the language (English or Brazilian Portuguese),
 
 ## Limits
 
-- Commit history, comparison of branches, renamed files, blame, and search with regular expressions and in every open project come in version 0.10.
 - Editing, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose.
 - The search stops at 2,000 results in each project, and skips files over 5 MB. A regular expression looks at one line at a time, without backreferences or look-around.
 - Files over 5 MB open without colors, and files over 500 MB do not open.
