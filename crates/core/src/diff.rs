@@ -34,6 +34,8 @@ pub enum Versions {
     Local(Group),
     /// The one of a commit, and the one before it.
     Commit(CommitId),
+    /// The ones of two commits.
+    Between(CommitId, CommitId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,7 +93,10 @@ pub(crate) fn diff(
 ) -> Result<FileDiff, Error> {
     let (old, new) = match which {
         Versions::Local(group) => versions(root, group, file, limit(large))?,
-        Versions::Commit(commit) => in_commit(root, commit, file, limit(large))?,
+        Versions::Commit(commit) => in_trees(root, |s| s.trees_of(commit), file, limit(large))?,
+        Versions::Between(from, to) => {
+            in_trees(root, |s| s.trees_between(from, to), file, limit(large))?
+        }
     };
     if old.is_none() && new.is_none() {
         return Err(Error::NotFound);
@@ -151,17 +156,17 @@ pub(crate) fn changed_lines(
     Ok(changes.map(|c| c.start as usize..c.end as usize).collect())
 }
 
-/// The version of a file before a commit and the one in it.
-fn in_commit(
+/// The version of a file in each of two recorded folders. The old one may not exist.
+fn in_trees(
     root: &Path,
-    commit: CommitId,
+    trees: impl Fn(&Stored) -> Result<(Option<ObjectId>, ObjectId), Error>,
     file: &RelPath,
     limit: u64,
 ) -> Result<(Option<Side>, Option<Side>), Error> {
     let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
     let mut path = stored.prefix.clone();
     path.extend_from_slice(&bytes_of(file.as_path())?);
-    let (old, new) = stored.trees_of(commit)?;
+    let (old, new) = trees(&stored)?;
     let side = |tree| in_tree(&stored.objects, tree, path.as_bstr(), limit);
     Ok((old.map_or(Ok(None), side)?, side(new)?))
 }

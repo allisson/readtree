@@ -130,6 +130,7 @@ fn check_git_outside(format: &str) {
     git(&repo, &["commit", "-q", "-m", "first"]);
     let name = tree.to_str().unwrap();
     git(&repo, &["worktree", "add", "-q", "-b", "other", name]);
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     let core = Core::default();
     for project in [&tree, &repo.join("sub")] {
         fs::write(project.join("new.txt"), "n\n").unwrap();
@@ -143,6 +144,10 @@ fn check_git_outside(format: &str) {
         git(project, &["commit", "-q", "--allow-empty", "-m", "next"]);
         until(&watch, "a commit", all);
         settle(&watch);
+        // As after a fetch.
+        git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        until(&watch, "a branch of another computer", all);
+        settle(&watch);
         fs::write(repo.join(".git/info/exclude"), "*.log\n").unwrap();
         until(&watch, "what Git ignores", all);
         settle(&watch);
@@ -150,7 +155,7 @@ fn check_git_outside(format: &str) {
         git(project, &["hash-object", "-w", "new.txt"]);
         // The tables have all the references together.
         if !format.contains("reftable") {
-            git(project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+            git(project, &["update-ref", "refs/tags/v1", "HEAD"]);
         }
         fs::write(repo.join(".git/index.lock"), "").unwrap();
         fs::remove_file(repo.join(".git/index.lock")).unwrap();

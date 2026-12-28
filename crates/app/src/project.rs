@@ -243,7 +243,10 @@ impl FileTab {
 
     /// What a commit has does not follow the disk.
     fn is_of_commit(&self) -> bool {
-        matches!(self.versions, Some(Versions::Commit(_)))
+        matches!(
+            self.versions,
+            Some(Versions::Commit(_) | Versions::Between(..))
+        )
     }
 
     fn wraps(&self) -> bool {

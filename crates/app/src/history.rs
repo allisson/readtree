@@ -1,5 +1,5 @@
-//! The commits of the project, in the side panel, and the files of the selected one (docs/spec.md, section
-//! 4.6).
+//! The commits of a branch, or the ones that another branch does not have, in the side panel, and the files of
+//! the selected one (docs/spec.md, sections 4.6 and 4.7).
 
 use crate::changes::{change_row, is_focused, row};
 use crate::look::inner_ring;
@@ -11,15 +11,26 @@ use gpui::{
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::{
+    ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use readtree_core::{
-    ChangeKind, Commit, CommitDetails, Core, Error, History, ProjectId, RelPath, Versions,
+    Branch, ChangeKind, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, RelPath,
+    Versions,
 };
 use std::sync::Arc;
 
 pub struct HistoryPanel {
     core: Arc<Core>,
     id: ProjectId,
+    branches: Vec<Branch>,
+    /// `None` is the current one, whatever it is.
+    branch: Option<Branch>,
+    /// The one to compare it with.
+    base: Option<Branch>,
+    branch_field: Entity<BranchField>,
+    base_field: Entity<BranchField>,
     /// Where the commits on the screen start. Empty until the first time.
     start: Option<Result<Option<History>, Error>>,
     /// What comes after them. Empty while it reads, and after an error.
@@ -27,8 +38,8 @@ pub struct HistoryPanel {
     /// Why the older commits are not there.
     problem: Option<Error>,
     commits: Entity<ListState<Commits>>,
-    /// The selected commit.
-    shown: Option<Commit>,
+    /// The selected row.
+    shown: Option<Row>,
     details: Option<Result<CommitDetails, Error>>,
     files: Entity<ListState<Files>>,
     message: FocusHandle,
@@ -37,12 +48,70 @@ pub struct HistoryPanel {
     starting: Task<()>,
     loading: Task<()>,
     reading: Task<()>,
-    _events: [Subscription; 2],
+    _events: [Subscription; 4],
+}
+
+type BranchField = SelectState<SearchableVec<Choice>>;
+
+#[derive(Clone)]
+struct Choice {
+    branch: Option<Branch>,
+    /// What it means without a branch.
+    none: text::Text,
+}
+
+impl SelectItem for Choice {
+    type Value = Option<Branch>;
+
+    fn title(&self) -> SharedString {
+        match &self.branch {
+            Some(branch) => branch.to_string().into(),
+            None => (self.none)().into(),
+        }
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.branch
+    }
+}
+
+fn choices(branches: &[Branch], none: text::Text) -> SearchableVec<Choice> {
+    let branches = branches.iter().cloned().map(Some);
+    let all = std::iter::once(None).chain(branches);
+    SearchableVec::new(
+        all.map(|branch| Choice { branch, none })
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[derive(Clone, PartialEq)]
+enum Row {
+    /// Everything that a comparison found.
+    All(Fork),
+    Commit(Commit),
+}
+
+impl Row {
+    /// The same one, even if the branch has more commits now.
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Commit(a), Self::Commit(b)) => a.id == b.id,
+            (Self::All(_), Self::All(_)) => true,
+            _ => false,
+        }
+    }
+
+    fn versions(&self) -> Versions {
+        match self {
+            Self::All(fork) => Versions::Between(fork.from, fork.to),
+            Self::Commit(commit) => Versions::Commit(commit.id),
+        }
+    }
 }
 
 struct Commits {
     panel: WeakEntity<HistoryPanel>,
-    all: Vec<Commit>,
+    all: Vec<Row>,
     has_more: bool,
     selected: Option<IndexPath>,
     focused: bool,
@@ -90,17 +159,43 @@ impl HistoryPanel {
                 return;
             };
             let file = this.files.read(cx).delegate().all.get(at.row);
-            if let Some(((_, path), commit)) = file.cloned().zip(this.shown.as_ref()) {
-                let versions = Versions::Commit(commit.id);
+            if let Some(((_, path), row)) = file.cloned().zip(this.shown.as_ref()) {
+                let versions = row.versions();
                 // The keyboard stays in the list, to open the next one.
                 let _ = view.update(cx, |view, cx| {
                     view.open_diff(path, versions, false, window, cx)
                 });
             }
         });
+        let mut field = |none: text::Text| {
+            let first = Some(IndexPath::default());
+            cx.new(|cx| SelectState::new(choices(&[], none), first, window, cx).searchable(true))
+        };
+        let (branch_field, base_field) = (field(text::current_branch), field(text::no_comparison));
+        let on_branch = cx.subscribe_in(&branch_field, window, |this, _, event, window, cx| {
+            let SelectEvent::Confirm(branch) = event;
+            let branch = branch.clone().flatten();
+            if this.branch != branch {
+                this.branch = branch;
+                this.start_again(window, cx);
+            }
+        });
+        let on_base = cx.subscribe_in(&base_field, window, |this, _, event, window, cx| {
+            let SelectEvent::Confirm(base) = event;
+            let base = base.clone().flatten();
+            if this.base != base {
+                this.base = base;
+                this.start_again(window, cx);
+            }
+        });
         Self {
             core,
             id,
+            branches: vec![],
+            branch: None,
+            base: None,
+            branch_field,
+            base_field,
             start: None,
             rest: None,
             problem: None,
@@ -113,17 +208,54 @@ impl HistoryPanel {
             starting: Task::ready(()),
             loading: Task::ready(()),
             reading: Task::ready(()),
-            _events: [on_commit, on_file],
+            _events: [on_commit, on_file, on_branch, on_base],
         }
     }
 
-    /// Reads the commits again if the project is at another one now.
+    /// Another branch was chosen.
+    fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.loading = Task::ready(());
+        self.start = None;
+        self.add(vec![], None, None, true, window, cx);
+        self.show(None, window, cx);
+        self.refresh(window, cx);
+    }
+
+    fn set_branches(&mut self, branches: Vec<Branch>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.branches == branches {
+            return;
+        }
+        for (field, none, chosen) in [
+            (
+                &self.branch_field,
+                text::current_branch as text::Text,
+                &self.branch,
+            ),
+            (&self.base_field, text::no_comparison, &self.base),
+        ] {
+            field.update(cx, |field, cx| {
+                field.set_items(choices(&branches, none), window, cx);
+                // One that went away may be back.
+                field.set_selected_value(chosen, window, cx);
+            });
+        }
+        self.branches = branches;
+        cx.notify();
+    }
+
+    /// Reads the commits again if the branch is at another one now.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (core, id) = (self.core.clone(), self.id);
-        let start = cx.background_spawn(async move { core.history(id) });
+        let (branch, base) = (self.branch.clone(), self.base.clone());
+        let read = cx.background_spawn(async move {
+            // What is wrong with the repository shows in place of the commits.
+            let branches = core.branches(id).unwrap_or_default();
+            (branches, core.history(id, branch.as_ref(), base.as_ref()))
+        });
         self.starting = cx.spawn_in(window, async move |this, cx| {
-            let start = start.await;
+            let (branches, start) = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                this.set_branches(branches, window, cx);
                 if this.start.as_ref() == Some(&start) {
                     return;
                 }
@@ -187,46 +319,63 @@ impl HistoryPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let fork = rest.as_ref().and_then(|rest| rest.fork);
         self.rest = rest.filter(|rest| problem.is_none() && !rest.is_done());
         self.problem = problem;
         let has_more = self.rest.is_some();
-        let shown = self.shown.as_ref().map(|commit| commit.id);
+        let shown = self.shown.clone();
         let selected = self.commits.update(cx, |list, cx| {
             let rows = list.delegate_mut();
             if fresh {
                 rows.all.clear();
+                rows.all.extend(fork.map(Row::All));
             }
-            rows.all.extend(found);
+            rows.all.extend(found.into_iter().map(Row::Commit));
             rows.has_more = has_more;
-            let row = rows.all.iter().position(|commit| Some(commit.id) == shown);
+            let row = match shown {
+                Some(shown) => rows.all.iter().position(|row| row.is(&shown)),
+                // A comparison starts with everything.
+                None => fork.map(|_| 0),
+            };
+            let selected = row.map(|row| rows.all[row].clone());
             if fresh {
                 list.set_selected_index(row.map(IndexPath::new), window, cx);
             }
             cx.notify();
-            row
+            selected
         });
-        // It is not in this branch anymore.
-        if selected.is_none() {
-            self.show(None, window, cx);
-        }
+        // Nothing when it is not in this branch anymore.
+        self.show(selected, window, cx);
         cx.notify();
     }
 
-    fn show(&mut self, commit: Option<Commit>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shown == commit {
+    fn show(&mut self, row: Option<Row>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown == row {
             return;
         }
-        self.shown = commit;
+        self.shown = row;
         self.details = None;
         self.reading = Task::ready(());
         self.set_files(vec![], window, cx);
         self.message_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
-        let Some(id) = self.shown.as_ref().map(|commit| commit.id) else {
+        let Some(row) = self.shown.clone() else {
             return;
         };
         let (core, project) = (self.core.clone(), self.id);
-        let details = cx.background_spawn(async move { core.commit(project, id) });
+        let details = cx.background_spawn(async move {
+            match row {
+                Row::Commit(commit) => core.commit(project, commit.id),
+                Row::All(fork) => {
+                    let files = core.changed_files(project, fork.from, fork.to);
+                    files.map(|files| CommitDetails {
+                        message: String::new(),
+                        is_merge: false,
+                        files,
+                    })
+                }
+            }
+        });
         self.reading = cx.spawn_in(window, async move |this, cx| {
             let details = details.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -269,19 +418,37 @@ impl HistoryPanel {
         cx.notify();
     }
 
-    fn details(&self, commit: &Commit, window: &Window, cx: &Context<Self>) -> gpui::Div {
+    fn details(&self, row: &Row, window: &Window, cx: &Context<Self>) -> gpui::Div {
         let muted = cx.theme().muted_foreground;
         let small = |text: String| div().text_size(px(12.)).text_color(muted).child(text);
+        let (subject, who, date) = match row {
+            Row::Commit(commit) => (
+                commit.subject.clone(),
+                format!("{} · {}", commit.author, commit.id),
+                Some(commit.date.clone()),
+            ),
+            Row::All(fork) => {
+                let hint = match fork.is_related {
+                    true => text::all_changes_hint(),
+                    false => text::not_related(),
+                };
+                (hint.into(), format!("{}..{}", fork.from, fork.to), None)
+            }
+        };
         let (message, notice) = match &self.details {
-            None => (commit.subject.clone(), None),
-            Some(Err(e)) => (commit.subject.clone(), Some(text::commit_error(e))),
+            None => (subject, None),
+            Some(Err(e)) => (subject, Some(text::commit_error(e))),
             Some(Ok(details)) => {
                 let notice = match (details.files.is_empty(), details.is_merge) {
                     (true, _) => Some(text::no_changed_files()),
                     (false, true) => Some(text::merge()),
                     (false, false) => None,
                 };
-                (details.message.clone(), notice)
+                let message = match row {
+                    Row::Commit(_) => details.message.clone(),
+                    Row::All(_) => subject,
+                };
+                (message, notice)
             }
         };
         let has_keyboard = self.message.is_focused(window) && window.last_input_was_keyboard();
@@ -308,13 +475,8 @@ impl HistoryPanel {
                     .line_height(px(19.))
                     .child(message),
             )
-            .child(
-                small(format!("{} · {}", commit.author, commit.id))
-                    .px(px(10.))
-                    .pt_1()
-                    .truncate(),
-            )
-            .child(small(commit.date.clone()).px(px(10.)).pb_1())
+            .child(small(who).px(px(10.)).pt_1().truncate())
+            .children(date.map(|date| small(date).px(px(10.)).pb_1()))
             .children(notice.map(|notice| small(notice.into()).px(px(10.)).pb_1()))
             .child(
                 div()
@@ -352,8 +514,33 @@ impl ListDelegate for Commits {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let commit = self.all.get(at.row)?;
         let selected = self.selected == Some(at);
+        let commit = match self.all.get(at.row)? {
+            Row::Commit(commit) => commit,
+            Row::All(fork) => {
+                // GPUI Kit gives the same height to all the rows.
+                let name = v_flex()
+                    .h(px(46.))
+                    .justify_center()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.5))
+                            .line_height(px(19.))
+                            .when(selected, |name| name.font_semibold())
+                            .child(text::all_changes()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{}..{}", fork.from, fork.to)),
+                    );
+                return Some(row(at, selected, self.focused, cx).my(px(1.)).child(name));
+            }
+        };
         let muted = cx.theme().muted_foreground;
         // The panel has the hour and the time zone below.
         let day = commit.date.split(' ').next().unwrap_or_default();
@@ -390,13 +577,15 @@ impl ListDelegate for Commits {
     }
 
     fn item_accessibility_label(&self, at: IndexPath, _: &App) -> Option<SharedString> {
-        let commit = self.all.get(at.row)?;
-        let Commit {
+        let Row::Commit(Commit {
             subject,
             author,
             date,
             ..
-        } = commit;
+        }) = self.all.get(at.row)?
+        else {
+            return Some(text::all_changes().into());
+        };
         Some(format!("{subject}, {author}, {date}").into())
     }
 
@@ -487,9 +676,28 @@ impl Render for HistoryPanel {
         let above = (self.start.as_ref())
             .filter(|_| !still_reading)
             .and_then(|start| text::history_notice(start, is_empty && self.problem.is_none()));
+        let field = |field: &Entity<BranchField>, id: &'static str, name: &'static str| {
+            let label = name.trim_end().trim_end_matches(':');
+            Select::new(field)
+                .id(id)
+                .small()
+                .title_prefix(name)
+                .accessibility_label(label)
+                .placeholder(text::choose_branch())
+                .search_placeholder(text::find_branch())
+        };
+        let fields = (!self.branches.is_empty()).then(|| {
+            v_flex()
+                .flex_none()
+                .gap_1p5()
+                .pb_2()
+                .child(field(&self.branch_field, "branch", text::branch()))
+                .child(field(&self.base_field, "base", text::compare_with()))
+        });
         let below = self.problem.as_ref().map(text::older_commits);
         v_flex()
             .size_full()
+            .children(fields)
             .children(above.map(|text| notice("history", text)))
             .child(
                 div()
@@ -502,8 +710,8 @@ impl Render for HistoryPanel {
                     .child(List::new(&self.commits).size_full()),
             )
             .children(below.map(|text| notice("older", text)))
-            .children(self.shown.as_ref().map(|commit| {
-                self.details(commit, window, cx)
+            .children(self.shown.as_ref().map(|row| {
+                self.details(row, window, cx)
                     .flex_none()
                     .h(relative(0.5))
                     .mt_2()

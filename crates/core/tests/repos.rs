@@ -148,12 +148,13 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
 /// Compares the commits, their files and the lines of each one with the real Git.
 fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     let text = |args: &[&str]| String::from_utf8(git(&repo.folder, args)).unwrap();
-    let mut history = core.history(id).unwrap().unwrap();
+    let mut history = core.history(id, None, None).unwrap().unwrap();
     let mut commits = vec![];
     while !history.is_done() {
         commits.extend(core.commits(id, &mut history).unwrap());
     }
-    assert_eq!(core.history(id).unwrap().unwrap(), history, "{}", repo.name);
+    let again = core.history(id, None, None).unwrap().unwrap();
+    assert_eq!(again, history, "{}", repo.name);
     if repo.name == "no-commits" {
         assert_eq!(commits, []);
         return 0;
@@ -232,6 +233,88 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     commits.len()
 }
 
+/// Compares every two branches, and says how many had a difference.
+fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
+    let text = |args: &[&str]| String::from_utf8(git(&repo.folder, args)).unwrap();
+    let branches = core.branches(id).unwrap();
+    let format = "--format=%(refname)";
+    let theirs = text(&["for-each-ref", format, "refs/heads", "refs/remotes"]);
+    let theirs = theirs.lines().filter(|name| !name.ends_with("/HEAD"));
+    let theirs: Vec<_> = theirs
+        .map(|name| name.splitn(3, '/').nth(2).unwrap())
+        .collect();
+    let ours: Vec<_> = branches.iter().map(|branch| branch.to_string()).collect();
+    assert_eq!(ours, theirs, "{}", repo.name);
+
+    // The commits without a parent.
+    let first = |name: &String| text(&["rev-list", "--max-parents=0", name]);
+    let first: Vec<_> = ours.iter().map(first).collect();
+    let is_related = |a: usize, b: usize| first[a].lines().any(|id| first[b].contains(id));
+
+    let compare = |a: usize| {
+        let (base, base_name) = (&branches[a], &ours[a]);
+        let mut different = 0;
+        for (b, (branch, branch_name)) in branches.iter().zip(&ours).enumerate() {
+            let name = format!("{}: {base_name}...{branch_name}", repo.name);
+            let mut history = core.history(id, Some(branch), Some(base)).unwrap();
+            let history = history.as_mut().unwrap();
+            let mut commits = vec![];
+            while !history.is_done() {
+                commits.extend(core.commits(id, history).unwrap());
+            }
+            let ours: Vec<_> = commits.iter().map(|c| c.id.to_string()).collect();
+            let range = format!("{base_name}..{branch_name}");
+            let mut log = vec!["log", "--format=%h", "--abbrev=7", &range];
+            if history.is_part {
+                log.extend(["--", "."]);
+            }
+            assert_eq!(ours, Vec::from_iter(text(&log).lines()), "{name}");
+
+            let nothing = match history.is_part {
+                true => text(&["rev-list", "--count", &range]).trim() == "0",
+                false => commits.is_empty(),
+            };
+            assert_eq!(history.fork.is_none(), nothing, "{name}");
+            let Some(fork) = history.fork else {
+                continue;
+            };
+            different += 1;
+            // Git refuses to compare two without a commit in common.
+            assert_eq!(fork.is_related, is_related(a, b), "{name}");
+            let dots = if fork.is_related { "..." } else { ".." };
+            let range = format!("{base_name}{dots}{branch_name}");
+            let args = ["diff", "--no-ext-diff", "--no-renames", "--relative"];
+            let theirs = text(&[&args[..], &["--name-only", "-z", &range]].concat());
+            let files = core.changed_files(id, fork.from, fork.to).unwrap();
+            let ours: Vec<_> = files.iter().map(|(_, path)| path.to_string()).collect();
+            let theirs: Vec<_> = theirs.split_terminator('\0').collect();
+            assert_eq!(ours, theirs, "{name}");
+            // The lines come from the same place for all, so one side is enough.
+            let files = files.iter().filter(|_| base_name == "main");
+            for (_, path) in files {
+                let versions = Versions::Between(fork.from, fork.to);
+                let ours = core.diff(id, versions, path, false).unwrap();
+                let path = path.to_string();
+                let inside = format!(":(exclude){path}/*");
+                let end = [&*range, "--", &path, &inside];
+                let patch = text(&[&args[..], &end].concat());
+                let ours = lines(&ours.patch, [None; 2]);
+                assert_eq!(ours, lines(&patch, [None; 2]), "{name}: {path}");
+            }
+        }
+        different
+    };
+    // Git starts many times here.
+    let all: Vec<_> = (0..branches.len()).collect();
+    std::thread::scope(|scope| {
+        let parts = all.chunks(all.len().div_ceil(4).max(1));
+        let parts =
+            parts.map(|part| scope.spawn(|| part.iter().map(|a| compare(*a)).sum::<usize>()));
+        let parts: Vec<_> = parts.collect();
+        parts.into_iter().map(|part| part.join().unwrap()).sum()
+    })
+}
+
 /// What the interface does with the files, besides the changes. Returns how many it read.
 fn read_everything(core: &Core, id: ProjectId) -> usize {
     let _watch = core.watch(id);
@@ -292,7 +375,7 @@ fn each_repository_has_its_case() {
     let base = TempDir::new("repos");
     let all = repos::build(&base.0);
     let before = snapshot(&base.0);
-    let (mut read, mut commits) = (0, 0);
+    let (mut read, mut commits, mut different) = (0, 0, 0);
     for repo in &all {
         let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
@@ -311,6 +394,7 @@ fn each_repository_has_its_case() {
         }
         check_diffs(&core, id, repo);
         commits += check_history(&core, id, repo);
+        different += check_branches(&core, id, repo);
         read += read_everything(&core, id);
         let head = core.head(id);
         match repo.name {
@@ -322,6 +406,7 @@ fn each_repository_has_its_case() {
     assert_eq!(before, snapshot(&base.0), "reading changed something");
     assert!(read > all.len(), "only {read} files were read");
     assert!(commits > all.len() + 10, "only {commits} commits were read");
+    assert!(different > 100, "only {different} branches were different");
     check_programs(&base.0);
 
     // Only an administrator can give a file to another person, so Git is told that the owner is another.

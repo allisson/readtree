@@ -96,6 +96,13 @@ fn hostile_repositories_have_no_branch() {
         let folder = project.join("src/traps").join(name);
         assert_eq!(status(&folder), Err(Error::Outside), "{name}");
     }
+    let core = Core::default();
+    let branches = |name: &str| {
+        let folder = project.join("src/traps").join(name);
+        core.branches(core.open_picked(&folder).unwrap())
+    };
+    assert_eq!(branches("git-refs"), Err(Error::Outside));
+    assert_eq!(branches("git-branch"), Ok(vec![]));
     #[cfg(unix)]
     assert_eq!(
         status(&project.join("src/traps/git-pipe")),
