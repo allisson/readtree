@@ -5,7 +5,7 @@
 
 It runs on macOS. The folder is `rust-lang/rust` at the commit in `docs/phase-0.md`. Each time goes from the
 start of the app, or from the typed term, until the window has the answer, and each run is a new app with a new home folder.
-It adds a file to the folder and removes it at the end.
+It adds a file to the folder and removes it at the end. Do not type or click while it runs: the windows take the focus.
 """
 
 import json
@@ -31,7 +31,8 @@ class App:
         settings = Path(home) / SETTINGS
         settings.parent.mkdir(parents=True)
         settings.write_text("language = en\n")
-        driver = {"HOME": home, "GPUI_KIT_DRIVER": "stdin", "GPUI_KIT_DRIVER_SIZE": "1100x700"}
+        # In the background, the window keeps fewer pictures of itself, and the app seems to use 20 MB less.
+        driver = {"HOME": home, "GPUI_KIT_DRIVER": "stdin", "GPUI_KIT_DRIVER_FOREGROUND": "1"}
         self.start = time.perf_counter()
         self.process = subprocess.Popen(
             [APP, *folders], env=os.environ | driver, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
