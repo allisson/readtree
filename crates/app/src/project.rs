@@ -4,7 +4,10 @@ use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
 use crate::window::{CloseProject, NextChange, NextPanel, PreviousChange, PreviousPanel};
-use crate::{changes::ChangesPanel, icons, language, outside, search::SearchPanel, settings, text};
+use crate::{
+    changes::ChangesPanel, history::HistoryPanel, icons, language, outside, search::SearchPanel,
+    settings, text,
+};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, BackgroundExecutor, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
@@ -30,7 +33,7 @@ use gpui_kit::component::{
 };
 use readtree_core::{
     ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath,
-    Settings, Watch, conflict_lines,
+    Settings, Versions, Watch, conflict_lines,
 };
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -82,14 +85,16 @@ enum Side {
     Files,
     Changes,
     Search,
+    History,
 }
 
 impl Side {
     /// In the order of the tabs.
-    const ALL: [(Self, text::Text); 3] = [
+    const ALL: [(Self, text::Text); 4] = [
         (Self::Files, text::files),
         (Self::Changes, text::changes),
         (Self::Search, text::search),
+        (Self::History, text::history),
     ];
 }
 
@@ -104,8 +109,8 @@ enum Shown {
 
 struct FileTab {
     path: RelPath,
-    /// The tab shows the changes of the file in this group, and not the file.
-    group: Option<Group>,
+    /// The tab shows the changes between them, and not the file.
+    versions: Option<Versions>,
     /// The next file of the side panel takes its place. There is one at most.
     temporary: bool,
     /// It comes from the last session, and is read only when it comes to the screen.
@@ -150,10 +155,10 @@ struct FileTab {
 }
 
 impl FileTab {
-    fn new(path: RelPath, group: Option<Group>, settings: Settings) -> Self {
+    fn new(path: RelPath, versions: Option<Versions>, settings: Settings) -> Self {
         Self {
             path,
-            group,
+            versions,
             temporary: false,
             unread: true,
             large: false,
@@ -236,6 +241,11 @@ impl FileTab {
         }
     }
 
+    /// What a commit has does not follow the disk.
+    fn is_of_commit(&self) -> bool {
+        matches!(self.versions, Some(Versions::Commit(_)))
+    }
+
     fn wraps(&self) -> bool {
         self.settings.wrap_lines && !self.long_line
     }
@@ -295,6 +305,7 @@ pub struct ProjectView {
     pub files_old: bool,
     search: Option<Entity<SearchPanel>>,
     changes: Entity<ChangesPanel>,
+    history: Option<Entity<HistoryPanel>>,
     /// The files in conflict, as of the last time that the app read the changes.
     conflicts: Vec<RelPath>,
     /// The files that are not the same as in the index, without the ones that Git does not know.
@@ -381,6 +392,7 @@ impl ProjectView {
             files_old: true,
             search: None,
             changes,
+            history: None,
             conflicts: vec![],
             unstaged: HashSet::new(),
             comparing: Task::ready(()),
@@ -406,7 +418,7 @@ impl ProjectView {
     ///
     /// shortcut: without the tabs with changes, which may not exist by then. Keep them if someone misses them.
     pub fn opened(&self) -> Opened {
-        let is_file = |t: &&FileTab| t.group.is_none();
+        let is_file = |t: &&FileTab| t.versions.is_none();
         let files = self.tabs.iter().filter(is_file);
         let tabs: Vec<_> = files.clone().map(|t| t.path.clone()).collect();
         let before = self.tabs.iter().take(self.front).filter(is_file).count();
@@ -584,6 +596,10 @@ impl ProjectView {
                     this.set_conflicts(conflicts, window, cx);
                     this.unstaged = unstaged;
                     this.compare_front(window, cx);
+                    if this.side == Side::History {
+                        let history = this.history_panel(window, cx);
+                        history.update(cx, |history, cx| history.refresh(window, cx));
+                    }
                 });
                 // A build may change files all the time, and this leaves most of the computer to it.
                 background.timer(start.elapsed() * 2).await;
@@ -605,7 +621,7 @@ impl ProjectView {
         let in_text = self.content_focus(cx).contains_focused(window, cx);
         self.keep_scroll(cx);
         for tab in &mut self.tabs {
-            tab.in_conflict = self.conflicts.contains(&tab.path);
+            tab.in_conflict = !tab.is_of_commit() && self.conflicts.contains(&tab.path);
             tab.mark_conflict(cx);
         }
         // A document may have changed for its source, or the other way.
@@ -624,8 +640,11 @@ impl ProjectView {
         let Some(tab) = front.filter(|_| self.active) else {
             return;
         };
-        if let Some(group) = tab.group {
-            return self.compare_versions(group, window, cx);
+        if let Some(versions) = tab.versions {
+            if tab.is_of_commit() && matches!(tab.shown, Shown::Diff(_)) {
+                return;
+            }
+            return self.compare_versions(versions, window, cx);
         }
         cx.notify();
         if !self.unstaged.contains(&tab.path) {
@@ -703,7 +722,7 @@ impl ProjectView {
                     let tabs = after
                         .iter()
                         .chain(before)
-                        .filter(|t| !t.unread && t.group.is_none());
+                        .filter(|t| !t.unread && t.versions.is_none());
                     let files: Vec<_> = tabs.map(|t| (t.path.clone(), t.large)).collect();
                     (folders, files)
                 }) else {
@@ -938,6 +957,17 @@ impl ProjectView {
         let (view, core, id) = (cx.weak_entity(), self.core.clone(), self.id);
         self.search
             .get_or_insert_with(|| cx.new(|cx| SearchPanel::new(view, core, id, window, cx)))
+            .clone()
+    }
+
+    fn history_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<HistoryPanel> {
+        let (view, core, id) = (cx.weak_entity(), self.core.clone(), self.id);
+        self.history
+            .get_or_insert_with(|| cx.new(|cx| HistoryPanel::new(view, core, id, window, cx)))
             .clone()
     }
 
@@ -1176,16 +1206,16 @@ impl ProjectView {
         self.read_tab(ix, place, focus, window, cx);
     }
 
-    /// The tab of a file, or of its changes in one group. It may be a new one: in the place of the temporary
+    /// The tab of a file, or of its changes between two versions. It may be a new one: in the place of the temporary
     /// one, or at the end.
     fn tab_of(
         &mut self,
         path: RelPath,
-        group: Option<Group>,
+        versions: Option<Versions>,
         place: &Option<Place>,
         keep: bool,
     ) -> usize {
-        if let Some(ix) = self.find_tab(&path, group) {
+        if let Some(ix) = self.find_tab(&path, versions) {
             let tab = &mut self.tabs[ix];
             // The second click of a double one, or Enter again.
             let again = self.front == ix && tab.asked == *place;
@@ -1193,8 +1223,8 @@ impl ProjectView {
             tab.asked = place.clone();
             return ix;
         }
-        let mut tab = FileTab::new(path, group, self.core.settings());
-        tab.in_conflict = self.conflicts.contains(&tab.path);
+        let mut tab = FileTab::new(path, versions, self.core.settings());
+        tab.in_conflict = !tab.is_of_commit() && self.conflicts.contains(&tab.path);
         tab.temporary = !keep;
         tab.asked = place.clone();
         match self.tabs.iter().position(|t| t.temporary && !keep) {
@@ -1209,9 +1239,9 @@ impl ProjectView {
         }
     }
 
-    fn find_tab(&self, path: &RelPath, group: Option<Group>) -> Option<usize> {
+    fn find_tab(&self, path: &RelPath, versions: Option<Versions>) -> Option<usize> {
         let mut tabs = self.tabs.iter();
-        tabs.position(|t| t.path == *path && t.group == group)
+        tabs.position(|t| t.path == *path && t.versions == versions)
     }
 
     /// Shows what changed in a file. If its tab is already open, it compares the file again. `focus` is the
@@ -1219,12 +1249,12 @@ impl ProjectView {
     pub fn open_diff(
         &mut self,
         path: RelPath,
-        group: Group,
+        versions: Versions,
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ix = self.tab_of(path, Some(group), &None, focus);
+        let ix = self.tab_of(path, Some(versions), &None, focus);
         self.tabs[ix].unread = false;
         // This compares it too.
         self.bring(ix, window, cx);
@@ -1235,7 +1265,12 @@ impl ProjectView {
 
     /// Compares the versions of the file on the screen. While it does, another call only makes it compare
     /// them again, or a program that writes all the time would never let it finish.
-    fn compare_versions(&mut self, group: Group, window: &mut Window, cx: &mut Context<Self>) {
+    fn compare_versions(
+        &mut self,
+        versions: Versions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let tab = &mut self.tabs[self.front];
         tab.diff_old = true;
         if !tab.opening.is_ready() {
@@ -1246,15 +1281,15 @@ impl ProjectView {
             let background = cx.background_executor().clone();
             loop {
                 let next = this.update(cx, |this, _| {
-                    let ix = this.find_tab(&path, Some(group))?;
+                    let ix = this.find_tab(&path, Some(versions))?;
                     let tab = &mut this.tabs[ix];
                     std::mem::take(&mut tab.diff_old).then_some(tab.large)
                 });
                 let Ok(Some(large)) = next else { return };
                 let (core, file) = (core.clone(), path.clone());
-                let compared = diff::compare(core, id, group, file, large, &background).await;
+                let compared = diff::compare(core, id, versions, file, large, &background).await;
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.show_diff(&path, group, compared, window, cx)
+                    this.show_diff(&path, versions, compared, window, cx)
                 });
             }
         });
@@ -1263,12 +1298,12 @@ impl ProjectView {
     fn show_diff(
         &mut self,
         path: &RelPath,
-        group: Group,
+        versions: Versions,
         compared: Result<Compared, Error>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.find_tab(path, Some(group)) else {
+        let Some(ix) = self.find_tab(path, Some(versions)) else {
             return;
         };
         let lines = self.diff().and_then(|diff| diff.focus_handle(cx));
@@ -1357,8 +1392,8 @@ impl ProjectView {
         let tab = &mut self.tabs[self.front];
         tab.large = true;
         let (path, place) = (tab.path.clone(), tab.place.take());
-        match tab.group {
-            Some(group) => self.open_diff(path, group, true, window, cx),
+        match tab.versions {
+            Some(versions) => self.open_diff(path, versions, true, window, cx),
             None => self.open_file(path, place, true, window, cx),
         }
     }
@@ -1522,8 +1557,8 @@ impl ProjectView {
                 Some(folder) => text::file_in(name, folder),
                 None => name.clone(),
             };
-            let label = match tab.group {
-                Some(group) => text::changes_of(&label, group),
+            let label = match tab.versions {
+                Some(versions) => text::changes_of(&label, versions),
                 None => label,
             };
             let (front, temporary) = (self.front == ix, tab.temporary);
@@ -1647,7 +1682,7 @@ impl ProjectView {
             let _ = view.update(cx, |view, cx| view.follow(address, window, cx));
         };
         match &tab.shown {
-            _ if tab.in_conflict && tab.group.is_some() => {
+            _ if tab.in_conflict && tab.versions.is_some() => {
                 let path = tab.path.clone();
                 let open = cx.listener(move |this, _, window, cx| {
                     this.open_file(path.clone(), None, true, window, cx)
@@ -2124,11 +2159,17 @@ impl Render for ProjectView {
                     text_button("view-file", text::view_file(), cx).on_click(open)
                 }))
                 .when(
-                    tab.group.is_none() && self.unstaged.contains(&tab.path),
+                    tab.versions.is_none() && self.unstaged.contains(&tab.path),
                     |bar| {
                         let path = tab.path.clone();
                         let open = cx.listener(move |this, _, window, cx| {
-                            this.open_diff(path.clone(), Group::Unstaged, true, window, cx)
+                            this.open_diff(
+                                path.clone(),
+                                Versions::Local(Group::Unstaged),
+                                true,
+                                window,
+                                cx,
+                            )
                         });
                         bar.child(
                             text_button("view-changes", text::view_changes(), cx).on_click(open),
@@ -2161,6 +2202,7 @@ impl Render for ProjectView {
                 .font_features(settings::font_features(&self.core.settings()))
                 .child(self.search_panel(window, cx))
                 .into_any_element(),
+            Side::History => self.history_panel(window, cx).into_any_element(),
             Side::Changes => self.changes.clone().into_any_element(),
             Side::Files => div()
                 .id("files")
@@ -2180,8 +2222,12 @@ impl Render for ProjectView {
                 )
                 .into_any_element(),
         };
-        let choose = cx.listener(|this, ix: &usize, _, cx| {
+        let choose = cx.listener(|this, ix: &usize, window, cx| {
             this.side = Side::ALL[*ix].0;
+            if this.side == Side::History {
+                let history = this.history_panel(window, cx);
+                history.update(cx, |history, cx| history.refresh(window, cx));
+            }
             cx.notify();
         });
         let names = Side::ALL.map(|(_, name)| name());

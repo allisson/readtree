@@ -9,6 +9,7 @@ mod diff;
 mod find;
 mod git;
 mod handover;
+mod history;
 mod image;
 mod nesting;
 mod objects;
@@ -23,10 +24,11 @@ mod status;
 mod watch;
 
 pub use conflict::conflict_lines;
-pub use diff::{FileDiff, NotText};
+pub use diff::{FileDiff, NotText, Versions};
 pub use find::Files;
 pub use git::Head;
 pub use handover::Given;
+pub use history::{Commit, CommitDetails, CommitId, History};
 pub use image::{Image, ImageKind};
 pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
@@ -185,16 +187,32 @@ impl Core {
         status::status(&self.roots(id).0)
     }
 
-    /// Compares the two versions of a file that `status` lists in `group`. `large` says that the person
+    /// Where the commits of the project start. `None` without Git.
+    pub fn history(&self, id: ProjectId) -> Result<Option<History>, Error> {
+        history::start(&self.roots(id).0)
+    }
+
+    /// The next commits. There may be none, and still be more until `is_done`. After an error, `history` stays
+    /// at the commit that could not be read.
+    pub fn commits(&self, id: ProjectId, history: &mut History) -> Result<Vec<Commit>, Error> {
+        history::next(&self.roots(id).0, history)
+    }
+
+    /// The message of a commit, and the files that it changed.
+    pub fn commit(&self, id: ProjectId, commit: CommitId) -> Result<CommitDetails, Error> {
+        history::details(&self.roots(id).0, commit)
+    }
+
+    /// Compares two versions of a file that `status` or `commit` lists. `large` says that the person
     /// agreed to open a large file, or one with many changes.
     pub fn diff(
         &self,
         id: ProjectId,
-        group: Group,
+        which: Versions,
         file: &RelPath,
         large: bool,
     ) -> Result<FileDiff, Error> {
-        diff::diff(&self.roots(id).0, group, file, large)
+        diff::diff(&self.roots(id).0, which, file, large)
     }
 
     /// The lines of a file, from zero, that are not in the index. An empty range is the place where lines

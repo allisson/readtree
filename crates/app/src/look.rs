@@ -7,6 +7,7 @@ use gpui::{
 };
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
 use std::rc::Rc;
 
@@ -78,9 +79,17 @@ pub fn segments(
             .accessibility_label(name)
             .set_position(ix + 1, all)
             .on_click(move |_, window, cx| on_choose(&ix, window, cx))
-            .flex_1()
+            // Many names have no room for the same width.
+            .map(|tab| match all > 3 {
+                true => tab
+                    .flex_auto()
+                    .min_w_0()
+                    .justify_center()
+                    .px_1()
+                    .tooltip(move |window, cx| Tooltip::new(name).build(window, cx)),
+                false => tab.flex_1().px_3(),
+            })
             .h(px(28.))
-            .px_3()
             .rounded(px(8.))
             .text_size(px(13.))
             .whitespace_nowrap()
@@ -96,7 +105,7 @@ pub fn segments(
                     .hover(|tab| tab.text_color(front)),
             })
             .focus_visible(move |tab| tab.shadow(ring))
-            .child(name)
+            .child(div().min_w_0().truncate().line_height(px(20.)).child(name))
     };
     Tabs::new(id)
         .flex()

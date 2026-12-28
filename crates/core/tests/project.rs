@@ -3,7 +3,7 @@ mod common;
 use common::{TempDir, build, git, snapshot};
 use readtree_core::{
     Core, Entry, Error, Group, Hit, ImageKind, Kind, LARGE_FILE_BYTES, MAX_FILE_BYTES, Progress,
-    ProjectId, RelPath,
+    ProjectId, RelPath, Versions,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -289,7 +289,7 @@ fn a_large_diff_asks_first() {
     let id = core.open_picked(root).unwrap();
     let diff = |name: &str, agreed: bool| {
         let file = RelPath::parse(name).unwrap();
-        core.diff(id, Group::Unstaged, &file, agreed)
+        core.diff(id, Versions::Local(Group::Unstaged), &file, agreed)
     };
     // Nobody agrees to open a file that has nothing to show.
     for (name, old, new) in [("a.bin", 2, large), ("shrunk.bin", large, 1)] {

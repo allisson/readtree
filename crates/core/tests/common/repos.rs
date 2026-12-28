@@ -442,7 +442,85 @@ pub fn build(base: &Path) -> Vec<Repo> {
     write(&dir, "latin1.txt", b"\xE0\n");
     let changes = ["unstaged M a.bin", "unstaged M latin1.txt"];
     add("not-text", &dir, &changes);
+
+    let dir = with_history(base, repo("history", text));
+    add("history", &dir, &[]);
+    add("history folder", &dir.join("dir"), &[]);
+    let shallow = base.join("shallow");
+    let clone = ["clone", "-q", "-c", "core.autocrlf=false", "--depth=2"];
+    git(
+        base,
+        &[&clone[..], &[&self::address(&dir), "shallow"]].concat(),
+    );
+    assert!(shallow.join(".git/shallow").is_file());
+    add("shallow", &shallow, &[]);
     all
+}
+
+/// Commits of every kind: merges, one without changes, dates out of order, and each type of change.
+fn with_history(base: &Path, dir: PathBuf) -> PathBuf {
+    let at = |date: u32, args: &[&str]| {
+        let mut git = Command::new("git");
+        git.args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .env("GIT_COMMITTER_DATE", format!("{date} +0000"))
+            .current_dir(&dir);
+        let out = git.output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    let commit = |date: u32, message: &str| {
+        git(&dir, &["add", "-A"]);
+        let when = format!("{} -0330", date - 60);
+        let args = ["commit", "-q", "--allow-empty", "--date", &when, "-m"];
+        at(date, &[&args[..], &[message]].concat());
+    };
+    let start = 2_000_000_000;
+    git(&dir, &["switch", "-q", "-c", "side"]);
+    write(&dir, "dir/c.txt", "side\n");
+    commit(start + 50, "Side\nin two lines\n\nThe body, with ção.");
+    write(&dir, "dir/c.txt", "c\n");
+    commit(start + 20, "Undo, with a date before its parent");
+    git(&dir, &["switch", "-q", "main"]);
+    write(&dir, "b.txt", "main\n");
+    commit(start + 30, "Outside the folder");
+    // The folder is the same on both sides, so only one of them counts there.
+    at(
+        start + 60,
+        &["merge", "-q", "--no-ff", "-m", "Merge", "side"],
+    );
+    git(&dir, &["switch", "-q", "-c", "other"]);
+    write(&dir, "dir/other.txt", "o\n");
+    commit(start + 70, "Other");
+    git(&dir, &["switch", "-q", "main"]);
+    write(&dir, "dir/main.txt", "m\n");
+    commit(start + 70, "Main, with the same date");
+    // And here it is not the same as in any of them.
+    at(
+        start + 80,
+        &["merge", "-q", "--no-ff", "-m", "Join", "other"],
+    );
+    commit(start + 90, "Nothing");
+    // A folder takes the place of a file, and the other way.
+    fs::remove_file(dir.join("a.txt")).unwrap();
+    write(&dir, "a.txt/inside.txt", "i\n");
+    fs::remove_file(dir.join("dir/c.txt")).unwrap();
+    write(&dir, "dir/c.txt/deep/d.txt", "d\n");
+    commit(start + 100, "Folder");
+    fs::remove_dir_all(dir.join("a.txt")).unwrap();
+    write(&dir, "a.txt", "back\n");
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["update-index", "--chmod=+x", "b.txt"]);
+    let link = base.join("history-link");
+    fs::write(&link, "a.txt").unwrap();
+    let hash = git(&dir, &["hash-object", "-w", link.to_str().unwrap()]);
+    let hash = String::from_utf8(hash).unwrap();
+    let entry = format!("120000,{},dir/main.txt", hash.trim());
+    git(&dir, &["update-index", "--cacheinfo", &entry]);
+    at(start + 110, &["commit", "-q", "-m", "Type and permission"]);
+    // The folder on the disk still has the old ones.
+    git(&dir, &["config", "core.symlinks", "false"]);
+    git(&dir, &["reset", "-q", "--hard"]);
+    dir
 }
 
 /// What `programs` configures. Each one leaves a file with its name when it runs.

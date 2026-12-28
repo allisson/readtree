@@ -867,7 +867,9 @@ fn the_next_time_starts_where_it_stopped() {
     app.until(editor, |e| e["value"] == "b.txt");
     assert_eq!(
         labels(&mut app, "tab"),
-        ["Files", "Changes", "Search", "a.txt", "b.txt", "c.txt"]
+        [
+            "Files", "Changes", "Search", "History", "a.txt", "b.txt", "c.txt"
+        ]
     );
     app.tell("click role:tab label:c.txt");
     app.until(editor, |e| e["value"] == "c.txt");

@@ -120,10 +120,7 @@ impl Loaded {
             Some(file) => expanded(file.into_parts().0, &objects)?,
             None => State::new(hash_kind(config)),
         };
-        let mut prefix = bytes_of(root.strip_prefix(&repo.workdir).unwrap_or(root))?;
-        if !prefix.is_empty() {
-            prefix.push(b'/');
-        }
+        let prefix = prefix_of(root, repo)?;
         Ok(Some(Self {
             rules,
             objects,
@@ -131,6 +128,15 @@ impl Loaded {
             prefix,
         }))
     }
+}
+
+/// Where a project is in its repository. Empty, or ends with `/`.
+pub(crate) fn prefix_of(root: &Path, repo: &Repo) -> Result<BString, Error> {
+    let mut prefix = bytes_of(root.strip_prefix(&repo.workdir).unwrap_or(root))?;
+    if !prefix.is_empty() {
+        prefix.push(b'/');
+    }
+    Ok(prefix)
 }
 
 struct Found<'a> {
