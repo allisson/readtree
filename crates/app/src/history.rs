@@ -12,9 +12,7 @@ use gpui::{
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{
-    ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
 use readtree_core::{
     Branch, ChangedFile, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, Versions,
 };
@@ -674,7 +672,12 @@ impl Render for HistoryPanel {
             let label = name.trim_end().trim_end_matches(':');
             Select::new(field)
                 .id(id)
-                .small()
+                // Like the other fields of the app.
+                .h(px(34.))
+                .px(px(10.))
+                .rounded(px(10.))
+                .bg(cx.theme().background)
+                .text_size(px(13.))
                 .title_prefix(name)
                 .accessibility_label(label)
                 .placeholder(text::choose_branch())
