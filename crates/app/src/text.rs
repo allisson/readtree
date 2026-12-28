@@ -1,8 +1,8 @@
 //! Every text of the interface, in one place, in English and in Brazilian Portuguese (docs/spec.md, S3).
 
 use readtree_core::{
-    ChangeKind, Error, Group, Head, History, Language, MAX_FILE_BYTES, NotText, Progress, RelPath,
-    Status, Versions,
+    ChangeKind, Error, Group, Head, History, Language, MAX_FILE_BYTES, MAX_HITS, NotText, Progress,
+    RelPath, Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -105,6 +105,8 @@ texts! {
     all_changes_hint: "Everything that this branch changed since it left the other one.", "Tudo o que este branch alterou desde que saiu do outro.";
     not_related: "These branches have no commit in common, so everything that is not the same in them is here.", "Estes branches não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
     search_term: "Search the project", "Buscar no projeto";
+    search_everywhere: "Search every open project", "Buscar em cada projeto aberto";
+    use_regex: "Use a regular expression", "Usar uma expressão regular";
     match_case: "Match case", "Diferenciar maiúsculas de minúsculas";
     toggle_side: "Show or hide side panel", "Mostrar ou esconder o painel lateral";
     divider: "Width of the side panel", "Largura do painel lateral";
@@ -651,14 +653,21 @@ pub fn error(e: &Error) -> String {
             "The format of its Git repository is not supported.",
             "O formato do repositório Git não é aceito.",
         ),
+        // The reason comes in English.
+        Error::InvalidPattern(why) => {
+            return pick(
+                format!("The regular expression does not work: {why}"),
+                format!("A expressão regular não funciona: {why}"),
+            );
+        }
         // In the language of the system.
         Error::Other(message) => message,
     };
     text.into()
 }
 
-/// How the project search is going, and what it left out.
-pub fn progress(p: &Progress) -> String {
+/// How a search is going, and what it left out. `everywhere` when it is in every open project.
+pub fn progress(p: &Progress, everywhere: bool) -> String {
     if let Some(e) = &p.error {
         return error(e);
     }
@@ -669,13 +678,31 @@ pub fn progress(p: &Progress) -> String {
     let files = |n| count(n, pick("file", "arquivo"), pick("files", "arquivos"));
     let mut parts = vec![match (p.hits, p.done) {
         (_, true) if p.more => {
-            let hits = thousands(p.hits as u64);
-            pick(
-                format!("Showing the first {hits} results. Type a longer term to see fewer."),
-                format!(
-                    "Mostrando só {hits} resultados. Digite um termo mais longo para ver menos."
+            let (hits, most) = (thousands(p.hits as u64), thousands(MAX_HITS as u64));
+            let (start, limit) = match everywhere {
+                false => (
+                    pick(
+                        format!("Showing the first {hits} results"),
+                        format!("Mostrando só {hits} resultados"),
+                    ),
+                    String::new(),
                 ),
-            )
+                true => (
+                    pick(
+                        format!("Showing {hits} results"),
+                        format!("Mostrando {hits} resultados"),
+                    ),
+                    pick(
+                        format!(", at most {most} from each project"),
+                        format!(", no máximo {most} por projeto"),
+                    ),
+                ),
+            };
+            let hint = pick(
+                "Type a longer term to see fewer.",
+                "Digite um termo mais longo para ver menos.",
+            );
+            format!("{start}{limit}. {hint}")
         }
         (0, true) => pick("No results.", "Nenhum resultado.").into(),
         (0, false) => pick("Searching…", "Buscando…").into(),

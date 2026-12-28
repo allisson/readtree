@@ -169,7 +169,7 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 - [x] Show the commit history, with the diff of each commit (docs/spec.md, section 4.6).
 - [x] Compare two branches (docs/spec.md, section 4.7).
 - [x] Detect renamed files (docs/spec.md, section 4.4, G7).
-- [ ] Search with regular expressions and across every open project.
+- [x] Search with regular expressions and across every open project (docs/spec.md, section 4.2, C8).
 - [ ] Show blame by line.
 
 **Exit when:** the five are published, and the tests of section 5 of the spec pass with them.

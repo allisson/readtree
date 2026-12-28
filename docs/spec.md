@@ -28,7 +28,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
 
-Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, and the comparison of branches in section 4.7, and the renamed files in section 4.4 (G7). The behavior of the others is not written here yet.
+Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, the comparison of branches in section 4.7, the renamed files in section 4.4 (G7), and the wider search in section 4.2 (C8). The behavior of blame is not written here yet.
 
 ## 3. Concepts
 
@@ -104,7 +104,7 @@ Rules for the command (P7):
 | C5 | Go to a file by name | Searches every open project, with the current project's files first |
 | C6 | Handle special files | Binary files, files without permission and unsupported encodings each have their own message |
 | C7 | Mark changed lines in the code | The mark shows next to the number, and the View changes button opens the diff |
-| C8 | Search content across the whole project | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
+| C8 | Search content across the whole project, or every open one | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
 | C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice |
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown. GPUI Kit stops after 20 ms on a language inside another. So in a Markdown file over about 20 KB, headings keep their colors, but bold, links and code inside a paragraph may show plain. The same can happen with a very large script inside HTML.
@@ -117,8 +117,10 @@ Rules for the command (P7):
 
 Rules for the project search (C8):
 
-- It searches the current project only. Each project keeps its own term.
-- It searches for literal text, with an option to match case, which starts off. A result is a line, with its first match marked. Regular expressions come in phase 6.
+- It searches the current project, for literal text. Three options next to the term change that, and start off: match case, use a regular expression and search every open project. Changing one searches again. A result is a line, with its first match marked.
+- Each project keeps its own term and options. The search in every open project is only one, for all of them. Changing from one to the other takes the term and the options along.
+- **Regular expression [Proposed]:** the syntax is the one of the Rust `regex` crate, without backreferences or look-around, so no expression takes exponential time. It looks at one line at a time, so `^` and `$` are the ends of each line, and nothing goes from a line to the next. An expression that also matches an empty text, such as `a*`, finds every line. One with a mistake finds nothing, and the reason shows in English. The file opens with only the result marked, because the search in the file finds only literal text.
+- **Every open project [Proposed]:** one project after the other, the current one first and the others in the order of the sidebar. Each file shows its project. A result in another project brings it to the screen, with the list and the keyboard in its side panel. The limit of results is for each project, so that many in one do not hide the others. A project that cannot be read shows why above the results. Closing a project takes its results away, and one that opens later comes in with the next search.
 - Results show as they are found, in the order of the tree. Typing another term cancels the previous search. Enter searches again. Changes on the disk do not.
 - It reads the current content on disk, without building an index or leaving a process running. **[Proposed]**
 - It skips binary files, files in an unsupported encoding and files over 5 MB, and says how many were skipped because of size or encoding, and how many files and folders could not be read. **[Proposed]**

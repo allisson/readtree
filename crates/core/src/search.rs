@@ -16,7 +16,7 @@ use std::task::{Poll, Waker};
 use std::thread;
 
 /// The search stops here and says there are more.
-const MAX_HITS: usize = 2000;
+pub const MAX_HITS: usize = 2000;
 
 /// A file over this size is skipped.
 const MAX_SEARCHED_BYTES: u64 = 5 * 1024 * 1024;
@@ -24,6 +24,33 @@ const MAX_SEARCHED_BYTES: u64 = 5 * 1024 * 1024;
 /// How much of the line shows before the match, and in all, in characters.
 const BEFORE: usize = 12;
 const EXCERPT: usize = 200;
+
+/// What to search for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    pub term: String,
+    pub match_case: bool,
+    /// The term is a regular expression, which looks at one line at a time.
+    pub regex: bool,
+}
+
+impl Query {
+    fn compile(&self) -> Result<Regex, Error> {
+        let pattern = match self.regex {
+            true => self.term.clone(),
+            false => regex::escape(&self.term),
+        };
+        let built = RegexBuilder::new(&pattern)
+            .case_insensitive(!self.match_case)
+            .build();
+        built.map_err(|e| {
+            // The lines before the last one show where the problem is, and need a font for code.
+            let why = e.to_string();
+            let why = why.lines().last().unwrap_or_default();
+            Error::InvalidPattern(why.trim_start_matches("error: ").into())
+        })
+    }
+}
 
 /// A line with the text. Only its first match counts.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,14 +115,14 @@ impl Drop for Search {
 }
 
 impl Search {
-    pub(crate) fn start(root: PathBuf, named: PathBuf, term: &str, match_case: bool) -> Self {
+    pub(crate) fn start(root: PathBuf, named: PathBuf, query: Query) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             stop: AtomicBool::new(false),
         });
-        let (run, term) = (shared.clone(), term.to_owned());
+        let run = shared.clone();
         thread::spawn(move || {
-            let result = search(&run, &root, &named, &term, match_case);
+            let result = search(&run, &root, &named, &query);
             let mut state = run.lock();
             state.progress.done = true;
             state.progress.error = result.err();
@@ -179,20 +206,11 @@ impl State {
     }
 }
 
-fn search(
-    shared: &Shared,
-    root: &Path,
-    named: &Path,
-    term: &str,
-    match_case: bool,
-) -> Result<(), Error> {
-    if term.is_empty() {
+fn search(shared: &Shared, root: &Path, named: &Path, query: &Query) -> Result<(), Error> {
+    if query.term.is_empty() {
         return Ok(());
     }
-    let term = RegexBuilder::new(&regex::escape(term))
-        .case_insensitive(!match_case)
-        .build()
-        .map_err(|e| Error::Other(e.to_string()))?;
+    let term = query.compile()?;
     let mut walk = Walk::new(root)?;
     // The limit keeps the list of files from growing far ahead of the reading.
     let (give, files) = sync_channel::<(usize, RelPath)>(1024);
@@ -206,7 +224,17 @@ fn search(
                     // In its own line, so that the others do not wait for this file.
                     let next = files.lock().unwrap().recv();
                     let Ok((place, path)) = next else { return };
-                    shared.finish(place, search_file(root, named, path, term));
+                    let read = resolve(root, named, &path)
+                        // The same text that opening the file shows, so the lines are the same.
+                        .and_then(|file| read::load(&file, MAX_SEARCHED_BYTES));
+                    let found = read.map(|text| {
+                        let hits = match query.regex {
+                            true => hits_by_line(&text, term, &shared.stop),
+                            false => hits(&text, term),
+                        };
+                        (!hits.is_empty()).then_some(Found { path, hits })
+                    });
+                    shared.finish(place, found);
                 }
             });
         }
@@ -223,13 +251,6 @@ fn search(
     Ok(())
 }
 
-fn search_file(root: &Path, named: &Path, path: RelPath, term: &Regex) -> Outcome {
-    // The same text that opening the file shows, so the lines are the same.
-    let text = read::load(&resolve(root, named, &path)?, MAX_SEARCHED_BYTES)?;
-    let hits = hits(&text, term);
-    Ok((!hits.is_empty()).then_some(Found { path, hits }))
-}
-
 /// Up to one more than the limit, to know that there are more.
 fn hits(text: &str, term: &Regex) -> Vec<Hit> {
     let mut hits = vec![];
@@ -243,16 +264,36 @@ fn hits(text: &str, term: &Regex) -> Vec<Hit> {
         line += text[counted..start].bytes().filter(|b| *b == b'\n').count();
         counted = start;
         let columns = found.start() - start..found.end() - start;
-        let (excerpt, marked) = excerpt(&text[start..end], columns.clone());
-        hits.push(Hit {
-            line,
-            columns,
-            excerpt,
-            marked,
-        });
+        hits.push(hit(line, &text[start..end], columns));
         from = end;
     }
     hits
+}
+
+/// The same for a regular expression. In the whole text, one such as `\s+` would go from a line to the next,
+/// and one that reads to the end of the text from each line would never finish.
+fn hits_by_line(text: &str, term: &Regex, stop: &AtomicBool) -> Vec<Hit> {
+    let mut hits = vec![];
+    // Without the end of each line, `\r\n` too, so that `$` finds it.
+    for (ix, line) in text.lines().enumerate() {
+        if hits.len() > MAX_HITS || stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if let Some(found) = term.find(line) {
+            hits.push(hit(ix, line, found.range()));
+        }
+    }
+    hits
+}
+
+fn hit(line: usize, text: &str, columns: Range<usize>) -> Hit {
+    let (excerpt, marked) = excerpt(text, columns.clone());
+    Hit {
+        line,
+        columns,
+        excerpt,
+        marked,
+    }
 }
 
 fn excerpt(line: &str, found: Range<usize>) -> (String, Range<usize>) {
@@ -274,17 +315,59 @@ mod tests {
     use super::*;
 
     fn find(text: &str, term: &str, match_case: bool) -> Vec<(usize, Range<usize>, String)> {
-        let term = RegexBuilder::new(&regex::escape(term))
-            .case_insensitive(!match_case)
-            .build()
-            .unwrap();
-        let hits = hits(text, &term).into_iter();
-        hits.map(|h| {
+        let term = query(term, match_case, false).compile().unwrap();
+        places(hits(text, &term))
+    }
+
+    fn query(term: &str, match_case: bool, regex: bool) -> Query {
+        let term = term.into();
+        Query {
+            term,
+            match_case,
+            regex,
+        }
+    }
+
+    fn places(hits: Vec<Hit>) -> Vec<(usize, Range<usize>, String)> {
+        let place = |h: Hit| {
             // Panics if it cuts a character.
             let _ = &h.excerpt[h.marked.clone()];
             (h.line, h.columns, h.excerpt)
-        })
-        .collect()
+        };
+        hits.into_iter().map(place).collect()
+    }
+
+    #[test]
+    fn a_regular_expression_looks_at_one_line_at_a_time() {
+        let find = |text: &str, term: &str| -> Vec<_> {
+            let term = query(term, false, true).compile().unwrap();
+            let hits = places(hits_by_line(text, &term, &AtomicBool::new(false)));
+            hits.into_iter().map(|(line, at, _)| (line, at)).collect()
+        };
+        let text = "fn a() {\r\n\tB1 b22\r\n\r\n}\r\n";
+        assert_eq!(find(text, r"b\d+"), [(1, 1..3)]);
+        assert_eq!(find(text, r"(?-i)b\d+"), [(1, 4..7)]);
+        // The start and the end are the ones of each line, without its `\r`.
+        assert_eq!(find(text, r"^\S+$"), [(3, 0..1)]);
+        assert_eq!(find(text, r"\A\s+b|\{\z"), [(0, 7..8), (1, 0..2)]);
+        assert_eq!(find(text, r"\{\s*b"), []);
+        assert_eq!(find(text, r"(?s)\{.*\}"), []);
+        // One that finds nothing in the line still finds the line, such as an empty one.
+        assert_eq!(find(text, "^$"), [(2, 0..0)]);
+        assert_eq!(find("é\n", "|x"), [(0, 0..0)]);
+        assert_eq!(find("", "^"), []);
+    }
+
+    #[test]
+    fn a_wrong_regular_expression_says_why() {
+        let why = |term: &str| match query(term, false, true).compile() {
+            Err(Error::InvalidPattern(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(why("a("), "unclosed group");
+        assert!(why(r"(\w{500}){500}").contains("size limit"));
+        // As a literal text, it is only a text.
+        assert!(query("a(", false, false).compile().is_ok());
     }
 
     #[test]

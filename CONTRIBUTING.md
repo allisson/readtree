@@ -13,7 +13,7 @@ These will be declined, even with the code ready:
 - Managing dependencies.
 - Any Git command that writes, such as stage, commit, checkout or fetch.
 
-A new feature has to directly help to browse code, read documentation or inspect changes. Some that do are already planned for before version 1.0, such as search with regular expressions and blame. The full list is in [phase 6 of the roadmap](docs/roadmap.md#phase-6-history-and-a-wider-search-010-and-later).
+A new feature has to directly help to browse code, read documentation or inspect changes. One that does is already planned for before version 1.0: blame. The full list is in [phase 6 of the roadmap](docs/roadmap.md#phase-6-history-and-a-wider-search-010-and-later).
 
 ## Report a problem
 

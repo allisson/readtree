@@ -2,7 +2,8 @@
 
 use crate::go_to::GoTo;
 use crate::look::{MEDIUM, ground, icon_button, key_style, sheet, tile};
-use crate::project::ProjectView;
+use crate::project::{Place, ProjectView, Shared};
+use crate::search::SearchPanel;
 use crate::settings::{FONTS, TypedFonts};
 use crate::{icons, picker, settings, text};
 use gpui::prelude::*;
@@ -70,7 +71,7 @@ pub struct Main {
     in_settings: bool,
     pub settings: settings::Place,
     typed_fonts: TypedFonts,
-    panels: Entity<ResizableState>,
+    shared: Shared,
     /// Why the last change of the settings or of the session was not saved.
     not_saved: Option<Error>,
     focus: FocusHandle,
@@ -125,6 +126,12 @@ impl Main {
                 cx.subscribe_in(&typed_fonts[ix], window, typed)
             });
             let this = cx.weak_entity();
+            let shared = Shared {
+                main: this.clone(),
+                panels: cx.new(|_| ResizableState::default()),
+                wide_search: cx
+                    .new(|cx| SearchPanel::new(this.clone(), core.clone(), None, window, cx)),
+            };
             let mut main = Self {
                 go_to: cx.new(|cx| GoTo::new(this, core.clone(), window, cx)),
                 core,
@@ -134,7 +141,7 @@ impl Main {
                 in_settings: false,
                 settings: settings::Place::new(cx),
                 typed_fonts,
-                panels: cx.new(|_| ResizableState::default()),
+                shared,
                 not_saved: None,
                 focus: cx.focus_handle(),
                 _subscriptions: [active, appearance, lost, code, document],
@@ -206,7 +213,7 @@ impl Main {
         .detach();
     }
 
-    fn active(&self) -> Option<&Entity<ProjectView>> {
+    pub fn active(&self) -> Option<&Entity<ProjectView>> {
         self.active.map(|ix| &self.projects[ix])
     }
 
@@ -218,8 +225,8 @@ impl Main {
         }
         let taken = |color| self.projects.iter().any(|p| p.read(cx).color == color);
         let color = (0..).find(|&color| !taken(color)).unwrap();
-        let (core, panels) = (self.core.clone(), self.panels.clone());
-        let project = cx.new(|cx| ProjectView::new(core, opened, color, panels, window, cx));
+        let (core, shared) = (self.core.clone(), self.shared.clone());
+        let project = cx.new(|cx| ProjectView::new(core, opened, color, shared, window, cx));
         // The footer shows if its watch is partial, and the session has its tabs.
         cx.observe(&project, |this, _, cx| {
             this.keep_session(cx);
@@ -365,11 +372,17 @@ impl Main {
         }
     }
 
-    fn on_go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
+    /// The one on the screen comes first.
+    pub fn in_order(&self) -> Vec<Entity<ProjectView>> {
         let mut projects = self.projects.clone();
         if let Some(ix) = self.active {
             projects[..=ix].rotate_right(1);
         }
+        projects
+    }
+
+    fn on_go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
+        let projects = self.in_order();
         if !projects.is_empty() {
             self.go_to
                 .update(cx, |go_to, cx| go_to.open(&projects, window, cx));
@@ -390,12 +403,36 @@ impl Main {
         }
     }
 
+    /// Opens a result of the search in every open project, which goes to the side panel of that project. Says
+    /// if the panel is on the screen.
+    pub fn open_result(
+        &mut self,
+        id: ProjectId,
+        path: RelPath,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(ix) = self.projects.iter().position(|p| p.read(cx).id() == id) else {
+            return false;
+        };
+        self.show(Ok(ix), window, cx);
+        self.projects[ix].clone().update(cx, |project, cx| {
+            project.search_wide(true, window, cx);
+            project.open_file(path, Some(place), false, window, cx);
+            !project.is_missing()
+        })
+    }
+
     /// Closes the project on the screen, with everything it was doing. The next one takes its place.
     fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
         self.go_to.update(cx, |go_to, _| go_to.stop());
         self.in_settings = false;
-        self.projects.remove(ix);
+        let closed = self.projects.remove(ix).read(cx).id();
+        self.shared
+            .wide_search
+            .update(cx, |search, cx| search.forget(closed, cx));
         self.active = self.projects.len().checked_sub(1).map(|last| ix.min(last));
         self.enter(window, cx);
     }
@@ -432,6 +469,9 @@ impl Main {
             for project in &self.projects {
                 project.update(cx, |project, cx| project.use_language(window, cx));
             }
+            self.shared
+                .wide_search
+                .update(cx, |search, cx| search.use_language(window, cx));
             for input in &self.typed_fonts {
                 input.update(cx, |input, cx| {
                     input.set_placeholder(text::system_font(), window, cx)

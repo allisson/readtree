@@ -9,8 +9,8 @@ mod repos;
 
 use common::{TempDir, git, snapshot};
 use readtree_core::{
-    Change, ChangeKind, ChangedFile, Core, Error, Group, Head, Kind, NotText, ProjectId, RelPath,
-    Versions,
+    Change, ChangeKind, ChangedFile, Core, Error, Group, Head, Kind, NotText, ProjectId, Query,
+    RelPath, Versions,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -331,7 +331,13 @@ fn read_everything(core: &Core, id: ProjectId) -> usize {
     }
     let wanted = Arc::new(());
     core.files(id, &Arc::downgrade(&wanted)).unwrap();
-    let search = core.search(id, "e", false);
+    let search = core.search(
+        id,
+        Query {
+            term: "e".into(),
+            ..Query::default()
+        },
+    );
     for _ in 0..3000 {
         if search.take().1.done {
             return read;
