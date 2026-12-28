@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem in private
+    url: https://github.com/allisson/readtree/security/advisories/new
+    about: For a problem that a project could use to attack someone. Only the maintainer reads it.

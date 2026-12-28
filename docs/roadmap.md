@@ -151,14 +151,14 @@ The decisions on signing, the Homebrew channel and the Linux package format are 
 - [x] Prepare the distribution: a version tag makes a draft release with every package, and the files for Homebrew and winget.
 - [x] Publish version 0.9.0 in the releases of the repository.
 - [x] Create the Homebrew tap.
-- [ ] Send the first version to winget.
+- [x] Send the first version to winget ([pull request](https://github.com/microsoft/winget-pkgs/pull/519271)). It can be installed from there only after Microsoft accepts it.
 - [x] Do a full review of keyboard use and contrast.
 - [x] Complete English and Brazilian Portuguese and enable the language choice (S3).
 - [x] Make `README.md` the documentation of the project, with measurements of the real app. It takes the place of the site.
 - [x] Give the interface the look of the icon (docs/spec.md, section 8).
 - [x] Write the [contribution guide](../CONTRIBUTING.md), with the list of what is out of scope.
 - [x] Show a file in a temporary tab with one click, and keep the tab with two (docs/spec.md, P2).
-- [ ] Collect issues through the repository.
+- [x] Collect issues through the repository, with a form for problems and a private way to report a security problem.
 
 **Exit when:** people outside the project have used the app on all three systems, and there is no open issue about data loss, security or crashes.
 

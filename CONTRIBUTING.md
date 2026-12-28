@@ -17,14 +17,9 @@ A new feature has to directly help to browse code, read documentation or inspect
 
 ## Report a problem
 
-[Open an issue](https://github.com/allisson/readtree/issues) with:
+[Fill in the form](https://github.com/allisson/readtree/issues/new?template=problem.yml). It asks for what is needed to find the problem. If you can, add a small project that shows it, without anything private.
 
-- The system and its version, and the version of Readtree, which is in Settings, General.
-- What you did, what you expected, and what happened.
-- For a wrong list of changes, the output of `git status --porcelain=v2`.
-- If you can, a small project that shows the problem. Remove what is private from it, and from the pictures.
-
-**Did Readtree change a file of your project, run a program from it, or use the network without your click?** That breaks its [main promise](docs/spec.md#5-read-only-guarantee) and comes before anything else. If a project could use it to attack someone, do not write the details in the issue, because everyone can read it. Say only that you found a security problem, and we will agree on a private way to send them.
+**Did Readtree change a file of your project, run a program from it, or use the network without your click?** That breaks its [main promise](docs/spec.md#5-read-only-guarantee) and comes before anything else. If a project could use it to attack someone, do not open an issue, because everyone can read it. [Report it in private](https://github.com/allisson/readtree/security/advisories/new).
 
 ## Propose a change
 
