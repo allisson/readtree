@@ -21,7 +21,7 @@ use std::path::Path;
 /// How many commits come at a time.
 const PAGE: usize = 100;
 
-/// In a folder that rarely changes, this many commits may go by before the first one that counts. Then the
+/// In a folder that rarely changes, or with a text that few commits have, this many commits may go by before the first one that counts. Then the
 /// answer comes with what there is, so that nobody waits for all of them to stop the work.
 const MAX_LOOKED: usize = 5_000;
 
@@ -31,6 +31,9 @@ const MAX_LOOKED: usize = 5_000;
 /// shortcut: with more of them in a row with wrong dates, a comparison may show commits that both branches
 /// have. Use the numbers in the commit graph of Git if someone has such a repository.
 const MAX_FURTHER: usize = 100;
+
+/// With fewer characters, a word such as `add` would also find commits that have nothing to do with it.
+const MIN_HASH: usize = 4;
 
 /// Longer than anyone writes. A message is as untrusted as the rest of the project.
 const MAX_SUBJECT: usize = 300;
@@ -99,6 +102,8 @@ pub struct History {
     base: Option<ObjectId>,
     /// The commits that lead to `base`, as far as they matter. `None` until the first page.
     excluded: Option<HashSet<ObjectId>>,
+    /// Only the commits with this text come. In lower case, and empty for all of them.
+    text: String,
     /// Only in a comparison, after the first page, when the branch has something of its own.
     pub fork: Option<Fork>,
     /// The project is a folder of a larger repository, and only the commits that changed it are here.
@@ -120,6 +125,22 @@ impl History {
     /// Only the commits that are not in another branch are here.
     pub fn is_comparison(&self) -> bool {
         self.base.is_some()
+    }
+
+    /// From here on, only the commits with this text in the message, in the name of the author or, when it may
+    /// be one, at the start of the hash.
+    pub fn find(&mut self, text: &str) {
+        self.text = text.trim().to_lowercase();
+    }
+
+    fn is_wanted(&self, id: &ObjectId, commit: &Parsed) -> bool {
+        let text = &self.text;
+        let has = |place: &str| place.to_lowercase().contains(text);
+        let is_hash = text.len() >= MIN_HASH && text.bytes().all(|b| b.is_ascii_hexdigit());
+        text.is_empty()
+            || has(&commit.message)
+            || has(&commit.author)
+            || is_hash && id.to_string().starts_with(text)
     }
 
     fn is_excluded(&self, id: &ObjectId) -> bool {
@@ -444,6 +465,7 @@ pub(crate) fn start(
         },
         base: (base.map(|base| branch_commit(&stored.repo, &stored.objects, base))).transpose()?,
         excluded: None,
+        text: String::new(),
         fork: None,
         cuts: cuts(&stored.repo)?,
         todo: BinaryHeap::new(),
@@ -475,7 +497,7 @@ pub(crate) fn next(root: &Path, history: &mut History) -> Result<Vec<Commit>, Er
         for parent in parents {
             history.add(parent, &stored.objects);
         }
-        if counts {
+        if counts && history.is_wanted(&id, &commit) {
             found.push(commit.listed(CommitId(id)));
             if found.len() == PAGE {
                 break;

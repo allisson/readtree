@@ -332,6 +332,13 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     });
     app.tell("key tab up enter");
     app.tell("wait 500");
+    app.tell("click role:tab label:History");
+    app.until("find role:listitem", |e| !e.is_null());
+    app.tell("click role:textinput label:'Find by message, author or hash'");
+    app.tell("type FIRST");
+    app.tell("wait 300");
+    app.tell("key tab down");
+    app.until("find role:group id:message", |e| e["label"] == "first");
     app.tell("click role:tab label:Files");
     app.until("find role:treeitem label:main.rs", |e| !e.is_null());
 

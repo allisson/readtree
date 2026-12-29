@@ -76,8 +76,8 @@ fn a_commit_opens_the_diff_of_each_file() {
     app.until("find role:listitem", |e| {
         first(e).starts_with("Change two files, t, ")
     });
-    // The arrows show each commit, and Tab goes to its message and to its files. The branches come first.
-    app.tell("key tab tab tab down down");
+    // The arrows show each commit, and Tab goes to its message and to its files. The branches and the text come first.
+    app.tell("key tab tab tab tab down down");
     let message = "find role:group id:message";
     app.until(message, |e| e["label"] == "Number 129");
     app.tell("key up");
@@ -104,6 +104,35 @@ fn a_commit_opens_the_diff_of_each_file() {
     }
     app.until(message, |e| e["label"] == "Number 0");
     app.until(&row("a.txt, Added"), |e| !e.is_null());
+
+    // A text finds the old ones too, without a difference between upper and lower case.
+    app.tell("key shift-tab");
+    app.tell("type 'NUMBER 7'");
+    app.until("find role:listitem", |e| {
+        first(e).starts_with("Number 79, ")
+    });
+    app.until(message, Value::is_null);
+    app.tell(&format!("key {KEY}-a"));
+    app.tell("type nothing");
+    app.until("find role:group label:'No commit found.'", |e| !e.is_null());
+    app.tell(&format!("key {KEY}-a"));
+    app.tell(&format!("type {hash}"));
+    app.until("find role:listitem", |e| {
+        first(e).starts_with("Change two files, t, ")
+    });
+    app.tell("key tab down");
+    app.until(message, |e| first(e).starts_with("Change two files"));
+    picture(&mut app, "find");
+    // An empty field brings the others back, and the selected one stays.
+    app.tell(&format!("key shift-tab {KEY}-a backspace"));
+    app.until("find role:listitem nth=1", |e| {
+        first(e).starts_with("Number 129, ")
+    });
+    app.until(message, |e| first(e).starts_with("Change two files"));
+    app.tell("type 'number 0'");
+    app.until("find role:listitem", |e| first(e).starts_with("Number 0, "));
+    app.tell("key tab down");
+    app.until(message, |e| e["label"] == "Number 0");
     assert_eq!(before, snapshot(&dir.0));
 
     // A new commit shows by itself, and the selected one stays.
@@ -111,6 +140,13 @@ fn a_commit_opens_the_diff_of_each_file() {
     commit("a.txt", "new\n", "The new one");
     app.tell("wait 2000");
     app.until(message, |e| e["label"] == "Number 0");
+    app.tell("click role:textinput label:'Find by message, author or hash'");
+    app.tell(&format!("key {KEY}-a backspace"));
+    app.until("find role:listitem", |e| {
+        first(e).starts_with("The new one, ")
+    });
+    app.tell("key tab down");
+    app.until(message, |e| e["label"] == "The new one");
     // Another branch does not have it.
     git(&repo, &["switch", "-q", "--orphan", "other"]);
     app.until("find role:group label:'No commits yet.'", |e| !e.is_null());
@@ -179,6 +215,15 @@ fn two_branches_are_compared() {
     app.until(&row("b.txt, Added"), |e| !e.is_null());
     app.until(&row("a.txt, Modified"), |e| !e.is_null());
     assert_eq!(app.tell(&row("only-main.txt, Deleted"))["count"], 0);
+    // With a text, only the commits show, and everything comes back without it.
+    app.tell("key tab");
+    app.tell("type CHANGE");
+    app.until(&row("All the changes"), Value::is_null);
+    starts(&mut app, "Change a, ");
+    app.until(&row("b.txt, Added"), Value::is_null);
+    app.tell(&format!("key {KEY}-a backspace"));
+    app.until(&row("All the changes"), |e| !e.is_null());
+    app.until(&row("b.txt, Added"), |e| !e.is_null());
     app.tell("key tab tab tab down enter");
     let tab = format!("find role:tab label:'a.txt ({from}..{to})'");
     app.until(&tab, |e| !e.is_null());
@@ -190,7 +235,7 @@ fn two_branches_are_compared() {
     // A new tag shows by itself, and takes the place of a branch.
     git(&repo, &["tag", "-a", "-m", "One", "v1", "feature/tides~1"]);
     app.tell("wait 2000");
-    app.tell("key shift-tab shift-tab shift-tab enter");
+    app.tell("key shift-tab shift-tab shift-tab shift-tab enter");
     app.until(&row("v1 (tag)"), |e| !e.is_null());
     app.tell("type v1");
     app.tell("wait 300");

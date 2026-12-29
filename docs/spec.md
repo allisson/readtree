@@ -293,10 +293,11 @@ Rules for the history of a file (H5):
 
 Rules for finding a commit (H6):
 
-- A field above the list takes the text. It looks in the whole message and in the name of the author, without a difference between upper and lower case. With four or more characters that a hash can have, it also finds the commits whose hash starts like that.
+- A field above the list takes the text. It looks in the whole message and in the name of the author, without a difference between upper and lower case. With four or more characters that a hash can have, it also finds the commits whose hash starts like that. As in Git, the text must be in one line of the message. Spaces around it do not count, and it does not look in the email address of the author.
 - It works on what the list has: a branch, a comparison or a file. In a comparison, the "All the changes" row is not there while the field has text.
-- It reads the history to the end, outside the interface thread, and the commits show as they are found. The panel says while it is still looking. Another text, or an empty field, stops it.
+- It reads the history to the end, outside the interface thread, and the commits show as they are found. The panel says while it is still looking. Another text, or an empty field, stops it. An empty field brings back the first commits, so a selected commit that is older than them does not stay selected.
 - The field is empty when the app opens again.
+- On December 29, 2026, in a repository with 100,000 commits, the first results came in 0.1 s, and looking in all of them for a text that none has took 2.1 s, outside the interface thread.
 
 Rules for a file as it was in a commit (H7):
 

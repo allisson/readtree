@@ -1102,6 +1102,9 @@ impl ProjectView {
         if let Some(search) = self.search.clone() {
             search.update(cx, |search, cx| search.use_language(window, cx));
         }
+        if let Some(history) = self.history.clone() {
+            history.update(cx, |history, cx| history.use_language(window, cx));
+        }
     }
 
     /// Applies the settings to the file on the screen, which keeps the same text at the top. They may have
