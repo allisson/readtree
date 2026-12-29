@@ -15,7 +15,8 @@ The plan is for one person working on an open source project. That is why there 
 | 4 | Git changes | Large | 0.4 |
 | 5 | Public beta on all three systems | Medium | 0.9 |
 | 6 | History, comparison, blame and a wider search | Large | 0.10 and later |
-| 7 | Stable version | Small | 1.0 |
+| 7 | Edit an allowed file | Medium | 0.11 |
+| 8 | Stable version | Small | 1.0 |
 
 If time gets short, the beta can ship without session restore (P5), without the change marks in the code (C7) and without the extra settings, as long as language, font and theme stay. The read-only guarantee cannot be cut.
 
@@ -174,7 +175,20 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 
 **Exit when:** the five are published, and the tests of section 5 of the spec pass with them.
 
-## Phase 7: stable version (1.0)
+## Phase 7: edit an allowed file (0.11)
+
+It comes before 1.0, so that no stable version promises to never write. The reasons are in [the decision](adr/0001-edit-only-an-allowed-file.md), and the behavior is in the spec, section 4.10.
+
+- [x] Write the behavior in the spec.
+- [ ] Save a file in the core, with the checks of E4 and the bytes kept as in E2. Let the boundary test accept the write only there.
+- [ ] Allow and lock a file, edit it and save it from the keyboard (E1, E2).
+- [ ] Keep the text that was not saved when the disk changes, and ask before closing (E3).
+- [ ] Add to the session test the session that saves one file (docs/spec.md, section 5).
+- [ ] In the change that lets the person save, update what the app promises in `README.md`, `AGENTS.md` and `CONTRIBUTING.md`.
+
+**Exit when:** E1 to E4 work on all three systems, and the tests of section 5 of the spec pass with them.
+
+## Phase 8: stable version (1.0)
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
@@ -190,9 +204,10 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 | GPUI or GPUI Kit breaks or stops | An update that needs large changes, or no releases | Stay on the fixed version, then use a fork |
 | Git more complex than expected | A list that differs from `git status` | Reduce the supported cases and say so in the interface, never show wrong data |
 | Slow search in a large repository | First results above the target | Adjust limits and skipped files before considering an index |
-| Growing scope | Requests for editing, a terminal or plugins | Decline based on section 10 of the spec |
+| Growing scope | Requests for a terminal, plugins, or editing beyond section 4.10 of the spec | Decline based on section 10 of the spec |
+| Losing the text of the person | Any report of a file damaged or text lost while editing | Fix it before anything else, and hold the release |
 | A single maintainer | Issues piling up | Small phases and usable versions at every step |
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7, editing an allowed file, is decided and not built. Phase 8 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
