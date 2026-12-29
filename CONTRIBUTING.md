@@ -1,6 +1,6 @@
 # Contributing to Readtree
 
-Readtree reads code and never changes it. One person maintains it, so a small and focused change is the easiest to accept.
+Readtree reads code, and changes a file only when the person allows it and saves it. One person maintains it, so a small and focused change is the easiest to accept.
 
 ## What is out of scope
 
@@ -21,7 +21,7 @@ Look at the [known limits](README.md#limits) first.
 
 [Fill in the form](https://github.com/allisson/readtree/issues/new?template=problem.yml). It asks for what is needed to find the problem. If you can, add a small project that shows it, without anything private.
 
-**Did Readtree change a file of your project, run a program from it, or use the network without your click?** That breaks its [main promise](docs/spec.md#5-read-only-guarantee) and comes before anything else. If a project could use it to attack someone, do not open an issue, because everyone can read it. [Report it in private](https://github.com/allisson/readtree/security/advisories/new).
+**Did Readtree change a file that you did not save, lose text that you wrote, run a program from it, or use the network without your click?** That breaks its [main promise](docs/spec.md#5-read-only-guarantee) and comes before anything else. If a project could use it to attack someone, do not open an issue, because everyone can read it. [Report it in private](https://github.com/allisson/readtree/security/advisories/new).
 
 ## Propose a change
 

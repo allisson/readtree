@@ -2,9 +2,9 @@
 
 ## 1. Summary
 
-Readtree is a read-only code browser: a desktop app for reading code, documentation and Git changes across several projects at once. It never edits, runs or writes anything in the projects you open.
+Readtree is a code browser, read-only by default: a desktop app for reading code, documentation and Git changes across several projects at once. It never runs anything in the projects you open, and writes only in a file that you allowed, when you save it (section 4.10).
 
-**Principle:** read code, understand changes, nothing else.
+**Principle:** read code, understand changes, fix a detail on the way, nothing else.
 
 **Audience:** developers who need to inspect projects without opening a full editor. The project is open source and maintained by one person.
 
@@ -27,6 +27,7 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 | Network | The installed app makes no network access on its own and does not check for updates. The only exception is loading the remote images of a Markdown document, after a click | Decided |
 | Switching projects | A sidebar with one icon per project | Decided |
 | Content search | In the open file and across the whole project, included in v1 | Decided |
+| Editing | Every file opens locked. The person can allow the editing of one file, in its tab, and save it. Before 1.0, see section 4.10 | Decided |
 
 Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, the comparison of branches in section 4.7, the renamed files in section 4.4 (G7), the wider search in section 4.2 (C8), and blame in section 4.8.
 
@@ -34,7 +35,8 @@ Decided on December 27, 2026: commit history, comparison of branches, blame, det
 
 - **Project:** a folder opened by the user, with or without Git.
 - **Project context:** open tabs, active tab, expanded folders, scroll position, selected panel (Files, Changes, Search or History) and search term. Each project has its own.
-- **File tab:** shows the current content on disk.
+- **File tab:** shows the current content on disk, or the text that was not saved yet in an allowed file.
+- **Editing permission:** what the person gives to one file, in its tab, so that it can be edited and saved. A file with it is **allowed**, and any other is **locked**. It is not the permission that the system gives to read or write a file.
 - **Changes tab:** shows the diff of one file. The staged and unstaged diffs of the same file, the one of each commit and the one of each comparison are separate tabs.
 
 ## 4. Functional requirements
@@ -58,7 +60,7 @@ Rules for several projects (P1, P2, P4) **[Proposed]**:
 - A project comes back with the keyboard where it was, and reads again what changed on the disk meanwhile.
 - Each project remembers whether its side panel is hidden. The width of the panel is the same for all.
 - Opening a folder that is already open goes to its project.
-- Closing a project shows the next one in the sidebar, or the previous one when it was the last. There is no confirmation, because nothing is lost on the disk.
+- Closing a project shows the next one in the sidebar, or the previous one when it was the last. There is no confirmation, because nothing is lost on the disk, except when an allowed file has text that was not saved (E3).
 - A folder that does not open shows why, and the open projects stay in the sidebar.
 
 Rules for file tabs (P2) **[Proposed]**:
@@ -105,7 +107,7 @@ Rules for the command (P7):
 | C6 | Handle special files | Binary files, files without permission and unsupported encodings each have their own message |
 | C7 | Mark changed lines in the code | The mark shows next to the number, and the View changes button opens the diff |
 | C8 | Search content across the whole project, or every open one | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
-| C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice |
+| C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice. Text that was not saved stays (E3) |
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown. GPUI Kit stops after 20 ms on a language inside another. So in a Markdown file over about 20 KB, headings keep their colors, but bold, links and code inside a paragraph may show plain. The same can happen with a very large script inside HTML.
 - **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.
@@ -126,7 +128,7 @@ Rules for the project search (C8):
 - It skips binary files, files in an unsupported encoding and files over 5 MB, and says how many were skipped because of size or encoding, and how many files and folders could not be read. **[Proposed]**
 - It stops at 2,000 results and says there are more. **[Proposed]**
 - In Markdown, the result opens in the source view so the line matches.
-- There is no text replacement.
+- There is no text replacement, here or in an allowed file.
 
 ### 4.3 Documentation
 
@@ -330,21 +332,72 @@ Known limits that few people should meet. Each one has a comment in the code, wi
 - **Path that is not valid text:** `readtree` does not open it in a window that is already open.
 - **Heading inside a list or a quote:** a link to it leaves the page where it is.
 
+### 4.10 Editing an allowed file
+
+Decided on December 29, 2026, for phase 7 of the roadmap. The reasons are in `adr/0001-edit-only-an-allowed-file.md`.
+
+It is for a small fix found while reading, such as a typo or a value in a configuration file.
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| E1 | Allow the editing of one file | Every file opens locked. Allowing one leaves all the others locked, and writes nothing |
+| E2 | Save the file | Only that file changes on the disk, only after the shortcut, and only in what the person edited |
+| E3 | Never lose text without asking | A change on the disk, locking the file, closing its tab or its project, and quitting all keep the text that was not saved, or ask first |
+| E4 | Refuse what must not change | The core refuses each case of the list below, even if the interface asks |
+
+Rules for allowing (E1):
+
+- The footer shows "Read-only" as a button. It, or Ctrl+E, allows the editing of the file on the screen, without a confirmation. The same button or shortcut locks it again.
+- While the file is allowed, the footer says "Editing" and its tab has a mark. Text that was not saved has another mark in the tab. Neither depends on color alone.
+- The editing permission belongs to the tab. It ends when the tab closes, and does not come back with the session (P5).
+- Allowing a file in a temporary tab keeps the tab. Otherwise, the next click in the side panel would take its place.
+- In an allowed file, Tab indents, with a tab if some line of the file starts with one and with spaces if not, and Esc takes the keyboard out of the editor. In a locked one, Tab still goes to the next panel.
+- A Markdown document is edited only in its source. Allowing it in the reading view goes to the source. The reading view then shows the text that was not saved, as a preview.
+
+Rules for saving (E2):
+
+- Ctrl+S saves, and so do the buttons of the notices and questions of E3. Nothing else writes, and there is no automatic save. Typing a quote or a bracket does not add the other one.
+- The file keeps its encoding, its byte order mark, and its last line break or the lack of one. The app does not remove spaces or format anything.
+- In a file where every line ends with CRLF, the new lines do too. In a file with both kinds, the lines that are there do not change, and the new ones end with LF.
+- The core writes in the file itself, without another file next to it. The permissions, the owner and the hard links stay. A power cut in the middle can leave the file incomplete.
+- If saving fails, the text stays on the screen as not saved, with the reason. If the write had already started, the notice says that the file may be incomplete.
+
+Rules for text that was not saved (E3):
+
+- Without such text, the tab follows the disk, as in C9.
+- With it, a change on the disk does not touch the text. A notice offers to reload the file, which discards the text, or to save over it.
+- Right before writing, the core compares the disk with the version that was read, and refuses if they differ. Saving over is only for the version that the notice was about, so another change asks again. A change between this check and the write is not seen.
+- If the file was deleted, the text stays with a notice, and saving is refused, because the app does not create files.
+- Locking the file, closing its tab or its project, and quitting offer to save, discard or cancel, only when there is such text. The keyboard starts in Cancel. If saving fails, nothing closes, and the file comes to the screen with the reason.
+- There are no drafts. If the app or the system stops, the text that was not saved is lost. This includes quitting from the Dock of macOS, and ending the session of the system, because GPUI does not let the app ask first.
+- The changed-line marks (C7) are the ones of the last save, and move with their lines. Blame is hidden. Both are read again after saving. The project search and the diffs read the disk, so they do not show such text.
+
+What cannot be allowed (E4):
+
+- Anything inside `.git`.
+- A symbolic link, or a file reached through one.
+- A file over 5 MB.
+- A file that the app cannot show as text: binary, in an unsupported encoding, or without permission to read.
+- A diff, or a file as it was in a commit.
+- A file without permission to write. The core opens it for writing when the person allows it, without writing, and says why it was refused. It checks again when saving, and never changes a permission.
+
+A file that Git ignores, such as `.env`, can be allowed.
+
 ## 5. Read-only guarantee
 
-This is the core promise of the product and must be verified by a test.
+This is the core promise of the product and must be verified by a test: **the app writes only in the file that the person allowed, and only when the person saves it.**
 
-1. The interface never touches the disk. It only calls read functions in the core. Both run in the same process, so nothing blocks this at run time: the interface is a separate crate, and an automated check fails if it uses `std::fs`, `std::process` or `std::net`. The one thing it asks from the system is to open the address of a link that the person clicked, in a single place, after the core checks it (section 4.3).
-2. The core exposes no function that writes, moves or deletes files, except its own: the settings, the session, and the lock and the requests of the terminal command (P7). None of them accepts the path of a file from the interface.
+1. The interface never touches the disk. It only calls functions of the core, and the only one that changes a project saves an allowed file. Both run in the same process, so nothing blocks this at run time: the interface is a separate crate, and an automated check fails if it uses `std::fs`, `std::process` or `std::net`. The one thing it asks from the system is to open the address of a link that the person clicked, in a single place, after the core checks it (section 4.3).
+2. The core exposes no function that creates, moves or deletes a file of a project, and only one that writes in one: it saves an allowed file (section 4.10). It is alone in its own source file, takes a project and a path inside it, and makes the checks of E4 itself. The core also writes the files of the app: the settings, the session, and the lock and the requests of the terminal command (P7). None of these accepts the path of a file from the interface.
 3. The app does not run the `git` binary, nor any hooks, filters, `textconv` or other programs configured in the repository. The terminal command starts only the app next to it, and an external link opens in the program that the system has for it.
 4. Reading the status does not write the index. The regular `git status` command may update `.git/index`; the app must not.
-5. These files live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
+5. The files of the app live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
 6. Symbolic links that point outside the project folder show in the tree but are not followed. Section 4.2 covers links that stay inside.
 7. The core reads outside the project folder only for the fonts of the system, which the text of an SVG needs, and for Git: the repository data of a subfolder or worktree, and the user's and the system's Git configuration, ignore and attributes files. The system configuration can define `core.autocrlf`, and its location depends on how Git was installed: the core looks for it without running `git`. The interface cannot request those paths.
 8. Only the core adds a project, from the system folder picker, the terminal command, or the session and recent projects it saved itself. The interface refers to a project by an identifier and to a file by its path inside that project, never by an absolute path. **[Proposed]**
 9. A path that comes from the project, such as an image address or the target of a symbolic link, is checked as text before any disk call. A path that names another computer (`//host/file`, `\\host\file`) is always refused, and an address in Markdown must be relative. On Windows, only looking up such a path already connects to that computer, and may offer the user's credentials to it. **[Proposed]**
 
-**Required test:** before and after an automated session, record the list of files and folders, the modification date of each one and the hash of every file, including those in `.git`. Nothing may change, appear or disappear. For a worktree or subfolder, the test also covers the repository data outside the project. One session uses the project full of traps, and another opens each test repository of section 4.4, all its changes and its last commit.
+**Required test:** before and after an automated session, record the list of files and folders, the modification date of each one and the hash of every file, including those in `.git`. Nothing may change, appear or disappear. Another session allows one file and saves it: only that file may change, only in the edited bytes, and nothing may appear. For a worktree or subfolder, the test also covers the repository data outside the project. One session uses the project full of traps, and another opens each test repository of section 4.4, all its changes and its last commit.
 
 **Program test:** a repository configured with a hook, filters, a `textconv`, an external diff command, an `fsmonitor` program and one that fetches missing objects, that each leave a trace when run. No trace may appear. The same test first uses the real Git in an equal repository, where every trace must appear. On macOS and Linux, a false `git` in the path of the app must not run either.
 
@@ -394,7 +447,7 @@ Chosen in phase 0. The measurements are in `phase-0.md`.
 | --- | --- | --- |
 | Interface | `gpui` and `gpui-kit`, with fixed versions | GPUI limits a window without focus to 30 frames per second by default |
 | Git | `gix`, and a small reader in the core for the references of reftable repositories, which `gix` cannot read | Do not open a repository with `gix`, which follows paths written in `.git` and runs external programs. The core uses only its parts that read the index, the objects, the attributes and the conversions, with no filter program, checks each path before, and compares the files itself. It compares CRLF files by the hash of the converted content, and expands a sparse index |
-| Code display | The editor from `gpui-kit`, read-only | Very long lines, see section 6 |
+| Code display | The editor from `gpui-kit`, read-only in a locked file | Very long lines, see section 6. In an allowed file, its Enter always adds LF, `set_value` clears the undo history, and its replace field has to stay off |
 | Diff | `gix-imara-diff`, on the two versions that the core reads | It only compares texts, and chooses the lines like Git. The `blob-diff` feature of `gix` would also bring code that runs programs and writes temporary files |
 | Diff display | The diff component from `gpui-kit` | The core computes the diff and sends it as a patch, so it matches the changed-line marks (C7). Right after opening a large diff, the wheel was ignored for about 0.3 s: find the cause |
 | Project search | `regex`, on the folders and the text that the core already reads | The file list and the Git ignore rules are the ones of C5, and the lines are the ones on the screen. `ignore` and `grep-searcher` would bring their own rules and their own reading of UTF-16 |
@@ -438,7 +491,7 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Top bar:** current project, whose name opens a menu to open another one or close it, the branch, go to file, text size and theme. It takes the place of the title bar of the system, so an empty part of it moves the window, and two clicks there do what the system does with a title bar. On Windows and Linux it has the buttons of the window too. If a Linux desktop insists on its own title bar, both show.
 - **Side panel:** switches between Files, Changes, Search and History, and can be hidden.
 - **Main area:** tabs, file path, actions for the type of content, and the content itself.
-- **Footer:** diff summary, notices and "Read-only".
+- **Footer:** diff summary, notices and "Read-only", which is the button to allow the editing of the file (E1).
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
 - **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`. `assets/icon.icns` and `assets/icon.ico` are made from it and have to be made again when it changes.
@@ -493,6 +546,8 @@ On macOS, Ctrl becomes Cmd, except when switching tabs.
 | F7 | Next change in the diff |
 | Shift+F7 | Previous change in the diff |
 | Ctrl+W | Close tab |
+| Ctrl+E | Allow the editing of the file, or lock it again |
+| Ctrl+S | Save an allowed file |
 | Ctrl+B | Show or hide side panel |
 | Ctrl+O | Open project |
 | Ctrl+, | Settings |
@@ -523,6 +578,6 @@ The sidebar clearly separates projects from files and meets the independent cont
 
 ## 10. Out of scope
 
-Code editing, terminal, debugger, language server, plugins, builds, running tasks or code, dependency management, text replacement and any Git write operation.
+Creating, renaming, moving or deleting files, editing beyond section 4.10 (such as completion, formatting or several files at once), terminal, debugger, language server, plugins, builds, running tasks or code, dependency management, text replacement and any Git write operation.
 
-A new feature is only accepted if it directly helps to browse code, read documentation or inspect changes.
+A new feature is only accepted if it directly helps to browse code, read documentation or inspect changes. Section 4.10 is the only exception.

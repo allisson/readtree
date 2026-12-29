@@ -1,12 +1,12 @@
 # Instructions for coding agents
 
-Readtree is a read-only code browser: a desktop app for macOS, Windows and Linux, in Rust with GPUI. `docs/spec.md` says what it must do and `docs/roadmap.md` says what comes next. Codes such as C5 or P1 are requirements in the spec. Read the parts about your change before you write code. If the code and the spec disagree, ask.
+Readtree is a code browser, where every file is read-only until the person allows its editing: a desktop app for macOS, Windows and Linux, in Rust with GPUI. `docs/spec.md` says what it must do and `docs/roadmap.md` says what comes next. Codes such as C5 or P1 are requirements in the spec. Read the parts about your change before you write code. If the code and the spec disagree, ask.
 
 ## Rules that never bend
 
-The app never changes a project it opens. Section 5 of the spec has the full list. In practice:
+The app never changes a project it opens, except a file that the person allowed, when they save it. Section 5 of the spec has the full list. In practice:
 
-- `crates/core` has no function that writes, moves or deletes a file, runs a program or uses the network. It never runs `git`. There are two exceptions. `remote.rs` downloads the images of other sites that the person asked for, and nothing else uses the network. `settings.rs` writes only the app's own files (the settings, the session, and what the terminal command leaves for the open app), and takes no path of a file to write from the interface. `crates/core/tests/boundary.rs` checks it.
+- `crates/core` has no function that writes, moves or deletes a file, runs a program or uses the network. It never runs `git`. There are three exceptions. `remote.rs` downloads the images of other sites that the person asked for, and nothing else uses the network. `settings.rs` writes only the app's own files (the settings, the session, and what the terminal command leaves for the open app), and takes no path of a file to write from the interface. `edit.rs` writes in a file that is there, after `Core::allow` gave the permission for it, and no other code may. `crates/core/tests/boundary.rs` checks it.
 - `crates/app` never touches the disk, the network or other programs. It asks the core, with a `ProjectId` and a `RelPath`, never an absolute path. `crates/app/tests/boundary.rs` fails on forbidden words, even in a comment or a text. Rename the word, do not loosen the test. The two exceptions are `picker.rs`, the folder picker of the system, and `outside.rs`, which opens a link after `web_address` of the core checks it.
 - `crates/app/command` is the `readtree` command of the terminal, a separate executable. It starts only `readtree-app`, which is next to it, and no other code outside the tests starts a program.
 - Everything that comes from a project is untrusted: file names, links, `.gitignore` and everything in `.git`. Check a path as text before any disk call, with `resolve` or `local` in `crates/core/src/path.rs`. On Windows, only looking up `//host/share` already connects to that computer.
@@ -34,6 +34,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
 ```
 
+- `crates/app/tests/edit.rs` edits and saves files in the real window. A new way to take text from the screen must ask first, with `ask` of `crates/app/src/edit.rs`, and goes in that test.
 - For a change in the core only, `cargo test -p readtree-core` is fast and opens no window.
 - `crates/app/tests/session.rs` uses the real window from the keyboard, in about 40 seconds. It proves that nothing in the project changed and that nothing reached the network. Use a new feature there too.
 - With `SESSION_PICTURE=/path/to/picture.png`, that test saves a picture of the window. Look at it after a visual change.

@@ -3,6 +3,7 @@
 use crate::blame::LineCommits;
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
+use crate::edit::{self, Editing, OnDisk};
 use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
 use crate::window::{CloseProject, Main, NextChange, NextPanel, PreviousChange, PreviousPanel};
 use crate::{
@@ -11,9 +12,9 @@ use crate::{
 };
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, BackgroundExecutor, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
-    HighlightStyle, KeyDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Subscription,
-    Task, WeakEntity, Window, div, px, relative,
+    AnyElement, App, AsyncWindowContext, BackgroundExecutor, ClickEvent, Context, Entity,
+    FocusHandle, Focusable as _, HighlightStyle, KeyDownEvent, Pixels, Point, Role, ScrollHandle,
+    SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
@@ -22,15 +23,16 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
     BufferPoint, DisplayPoint, Editor, EditorState, GutterDecoration, GutterDecorationCollection,
-    LineDecoration, LineDecorationCollection, LineDecorationProvider, RopeExt as _, TabSize,
-    TextDecoration, TextDecorationCollection,
+    InputEvent, LineDecoration, LineDecorationCollection, LineDecorationProvider, RopeExt as _,
+    TabSize, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, Theme,
+    h_flex, v_flex,
 };
 use readtree_core::{
     ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath,
@@ -157,6 +159,10 @@ struct FileTab {
     opening: Task<()>,
     /// The two versions may have changed since the app started to compare them.
     diff_old: bool,
+    /// While the person may edit the file.
+    edit: Option<Editing>,
+    /// Why the person cannot edit it, after asking.
+    not_allowed: Option<Error>,
 }
 
 impl FileTab {
@@ -187,6 +193,8 @@ impl FileTab {
             scroll: None,
             opening: Task::ready(()),
             diff_old: false,
+            edit: None,
+            not_allowed: None,
         }
     }
 
@@ -236,7 +244,17 @@ impl FileTab {
             let color = if lines.is_empty() { removed } else { changed };
             GutterDecoration::new(start(lines.start)..start(lines.end)).with_color(color)
         };
-        let marks = self.changed_lines.iter().map(mark).collect();
+        let marks = match &self.changed_marks {
+            // They moved with their lines since the last save, and only their colors may be old.
+            Some(old) if self.is_unsaved() => {
+                let mark = |at: Range<usize>| {
+                    let color = if at.is_empty() { removed } else { changed };
+                    GutterDecoration::new(at).with_color(color)
+                };
+                old.get_ranges(cx).into_iter().map(mark).collect()
+            }
+            _ => self.changed_lines.iter().map(mark).collect(),
+        };
         match &self.changed_marks {
             Some(old) => old.set(marks, cx),
             // Even with no marks, so that the text does not move when the first one comes.
@@ -258,6 +276,40 @@ impl FileTab {
 
     fn wraps(&self) -> bool {
         self.settings.wrap_lines && !self.long_line
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.edit.as_ref().is_some_and(|edit| edit.unsaved)
+    }
+
+    fn tab_size(&self, settings: &Settings) -> TabSize {
+        TabSize {
+            hard_tabs: self.edit.as_ref().is_some_and(|edit| edit.hard_tabs),
+            ..tab_size(settings)
+        }
+    }
+
+    /// Finds what the editor needs to know about the lines of a new text, and stops wrapping if one is very
+    /// long.
+    fn look_at_lines(&mut self, text: &str, window: &mut Window, cx: &mut App) {
+        let wrapped = self.wraps();
+        self.long_line = has_long_line(text);
+        self.conflict_lines = conflict_lines(text).into();
+        let wrap = self.wraps();
+        let Shown::File(state, _) = &self.shown else {
+            return;
+        };
+        if wrap == wrapped {
+            return;
+        }
+        state.update(cx, |state, cx| {
+            let mut scroll = self.scroll.unwrap_or_else(|| state.scroll_offset());
+            let top = Top::of(state, scroll.y, settings::line_height(&self.settings));
+            state.set_soft_wrap(wrap, window, cx);
+            scroll.y = px(top.scroll(state, &self.settings) as f32);
+            // `settle` goes there.
+            self.scroll = Some(scroll);
+        });
     }
 }
 
@@ -680,6 +732,10 @@ impl ProjectView {
             }
             return self.compare_versions(versions, window, cx);
         }
+        // The disk does not have these lines. Saving compares them.
+        if tab.is_unsaved() {
+            return;
+        }
         cx.notify();
         self.read_blame(cx);
         let tab = &mut self.tabs[self.front];
@@ -990,6 +1046,9 @@ impl ProjectView {
             return;
         };
         tab.reading = Some(reading);
+        if reading {
+            self.preview(window, cx);
+        }
         self.settle(window, cx);
         cx.notify();
     }
@@ -1026,6 +1085,7 @@ impl ProjectView {
         let wrapped = tab.wraps();
         let old = std::mem::replace(&mut tab.settings, new.clone());
         let (wrap, scroll) = (tab.wraps(), tab.scroll.take());
+        let tab_size = tab.tab_size(&new);
         if old == new && scroll.is_none() {
             return;
         }
@@ -1037,7 +1097,7 @@ impl ProjectView {
                 scroll.x = px(0.);
             }
             state.set_line_number(new.line_numbers, window, cx);
-            state.set_tab_size(tab_size(&new), cx);
+            state.set_tab_size(tab_size, cx);
             scroll.y = px(top.scroll(state, &new) as f32);
             state.set_scroll_offset(scroll, cx);
             top
@@ -1286,6 +1346,16 @@ impl ProjectView {
 
     /// The next tab takes the place of the one on the screen, or the previous one if it was the last.
     fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs[ix].is_unsaved() {
+            let path = self.tabs[ix].path.clone();
+            return self.ask(path, window, cx, |this, ix, window, cx| {
+                this.remove_tab(ix, window, cx)
+            });
+        }
+        self.remove_tab(ix, window, cx);
+    }
+
+    fn remove_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.remove(ix);
         let front = self.front - usize::from(ix < self.front);
         self.bring(front.min(self.tabs.len().saturating_sub(1)), window, cx);
@@ -1512,9 +1582,26 @@ impl ProjectView {
         }
     }
 
+    fn show(
+        &mut self,
+        path: &RelPath,
+        read: Result<String, Error>,
+        formatted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ix = self.find_tab(path, None);
+        if ix.is_some_and(|ix| self.tabs[ix].edit.is_some()) {
+            // What to do depends on the bytes, and the person may have text that is not saved.
+            self.check_disk(path, window, cx);
+            return self.settle(window, cx);
+        }
+        self.put(path, read, formatted, window, cx);
+    }
+
     /// A file that already shows keeps its place and, after an error, its last content. `formatted` when
     /// it may show as a document.
-    fn show(
+    fn put(
         &mut self,
         path: &RelPath,
         read: Result<String, Error>,
@@ -1526,38 +1613,24 @@ impl ProjectView {
         let Some(ix) = self.find_tab(path, None) else {
             return;
         };
-        let tab = &mut self.tabs[ix];
         cx.notify();
-        tab.large |= read.is_ok();
-        let wrapped = tab.wraps();
         if let Ok(text) = &read {
-            tab.long_line = has_long_line(text);
-            tab.conflict_lines = conflict_lines(text).into();
-            match &mut tab.document {
-                _ if !formatted => tab.document = None,
-                Some(document) => document.set_text(text, cx),
-                None => {
-                    let core = self.core.clone();
-                    tab.document = Some(Document::new(text, core, self.id, path.clone(), cx));
-                }
-            }
+            self.set_document(ix, text, formatted, cx);
+            // Before a long line comes, or it would wrap.
+            self.tabs[ix].look_at_lines(text, window, cx);
         }
-        let wrap = tab.wraps();
+        let tab = &mut self.tabs[ix];
+        tab.large |= read.is_ok();
         match (&mut tab.shown, read) {
             (Shown::File(state, problem), Ok(text)) => {
-                state.update(cx, |state, cx| {
-                    // Before a long line comes, or it would wrap.
-                    if wrap != wrapped {
-                        let mut scroll = tab.scroll.unwrap_or_else(|| state.scroll_offset());
-                        let top = Top::of(state, scroll.y, settings::line_height(&tab.settings));
-                        state.set_soft_wrap(wrap, window, cx);
-                        scroll.y = px(top.scroll(state, &tab.settings) as f32);
-                        // `settle` goes there.
-                        tab.scroll = Some(scroll);
-                    }
-                    replace_text(state, text, window, cx)
-                });
+                state.update(cx, |state, cx| replace_text(state, text, window, cx));
                 *problem = None;
+                if let Some(edit) = &mut tab.edit {
+                    edit.saved = Some(state.read(cx).text().clone());
+                    edit.unsaved = false;
+                    edit.newer = None;
+                    edit.failed = None;
+                }
             }
             (Shown::File(_, problem), Err(e)) => *problem = Some(e),
             (shown, Ok(text)) => {
@@ -1576,6 +1649,9 @@ impl ProjectView {
                         .soft_wrap(wrap)
                         .tab_size(tab_size(settings))
                         .searchable(true)
+                        // Only for when the person edits the file.
+                        .replaceable(false)
+                        .auto_close(false)
                         .default_value(text)
                 });
                 show_first_match(&state, cx);
@@ -1589,6 +1665,380 @@ impl ProjectView {
         tab.mark_conflict(cx);
         tab.mark_changes(cx);
         self.settle(window, cx);
+    }
+
+    /// Puts a new text in the reading view.
+    fn set_document(&mut self, ix: usize, text: &str, formatted: bool, cx: &mut App) {
+        let tab = &mut self.tabs[ix];
+        match &mut tab.document {
+            _ if !formatted => tab.document = None,
+            Some(document) => document.set_text(text, cx),
+            None => {
+                let (core, path) = (self.core.clone(), tab.path.clone());
+                tab.document = Some(Document::new(text, core, self.id, path, cx));
+            }
+        }
+    }
+
+    pub fn main(&self) -> WeakEntity<Main> {
+        self.shared.main.clone()
+    }
+
+    /// Whether the person may edit the file on the screen. `None` when what shows is not a file.
+    pub fn is_editing(&self) -> Option<bool> {
+        let tab = self.tabs.get(self.front).filter(|_| !self.is_missing())?;
+        matches!(tab.shown, Shown::File(..)).then_some(tab.edit.is_some())
+    }
+
+    pub fn is_unsaved(&self, path: &RelPath) -> bool {
+        let ix = self.find_tab(path, None);
+        ix.is_some_and(|ix| self.tabs[ix].is_unsaved())
+    }
+
+    /// The files with text that was not saved.
+    pub fn unsaved(&self) -> Vec<RelPath> {
+        let tabs = self.tabs.iter().filter(|t| t.is_unsaved());
+        tabs.map(|t| t.path.clone()).collect()
+    }
+
+    /// Lets the person edit the file on the screen, or locks it again.
+    pub fn toggle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.is_editing() {
+            None => {}
+            Some(false) => self.allow(window, cx),
+            Some(true) if self.tabs[self.front].is_unsaved() => {
+                let path = self.tabs[self.front].path.clone();
+                self.ask(path, window, cx, Self::lock)
+            }
+            Some(true) => self.lock(self.front, window, cx),
+        }
+    }
+
+    /// Asks what to do with the text of a file that was not saved, before `then`, which gets the place of the
+    /// tab.
+    fn ask(
+        &mut self,
+        path: RelPath,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let view = cx.entity();
+        edit::ask(
+            vec![(view.clone(), path.clone())],
+            window,
+            cx,
+            move |window, cx| {
+                view.update(cx, |this, cx| {
+                    if let Some(ix) = this.find_tab(&path, None) {
+                        then(this, ix, window, cx);
+                    }
+                })
+            },
+        );
+    }
+
+    fn allow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[self.front];
+        tab.not_allowed = None;
+        cx.notify();
+        let (core, id, path) = (self.core.clone(), self.id, tab.path.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let disk = edit::read(core, id, &path, &background).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(ix) = this.find_tab(&path, None) else {
+                    return;
+                };
+                match disk {
+                    Ok(disk) => this.start_editing(ix, disk, window, cx),
+                    Err(e) => this.tabs[ix].not_allowed = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn start_editing(
+        &mut self,
+        ix: usize,
+        disk: OnDisk,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The person may have asked twice.
+        if self.tabs[ix].edit.is_some() || !matches!(self.tabs[ix].shown, Shown::File(..)) {
+            return;
+        }
+        if ix == self.front {
+            self.keep_scroll(cx);
+        }
+        let hard_tabs = disk.text.lines().any(|line| line.starts_with('\t'));
+        let path = self.tabs[ix].path.clone();
+        // The screen may have an older version.
+        self.put(&path, Ok(disk.text), disk.formatted, window, cx);
+        let tab = &mut self.tabs[ix];
+        let Shown::File(state, _) = &tab.shown else {
+            return;
+        };
+        let changes = cx.subscribe_in(state, window, move |this, _, event, window, cx| {
+            if let InputEvent::Change = event {
+                this.on_edit(&path, window, cx);
+            }
+        });
+        tab.edit = Some(Editing {
+            allowed: Some(disk.allowed),
+            saved: Some(state.read(cx).text().clone()),
+            unsaved: false,
+            newer: None,
+            failed: None,
+            hard_tabs,
+            checking: Task::ready(()),
+            _changes: changes,
+        });
+        let tab_size = tab.tab_size(&tab.settings);
+        state.update(cx, |state, cx| state.set_tab_size(tab_size, cx));
+        // Or the next file of the side panel would take its place.
+        tab.temporary = false;
+        // Only the source can be edited.
+        tab.reading = Some(false);
+        if ix == self.front && self.active {
+            self.settle(window, cx);
+            self.focus_content(window, cx);
+        }
+    }
+
+    /// The file is only to read again, and shows what the disk has.
+    fn lock(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[ix];
+        let edit = tab.edit.take();
+        let saved = edit.filter(|edit| edit.unsaved).and_then(|e| e.saved);
+        // The disk may not answer.
+        if let (Shown::File(state, _), Some(saved)) = (&tab.shown, saved) {
+            state.update(cx, |state, cx| {
+                replace_text(state, saved.to_string(), window, cx)
+            });
+        }
+        self.read_tab(ix, None, false, window, cx);
+        if ix == self.front && self.active {
+            self.focus_content(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// After each change that the person makes, and after saving.
+    fn on_edit(&mut self, path: &RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.find_tab(path, None) else {
+            return;
+        };
+        let tab = &mut self.tabs[ix];
+        let (Shown::File(state, _), Some(edit)) = (&tab.shown, &mut tab.edit) else {
+            return;
+        };
+        let text = state.read(cx).text().clone();
+        let was = edit.unsaved;
+        edit.unsaved = edit.saved.as_ref() != Some(&text);
+        let (unsaved, waiting) = (edit.unsaved, edit.newer.is_some());
+        tab.look_at_lines(&text.to_string(), window, cx);
+        tab.mark_conflict(cx);
+        if was && !unsaved {
+            if waiting {
+                // Without text to keep, the tab follows the disk again.
+                self.check_disk(path, window, cx);
+            }
+            if ix == self.front {
+                self.compare_front(window, cx);
+            }
+        }
+        self.settle(window, cx);
+        cx.notify();
+    }
+
+    /// Looks again at a file that the person may edit.
+    fn check_disk(&mut self, path: &RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        let (core, id, file) = (self.core.clone(), self.id, path.clone());
+        let Some(ix) = self.find_tab(path, None) else {
+            return;
+        };
+        let Some(edit) = &mut self.tabs[ix].edit else {
+            return;
+        };
+        // Saving looks at the disk when it ends. Until then, the file may be half written.
+        if edit.allowed.is_none() {
+            return;
+        }
+        edit.checking = cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let disk = edit::read(core, id, &file, &background).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.follow_disk(&file, disk, window, cx)
+            });
+        });
+    }
+
+    fn follow_disk(
+        &mut self,
+        path: &RelPath,
+        disk: Result<OnDisk, Error>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.find_tab(path, None) else {
+            return;
+        };
+        let tab = &mut self.tabs[ix];
+        let (Shown::File(_, problem), Some(edit)) = (&mut tab.shown, &mut tab.edit) else {
+            return;
+        };
+        cx.notify();
+        *problem = None;
+        match disk {
+            Err(e) => {
+                edit.failed = None;
+                *problem = Some(e);
+            }
+            Ok(disk) => {
+                let known = edit.allowed.as_ref();
+                if known.is_some_and(|known| known.is_same_version(&disk.allowed)) {
+                    edit.newer = None;
+                } else if edit.unsaved {
+                    edit.failed = None;
+                    edit.newer = Some(disk);
+                } else {
+                    self.use_disk(ix, disk, window, cx);
+                }
+            }
+        }
+    }
+
+    /// The text of the disk takes the place of the one on the screen.
+    fn use_disk(&mut self, ix: usize, disk: OnDisk, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(edit) = &mut self.tabs[ix].edit {
+            edit.allowed = Some(disk.allowed);
+        }
+        let path = self.tabs[ix].path.clone();
+        self.put(&path, Ok(disk.text), disk.formatted, window, cx);
+        if ix == self.front {
+            self.compare_front(window, cx);
+        }
+    }
+
+    /// Discards the text of the person for the version of the notice, or saves over it.
+    fn choose_version(&mut self, over: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.front;
+        let Some(edit) = self.tabs.get_mut(front).and_then(|t| t.edit.as_mut()) else {
+            return;
+        };
+        // While it saves, the notice is about to change.
+        if edit.allowed.is_none() {
+            return;
+        }
+        let Some(disk) = edit.newer.take() else {
+            return;
+        };
+        match over {
+            true => {
+                edit.allowed = Some(disk.allowed);
+                self.save_front(window, cx);
+            }
+            false => self.use_disk(front, disk, window, cx),
+        }
+        // The buttons go away.
+        self.focus_content(window, cx);
+        cx.notify();
+    }
+
+    pub fn save_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.front) else {
+            return;
+        };
+        let path = tab.path.clone();
+        if self.is_editing() == Some(true) {
+            cx.spawn_in(window, async move |this, cx| {
+                Self::save(&this, &path, cx).await
+            })
+            .detach();
+        }
+    }
+
+    /// Saves a file, if it has text that was not. If it fails, the text stays like that, with the reason.
+    pub async fn save(this: &WeakEntity<Self>, path: &RelPath, cx: &mut AsyncWindowContext) {
+        let background = cx.background_executor().clone();
+        let (core, mut allowed, text) = loop {
+            let start = this.update(cx, |this, cx| {
+                let ix = this.find_tab(path, None)?;
+                let tab = &mut this.tabs[ix];
+                let (Shown::File(state, _), Some(edit)) = (&tab.shown, &mut tab.edit) else {
+                    return None;
+                };
+                if !edit.unsaved {
+                    return None;
+                }
+                let text = state.read(cx).text().clone();
+                Some(edit.allowed.take().map(|allowed| {
+                    // What it read may be from before this.
+                    edit.checking = Task::ready(());
+                    (this.core.clone(), allowed, text)
+                }))
+            });
+            match start {
+                Ok(Some(Some(start))) => break start,
+                // Another save did not end yet.
+                Ok(Some(None)) => background.timer(SETTLE).await,
+                _ => return,
+            }
+        };
+        let saving = background.spawn(async move {
+            let saved = core.save_file(&mut allowed, &text.to_string());
+            (allowed, text, saved)
+        });
+        let (allowed, text, saved) = saving.await;
+        let _ = this.update_in(cx, |this, window, cx| {
+            let ix = this.find_tab(path, None);
+            let Some(edit) = ix.and_then(|ix| this.tabs[ix].edit.as_mut()) else {
+                return;
+            };
+            edit.allowed = Some(allowed);
+            edit.failed = saved.err();
+            match &edit.failed {
+                None => {
+                    edit.saved = Some(text);
+                    edit.newer = None;
+                }
+                Some(Error::Incomplete(_)) => edit.saved = None,
+                Some(_) => {}
+            }
+            this.on_edit(path, window, cx);
+            // It says what is there now, if that is why the save failed.
+            this.check_disk(path, window, cx);
+            this.read_status(window, cx);
+        });
+    }
+
+    /// Shows in the reading view the text that was not saved.
+    fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.front).filter(|t| t.edit.is_some()) else {
+            return;
+        };
+        let Shown::File(state, _) = &tab.shown else {
+            return;
+        };
+        let (path, text) = (tab.path.clone(), state.read(cx).text().to_string());
+        cx.spawn_in(window, async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let formatted = document::can_show(&path, &text, &background).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(ix) = this.find_tab(&path, None)
+                    && this.tabs[ix].edit.is_some()
+                {
+                    this.set_document(ix, &text, formatted, cx);
+                    this.settle(window, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn row(
@@ -1692,6 +2142,14 @@ impl ProjectView {
                 }));
             let rest = label.strip_prefix(&**name).unwrap_or("").to_string();
             let ring = inner_ring(cx);
+            let state = tab.edit.as_ref().map(|edit| match edit.unsaved {
+                true => (text::unsaved(), icons::IconName::CircleDot),
+                false => (text::editing(), icons::IconName::Pencil),
+            });
+            let (label, path) = match state {
+                Some((state, _)) => (format!("{label}, {state}"), format!("{path}\n{state}")),
+                None => (label, path),
+            };
             Tab::new(ix)
                 .selected(front)
                 .accessibility_label(label)
@@ -1730,6 +2188,7 @@ impl ProjectView {
                             tab.child(div().flex_none().text_color(muted).child(rest))
                         }),
                 )
+                .children(state.map(|(_, icon)| Icon::new(icon).size(px(13.)).flex_none()))
                 .child(close)
                 .tooltip(move |window, cx| {
                     let text = match temporary {
@@ -1830,9 +2289,13 @@ impl ProjectView {
             Shown::File(state, problem) => v_flex()
                 .size_full()
                 .children(problem.as_ref().map(|e| {
-                    let text = format!("{} {}", text::last_content(), text::error(e));
+                    let text = match tab.is_unsaved() {
+                        true => format!("{} {}", text::error(e), text::text_kept()),
+                        false => format!("{} {}", text::last_content(), text::error(e)),
+                    };
                     banner(Alert::warning("last-content", text), cx)
                 }))
+                .children(self.edit_notice(tab, cx))
                 .map(|file| match tab.document(&settings) {
                     Some(document) => file
                         .children(tab.not_opened.as_ref().map(|address| {
@@ -1842,13 +2305,7 @@ impl ProjectView {
                                 cx.notify();
                             });
                             let text = text::not_opened(address);
-                            // The driver of the tests does not see the alert.
-                            div()
-                                .id("not-opened")
-                                .test_support()
-                                .role(Role::Group)
-                                .aria_label(text.clone())
-                                .child(banner(Alert::warning("alert", text), cx).on_close(close))
+                            warning("not-opened", text, |alert| alert.on_close(close), cx)
                         }))
                         .children(blocked_images(document, cx))
                         .child(
@@ -1877,22 +2334,13 @@ impl ProjectView {
                                 true => text::conflict_without_lines(),
                                 false => text::conflict(),
                             };
-                            // The driver of the tests does not see the alert.
-                            file.child(
-                                div()
-                                    .id("conflict")
-                                    .test_support()
-                                    .role(Role::Group)
-                                    .aria_label(text)
-                                    .child(banner(Alert::warning("alert", text), cx)),
-                            )
+                            file.child(warning("conflict", text.into(), |alert| alert, cx))
                         })
                         .when(settings.wrap_lines && tab.long_line, |file| {
                             file.child(banner(Alert::info("not-wrapped", text::not_wrapped()), cx))
                         })
                         .children(
-                            tab.blame
-                                .as_ref()
+                            (tab.blame.as_ref().filter(|_| !tab.is_unsaved()))
                                 .map(|blame| blame.bar(state.read(cx), cx)),
                         )
                         .child(
@@ -1907,7 +2355,7 @@ impl ProjectView {
                                 .child(
                                     div().flex_1().min_w_0().h_full().child(
                                         Editor::new(state)
-                                            .readonly(true)
+                                            .readonly(tab.edit.is_none())
                                             .appearance(false)
                                             .line_height(settings::line_height(&settings))
                                             .font_features(settings::font_features(&settings))
@@ -1915,12 +2363,46 @@ impl ProjectView {
                                     ),
                                 )
                                 .children(
-                                    (tab.blame.as_ref().filter(|_| roomy))
+                                    (tab.blame.as_ref().filter(|_| roomy && !tab.is_unsaved()))
                                         .map(|blame| blame.column(state, cx)),
                                 ),
                         ),
                 }),
         }
+    }
+
+    /// What the person has to know, or to choose, about the editing of the file.
+    fn edit_notice(&self, tab: &FileTab, cx: &Context<Self>) -> Option<AnyElement> {
+        if let Some(e) = &tab.not_allowed {
+            let close = cx.listener(|this, _, window, cx| {
+                this.tabs[this.front].not_allowed = None;
+                this.focus_content(window, cx);
+                cx.notify();
+            });
+            let notice = warning(
+                "not-allowed",
+                text::cannot_edit(e),
+                |alert| alert.on_close(close),
+                cx,
+            );
+            return Some(notice);
+        }
+        let edit = tab.edit.as_ref()?;
+        if edit.newer.is_some() {
+            let button = |id: &'static str, name, over| {
+                let choose =
+                    cx.listener(move |this, _, window, cx| this.choose_version(over, window, cx));
+                Button::new(id).small().label(name).on_click(choose)
+            };
+            let buttons = [
+                button("reload", text::reload(), false),
+                button("save-over", text::save_over(), true),
+            ];
+            let notice = notice("newer", text::changed_on_disk().into(), buttons, cx);
+            return Some(notice);
+        }
+        let text = text::not_saved_file(edit.failed.as_ref()?);
+        Some(warning("not-saved", text, |alert| alert, cx))
     }
 }
 
@@ -1944,6 +2426,45 @@ pub fn banner(alert: Alert, cx: &App) -> Alert {
     alert.banner().text_color(cx.theme().foreground)
 }
 
+/// `more` adds to the banner. The driver of the tests does not see the alert, only what is around it.
+fn warning(
+    id: &'static str,
+    text: String,
+    more: impl FnOnce(Alert) -> Alert,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .id(id)
+        .test_support()
+        .role(Role::Group)
+        .aria_label(text.clone())
+        .child(more(banner(Alert::warning("alert", text), cx)))
+        .into_any_element()
+}
+
+/// A notice above the file, with something to choose.
+fn notice(
+    id: &'static str,
+    text: String,
+    buttons: impl IntoIterator<Item = Button>,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .id(id)
+        .test_support()
+        .role(Role::Group)
+        .aria_label(text.clone())
+        .flex_none()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .text_sm()
+        .bg(cx.theme().muted)
+        .child(div().flex_1().min_w_0().child(text))
+        .children(buttons)
+        .into_any_element()
+}
+
 /// Offers to load the images of other sites.
 fn blocked_images(document: &Document, cx: &Context<ProjectView>) -> Option<impl IntoElement> {
     let sites = document.blocked_sites(cx);
@@ -1962,20 +2483,7 @@ fn blocked_images(document: &Document, cx: &Context<ProjectView>) -> Option<impl
         .small()
         .label(text::load_images())
         .on_click(load);
-    let row = h_flex()
-        .id("blocked-images")
-        .test_support()
-        .role(Role::Group)
-        .aria_label(text.clone())
-        .flex_none()
-        .gap_3()
-        .px_4()
-        .py_2()
-        .text_sm()
-        .bg(cx.theme().muted)
-        .child(div().flex_1().min_w_0().child(text))
-        .child(button);
-    Some(row)
+    Some(notice("blocked-images", text, [button], cx))
 }
 
 pub fn message(
@@ -2303,7 +2811,8 @@ impl Render for ProjectView {
                     });
                     let button = text_button("blame", text::blame(), cx).toggled(is_on);
                     let behind = cx.theme().muted;
-                    bar.child(button.when(is_on, |b| b.bg(behind)).on_click(toggle))
+                    let button = button.when(is_on, |b| b.bg(behind)).on_click(toggle);
+                    bar.child(button.disabled(tab.is_unsaved()))
                 })
                 .when_some(
                     (self.unstaged.get(&tab.path)).filter(|_| tab.versions.is_none()),
@@ -2332,7 +2841,13 @@ impl Render for ProjectView {
             .children(bar)
             .child(
                 div()
-                    .key_context("Reading")
+                    // In both, but Tab stays in the text that the person may edit.
+                    .key_context(
+                        match self.is_editing() == Some(true) && self.text().is_some() {
+                            true => "Editing",
+                            false => "Reading",
+                        },
+                    )
                     .on_action(|_: &NextPanel, window, cx| window.focus_next(cx))
                     .on_action(|_: &PreviousPanel, window, cx| window.focus_prev(cx))
                     .flex_1()

@@ -304,6 +304,8 @@ fn the_changes_panel_follows_the_repository() {
     // Away from the screen, a project keeps its last number.
     app.tell(&format!("key {KEY}-1"));
     app.until("find role:tree", |e| !e.is_null());
+    // A reading that started on the screen still ends, and would find the new file.
+    app.tell("wait 2000");
     fs::write(plain.join("new.txt"), "new").unwrap();
     app.tell("wait 1000");
     app.until(&button("plain, 2 changed files"), |e| !e.is_null());

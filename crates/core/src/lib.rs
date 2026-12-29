@@ -1,5 +1,6 @@
 //! Everything Readtree reads from the disk goes through this crate. It writes only its own files, in
-//! `settings.rs`, and uses the network only for the images that the person asks for, in `remote.rs`.
+//! `settings.rs`, and a file that the person allowed, in `edit.rs`. It uses the network only for the images
+//! that the person asks for, in `remote.rs`.
 //!
 //! The interface names a project by its [`ProjectId`] and a file by its [`RelPath`]. It cannot ask for an
 //! absolute path, and every path is checked again on each call. See `docs/spec.md`, section 5.
@@ -7,6 +8,7 @@
 mod blame;
 mod conflict;
 mod diff;
+mod edit;
 mod find;
 mod git;
 mod handover;
@@ -28,6 +30,7 @@ mod watch;
 pub use blame::{Blame, BlamedCommit, Run};
 pub use conflict::conflict_lines;
 pub use diff::{FileDiff, NotText, Versions};
+pub use edit::Allowed;
 pub use find::Files;
 pub use git::{Branch, Head};
 pub use handover::Given;
@@ -54,6 +57,9 @@ pub const LARGE_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// A file over this size never opens. On the screen, a file takes about six times its size in memory.
 pub const MAX_FILE_BYTES: u64 = 500 * 1024 * 1024;
+
+/// A file over this size cannot be edited (docs/spec.md, section 4.10).
+pub const MAX_EDITED_BYTES: u64 = 5 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ProjectId(usize);
@@ -88,6 +94,16 @@ pub enum Error {
     /// The regular expression of a search has a mistake, or would take too much memory. Says which one, in
     /// English.
     InvalidPattern(String),
+    /// It is in `.git`, or behind a symbolic link.
+    NeverEdited,
+    /// Over [`MAX_EDITED_BYTES`].
+    TooLargeToEdit(u64),
+    /// The system lets the app read the file, and not write in it.
+    NotWritable,
+    /// The file on the disk is not the one that the person edited.
+    Changed,
+    /// Saving stopped in the middle, so the file may have only a part of the text. Says why.
+    Incomplete(String),
     Other(String),
 }
 
@@ -286,6 +302,20 @@ impl Core {
     pub fn read(&self, id: ProjectId, file: &RelPath, large: bool) -> Result<String, Error> {
         let (root, named) = self.roots(id);
         read::read(&root, &named, file, large)
+    }
+
+    /// Lets the person edit a file, and gives its text now. It writes nothing. After [`Error::Changed`],
+    /// allowing the file again is what lets the person save over the new version.
+    pub fn allow(&self, id: ProjectId, file: &RelPath) -> Result<(Allowed, String), Error> {
+        let (root, named) = self.roots(id);
+        edit::allow(&root, &named, id, file)
+    }
+
+    /// Writes `text` in an allowed file, if the disk still has what was read or saved last. The encoding,
+    /// the byte order mark and the CRLF line endings stay. After an error, `file` can be saved again.
+    pub fn save_file(&self, file: &mut Allowed, text: &str) -> Result<(), Error> {
+        let (root, named) = self.roots(file.project);
+        file.save(&root, &named, text)
     }
 
     /// Reads an image to show in a document. An SVG comes without its references to other files.

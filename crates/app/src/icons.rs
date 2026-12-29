@@ -19,6 +19,8 @@ icon_assets!(
         GitCompare,
         Keyboard,
         Lock,
+        Pencil,
+        CircleDot,
         SlidersHorizontal,
         CaseSensitive,
         Regex,
@@ -120,6 +122,8 @@ mod tests {
             IconName::FileText,
             IconName::GitBranch,
             IconName::Lock,
+            IconName::Pencil,
+            IconName::CircleDot,
         ];
         let paths = names.map(|name| name.path().to_string());
         for path in paths.iter().map(|p| &**p) {
