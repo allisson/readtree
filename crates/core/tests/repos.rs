@@ -180,6 +180,50 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     let ours: Vec<_> = ours.collect();
     assert_eq!(ours, Vec::from_iter(text(&log).lines()), "{}", repo.name);
 
+    // By the message, as Git does, by the name of the author, or by the hash.
+    let last = text(&["rev-parse", "HEAD"]).trim().to_uppercase();
+    for wanted in [
+        "SIDE",
+        " date ",
+        "ção",
+        "T",
+        "t@t",
+        &last[..5],
+        &last[..3],
+        &last,
+    ] {
+        let (term, grep) = (wanted.trim(), format!("--grep={}", wanted.trim()));
+        let mut log = vec!["log", "--no-show-signature", "--format=%h", "--abbrev=7"];
+        log.extend(["-i", "-F", &grep, "HEAD"]);
+        if history.is_part {
+            log.extend(["--", "."]);
+        }
+        let by_message = text(&log);
+        let theirs = commits.iter().filter(|c| {
+            let id = c.id.to_string();
+            by_message.lines().any(|line| line == id)
+                || c.author.to_lowercase().contains(&term.to_lowercase())
+                || term.len() > 3 && last.starts_with(term) && last.starts_with(&id.to_uppercase())
+        });
+        let mut found = again.clone();
+        found.find(wanted);
+        let mut ours = vec![];
+        while !found.is_done() {
+            ours.extend(core.commits(id, &mut found).unwrap());
+        }
+        let name = format!("{}: {wanted}", repo.name);
+        assert_eq!(ours, Vec::from_iter(theirs.cloned()), "{name}");
+    }
+    let mut found = again.clone();
+    // Git compares these letters only in some languages of the system.
+    found.find("ÇÃO");
+    let mut count = 0;
+    while !found.is_done() {
+        count += core.commits(id, &mut found).unwrap().len();
+    }
+    let has_body = commits.iter().any(|c| c.subject == "Side in two lines");
+    assert_eq!(count, usize::from(has_body), "{}", repo.name);
+
     for commit in &commits {
         let (id_text, name) = (commit.id.to_string(), format!("{}: {commit:?}", repo.name));
         let details = core.commit(id, commit.id).unwrap();
@@ -357,6 +401,17 @@ fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
                 log.extend(["--", "."]);
             }
             assert_eq!(ours, Vec::from_iter(text(&log).lines()), "{name}");
+            if base_name == "refs/heads/main" {
+                let mut found = core.history(id, Some(branch), Some(base)).unwrap().unwrap();
+                found.find("e");
+                let mut ours = vec![];
+                while !found.is_done() {
+                    ours.extend(core.commits(id, &mut found).unwrap());
+                }
+                let ours: Vec<_> = ours.iter().map(|c| c.id.to_string()).collect();
+                log.splice(1..1, ["-i", "-F", "--grep=e"]);
+                assert_eq!(ours, Vec::from_iter(text(&log).lines()), "{name}");
+            }
 
             let nothing = match history.is_part {
                 true => text(&["rev-list", "--count", &range]).trim() == "0",

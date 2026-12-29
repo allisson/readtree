@@ -115,6 +115,9 @@ texts! {
     no_comparison: "none", "nenhum";
     choose_branch: "Choose a branch or a tag", "Escolha um branch ou uma tag";
     find_branch: "Find a branch or a tag", "Buscar um branch ou uma tag";
+    find_commit: "Find by message, author or hash", "Buscar por mensagem, autor ou hash";
+    no_commit_found: "No commit found.", "Nenhum commit encontrado.";
+    still_looking: "Still looking in the older commits…", "Ainda buscando no histórico mais antigo…";
     all_changes: "All the changes", "Todas as alterações";
     all_changes_hint: "Everything that the first one changed since it left the other one.", "Tudo o que o primeiro alterou desde que saiu do outro.";
     not_related: "The two have no commit in common, so everything that is not the same in them is here.", "Os dois não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";

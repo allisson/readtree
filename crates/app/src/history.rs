@@ -2,17 +2,19 @@
 //! the selected one (docs/spec.md, sections 4.6 and 4.7).
 
 use crate::changes::{change_row, is_focused, row};
+use crate::icons::IconName;
 use crate::look::inner_ring;
 use crate::{project::ProjectView, text};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Role, ScrollHandle,
-    SharedString, Subscription, Task, WeakEntity, Window, div, point, px, relative,
+    ScrollStrategy, SharedString, Subscription, Task, WeakEntity, Window, div, point, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, StyledExt as _, h_flex, v_flex};
 use readtree_core::{
     Branch, ChangedFile, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, Versions,
 };
@@ -28,6 +30,11 @@ pub struct HistoryPanel {
     base: Option<Branch>,
     branch_field: Entity<BranchField>,
     base_field: Entity<BranchField>,
+    text_field: Entity<InputState>,
+    /// Only the commits with it are on the screen. Empty for all of them.
+    text: String,
+    /// There may be more commits with the text, besides the ones on the screen.
+    looking: bool,
     /// Where the commits on the screen start. Empty until the first time.
     start: Option<Result<Option<History>, Error>>,
     /// What comes after them. Empty while it reads, and after an error.
@@ -45,7 +52,7 @@ pub struct HistoryPanel {
     starting: Task<()>,
     loading: Task<()>,
     reading: Task<()>,
-    _events: [Subscription; 4],
+    _events: [Subscription; 5],
 }
 
 type BranchField = SelectState<SearchableVec<Choice>>;
@@ -186,6 +193,12 @@ impl HistoryPanel {
                 this.start_again(window, cx);
             }
         });
+        let text_field = cx.new(|cx| InputState::new(window, cx).placeholder(text::find_commit()));
+        let on_text = cx.subscribe_in(&text_field, window, |this, _, event, window, cx| {
+            if let InputEvent::Change = event {
+                this.find(window, cx);
+            }
+        });
         Self {
             core,
             id,
@@ -194,6 +207,9 @@ impl HistoryPanel {
             base: None,
             branch_field,
             base_field,
+            text_field,
+            text: String::new(),
+            looking: false,
             start: None,
             rest: None,
             problem: None,
@@ -206,13 +222,43 @@ impl HistoryPanel {
             starting: Task::ready(()),
             loading: Task::ready(()),
             reading: Task::ready(()),
-            _events: [on_commit, on_file, on_branch, on_base],
+            _events: [on_commit, on_file, on_branch, on_base, on_text],
         }
+    }
+
+    /// The field keeps its text from when it was created.
+    pub fn use_language(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = text::find_commit();
+        (self.text_field).update(cx, |field, cx| field.set_placeholder(name, window, cx));
+    }
+
+    /// Shows only the commits with the text of the field.
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.text_field.read(cx).value().trim().to_string();
+        if self.text == text {
+            return;
+        }
+        self.text = text;
+        // Without a start, the commits come after it is read.
+        if let Some(Ok(Some(start))) = &self.start {
+            // With a text, the first page takes the place of the old commits even when it has none.
+            let wanted = usize::from(self.text.is_empty());
+            self.load(start.clone(), wanted, true, window, cx);
+            self.commits.update(cx, |list, cx| {
+                let first = IndexPath::default();
+                list.scroll_to_item(first, ScrollStrategy::Top, window, cx);
+            });
+        }
+    }
+
+    fn stop(&mut self) {
+        self.loading = Task::ready(());
+        self.looking = false;
     }
 
     /// Another branch was chosen.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.loading = Task::ready(());
+        self.stop();
         self.start = None;
         self.add(vec![], None, None, true, window, cx);
         self.show(None, window, cx);
@@ -263,7 +309,10 @@ impl HistoryPanel {
                 this.start = Some(start);
                 match history {
                     Some(history) => this.load(history, wanted, true, window, cx),
-                    None => this.add(vec![], None, None, true, window, cx),
+                    None => {
+                        this.stop();
+                        this.add(vec![], None, None, true, window, cx)
+                    }
                 }
             });
         });
@@ -276,35 +325,60 @@ impl HistoryPanel {
     }
 
     /// Reads at least `wanted` commits, if there are so many. When `fresh`, they take the place of the ones
-    /// on the screen.
+    /// on the screen. With a text to find, it goes on to the end, and shows the others as they come.
     fn load(
         &mut self,
         mut history: History,
-        wanted: usize,
-        fresh: bool,
+        mut wanted: usize,
+        mut fresh: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let (core, id) = (self.core.clone(), self.id);
+        history.find(&self.text);
+        let finding = !self.text.is_empty();
         self.loading = cx.spawn_in(window, async move |this, cx| {
             let (mut found, mut problem) = (vec![], None);
             // One page at a time, so that dropping this task stops it.
-            while found.len() < wanted && !history.is_done() && problem.is_none() {
-                let core = core.clone();
-                let page = cx.background_spawn(async move {
-                    let commits = core.commits(id, &mut history);
-                    (commits, history)
+            loop {
+                if !history.is_done() {
+                    let core = core.clone();
+                    let page = cx.background_spawn(async move {
+                        let commits = core.commits(id, &mut history);
+                        (commits, history)
+                    });
+                    let commits;
+                    (commits, history) = page.await;
+                    match commits {
+                        Ok(commits) => found.extend(commits),
+                        Err(e) => problem = Some(e),
+                    }
+                }
+                let is_over = history.is_done() || problem.is_some();
+                let is_enough = is_over || found.len() >= wanted;
+                if !is_enough && !finding {
+                    continue;
+                }
+                let (page, rest) = match is_enough {
+                    true => (std::mem::take(&mut found), !finding),
+                    false => (vec![], false),
+                };
+                let rest = rest.then(|| history.clone());
+                let problem = problem.take();
+                let shown = this.update_in(cx, |this, window, cx| {
+                    this.looking = finding && !is_over;
+                    match is_enough {
+                        true => this.add(page, rest, problem, fresh, window, cx),
+                        false => cx.notify(),
+                    }
                 });
-                let commits;
-                (commits, history) = page.await;
-                match commits {
-                    Ok(commits) => found.extend(commits),
-                    Err(e) => problem = Some(e),
+                if is_over || !finding || shown.is_err() {
+                    return;
+                }
+                if is_enough {
+                    (wanted, fresh) = (1, false);
                 }
             }
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.add(found, Some(history), problem, fresh, window, cx)
-            });
         });
     }
 
@@ -664,11 +738,17 @@ impl Render for HistoryPanel {
                 .text_color(muted)
                 .child(text)
         };
+        let finding = !self.text.is_empty();
         // While the first ones come, the panel is only empty.
         let still_reading = is_empty && self.problem.is_none() && !self.loading.is_ready();
         let above = (self.start.as_ref())
             .filter(|_| !still_reading)
-            .and_then(|start| text::history_notice(start, is_empty && self.problem.is_none()));
+            .and_then(|start| {
+                text::history_notice(start, is_empty && !finding && self.problem.is_none())
+            });
+        let has_start = matches!(self.start, Some(Ok(Some(_))));
+        let nothing = finding && has_start && is_empty && !still_reading && !self.looking;
+        let nothing = nothing && self.problem.is_none();
         let field = |field: &Entity<BranchField>, id: &'static str, name: &'static str| {
             let label = name.trim_end().trim_end_matches(':');
             Select::new(field)
@@ -688,14 +768,32 @@ impl Render for HistoryPanel {
             v_flex()
                 .flex_none()
                 .gap_1p5()
-                .pb_2()
+                .pb_1p5()
                 .child(field(&self.branch_field, "branch", text::branch()))
                 .child(field(&self.base_field, "base", text::compare_with()))
         });
-        let below = self.problem.as_ref().map(text::older_commits);
+        // A repository may have commits and no branch.
+        let can_find = finding || !is_empty || !self.branches.is_empty();
+        let text_field = can_find.then(|| {
+            // `Input` has another `h`, only for one with many lines.
+            let field = Styled::h(Input::new(&self.text_field), px(34.))
+                .aria_label(text::find_commit())
+                .px(px(10.))
+                .rounded(px(10.))
+                .bg(cx.theme().background)
+                .text_size(px(13.))
+                .prefix(Icon::new(IconName::Search).size(px(14.)).text_color(muted));
+            div().flex_none().pb_2().child(field)
+        });
+        let below = match &self.problem {
+            Some(e) => Some(text::older_commits(e)),
+            None => (finding && self.looking).then(text::still_looking),
+        };
         v_flex()
             .size_full()
             .children(fields)
+            .children(text_field)
+            .children(nothing.then(|| notice("nothing", text::no_commit_found())))
             .children(above.map(|text| notice("history", text)))
             .child(
                 div()

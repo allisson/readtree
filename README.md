@@ -60,7 +60,7 @@ The Changes panel lists what is staged, unstaged and in conflict, and opens each
 
 ### Go through the history
 
-The History panel lists the commits of a branch, with the message, the files and the diff of each one. It also compares two branches or tags: what one has that the other does not.
+The History panel lists the commits of a branch, with the message, the files and the diff of each one. It finds a commit by its message, its author or its hash, however old it is. It also compares two branches or tags: what one has that the other does not.
 
 <picture>
   <source srcset="docs/images/history-dark.webp" media="(prefers-color-scheme: dark)">
