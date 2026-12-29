@@ -24,7 +24,7 @@ use gpui_kit::component::{
     ThemeMode, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use readtree_core::{
-    Core, Error, Given, Language, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES,
+    Core, Error, Given, Language, Line, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES,
     Theme as Choice,
 };
 use std::sync::Arc;
@@ -190,8 +190,8 @@ impl Main {
             match what {
                 Ok((id, file)) => {
                     let ix = self.add(Opened::new(id), window, cx);
-                    if let Some(file) = file {
-                        self.open_file(&self.projects[ix].clone(), file, window, cx);
+                    if let Some((file, line)) = file {
+                        self.open_file(&self.projects[ix].clone(), file, line, window, cx);
                     }
                     last = Some(ix);
                 }
@@ -417,12 +417,14 @@ impl Main {
         &mut self,
         project: &Entity<ProjectView>,
         path: RelPath,
+        line: Option<Line>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(ix) = self.projects.iter().position(|p| p == project) {
             self.show(Ok(ix), window, cx);
-            project.update(cx, |p, cx| p.open_file(path, None, true, window, cx));
+            let place = line.map(Place::Line);
+            project.update(cx, |p, cx| p.open_file(path, place, true, window, cx));
         }
     }
 

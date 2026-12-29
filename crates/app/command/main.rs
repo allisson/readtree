@@ -4,6 +4,7 @@
 //! It is not part of the app because the app never starts a program, and because on Windows a graphical
 //! app cannot answer to the terminal.
 
+use readtree_core::split_line;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -31,9 +32,18 @@ fn main() -> ExitCode {
 }
 
 fn check(path: &Path) -> io::Result<PathBuf> {
-    let found = path.metadata()?;
-    if !found.is_dir() && !found.is_file() {
-        return Err(io::Error::other("it is not a file or a folder"));
+    match path.metadata() {
+        Ok(found) if found.is_dir() || found.is_file() => {}
+        Ok(_) => return Err(io::Error::other("it is not a file or a folder")),
+        // It may be a file and a line, which the app separates again (docs/spec.md, N1).
+        Err(e) => {
+            let file = path.to_str().and_then(split_line);
+            match file.map(|(file, _)| Path::new(file).metadata()) {
+                Some(Ok(found)) if found.is_file() => {}
+                Some(Ok(_)) => return Err(io::Error::other("only a file can have a line")),
+                _ => return Err(e),
+            }
+        }
     }
     // The app starts in another folder.
     std::path::absolute(path)
