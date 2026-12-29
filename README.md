@@ -1,6 +1,6 @@
 # Readtree
 
-A desktop app to read code, documentation and Git changes, in several projects at once. It never edits, runs or writes anything in the projects you open.
+A desktop app to read code, documentation and Git changes, in several projects at once. It never runs anything in the projects you open, and changes a file only when you allow it and save it.
 
 It is made in Rust, with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit.com) for the interface. Free and open source, for macOS, Windows and Linux.
 
@@ -21,13 +21,13 @@ It is made in Rust, with [GPUI](https://gpui.rs) and [GPUI Kit](https://gpui-kit
 
 ## What it does to your project
 
-Nothing. 0 lines added, 0 removed:
+Nothing, until you allow one file and save it:
 
-- **It never writes in it.** There is no save, no replace, no commit. Its settings and session stay in a folder of its own.
+- **It writes only in the file that you allow.** Every file opens locked. Ctrl+E lets you edit the one on the screen, for a small fix, and only Ctrl+S saves it. The app never creates, moves or deletes a file, and makes no commit. Its settings and session stay in a folder of its own.
 - **It never runs its code.** Hooks, filters and other programs that a repository asks for do not run. Not even `git` does: the app reads the repository by itself.
 - **It stays off the network.** No telemetry, no update check. Images from other sites in a document load only after you click.
 
-Automated tests check this on the three systems: they use the app in a project full of traps, and compare every file and date before and after. Section 5 of the [specification](docs/spec.md) has all the rules.
+Automated tests check this on the three systems: they use the app in a project full of traps, and compare every file and date before and after. When they save one file, no other may change. Section 5 of the [specification](docs/spec.md) has all the rules.
 
 ## What you can do
 
@@ -152,6 +152,8 @@ On macOS, use Cmd in place of Ctrl, except to switch tabs.
 | Ctrl+1 to Ctrl+9 | Go to project |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
 | Ctrl+W | Close tab |
+| Ctrl+E | Allow the editing of the file, or lock it again |
+| Ctrl+S | Save the file |
 | Ctrl+B | Show or hide the side panel |
 | F7, Shift+F7 | Next and previous change in the diff |
 | Ctrl+, | Settings |
@@ -168,7 +170,7 @@ Every choice applies right away: the language (English or Brazilian Portuguese),
 
 ## Limits
 
-Editing, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose. The limits below are known, so there is no need to report them. If one gets in your way, [say so](https://github.com/allisson/readtree/issues/new/choose): that is how the next one to fix is chosen.
+Editing beyond a small fix, a terminal, plugins, a language server and any Git command that writes are out of scope, on purpose. The limits below are known, so there is no need to report them. If one gets in your way, [say so](https://github.com/allisson/readtree/issues/new/choose): that is how the next one to fix is chosen.
 
 **Files**
 

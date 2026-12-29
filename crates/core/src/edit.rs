@@ -50,6 +50,11 @@ pub(crate) fn allow(
 }
 
 impl Allowed {
+    /// Whether both came from the same bytes on the disk.
+    pub fn is_same_version(&self, other: &Self) -> bool {
+        self.known == other.known
+    }
+
     pub(crate) fn save(&mut self, root: &Path, named: &Path, text: &str) -> Result<(), Error> {
         let new = self.encode(text)?;
         let mut file = open(&find(root, named, &self.file)?)?;

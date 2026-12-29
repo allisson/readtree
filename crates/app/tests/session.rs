@@ -171,7 +171,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     );
     // Before the editor come the tabs of the files, where only the current one stops, Blame, and View
     // changes, because this file changed after the commit. After it come the fold button of the current line, the
-    // six buttons of the top bar, the three of the sidebar, the divider, the tabs of the side panel and the
+    // one of the footer that allows the editing, the six buttons of the top bar, the three of the sidebar, the divider, the tabs of the side panel and the
     // tree.
     app.until("find role:button label:'View changes'", |e| !e.is_null());
     // The commit of each line comes and goes, and the keyboard stays in the text.
@@ -186,7 +186,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until(line, Value::is_null);
     for keys in [
         "key shift-tab shift-tab shift-tab shift-tab",
-        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
+        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
     ] {
         app.tell(keys);
         assert_eq!(
@@ -329,6 +329,30 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             .as_str()
             .is_some_and(|v| v.starts_with("fn main"))
     });
+    // The person allows this file, edits it and saves it, and nothing else changes or appears.
+    app.tell(&format!("key {key}-e"));
+    app.until(editor, |e| e["focused"] == true);
+    app.tell("wait 200");
+    app.tell("key up up up home");
+    app.tell("type '/'");
+    app.until("find role:tab label:'main.rs, Not saved'", |e| !e.is_null());
+    // Git knows nothing about these lines.
+    app.until("find role:button label:Blame", |e| e["disabled"] == true);
+    app.tell("wait 300");
+    assert_eq!(before, snapshot(&dir.0));
+    app.tell(&format!("key {key}-s"));
+    app.until("find role:tab label:'main.rs, Editing'", |e| !e.is_null());
+    app.tell("wait 300");
+    let mut after = snapshot(&dir.0);
+    assert_eq!(
+        fs::read(&main).unwrap(),
+        b"/fn main() {\n    println!(\"changed\");\n}\n"
+    );
+    let saved = after.insert(main.clone(), before[&main].clone());
+    assert_ne!(saved, before.get(&main).cloned());
+    assert_eq!(before, after);
+    app.tell(&format!("key {key}-e"));
+    app.until("find role:tab label:main.rs", |e| !e.is_null());
     fs::write(&main, "fn other() {}\n").unwrap();
     app.until(editor, |e| e["value"] == "fn other() {}\n");
     fs::write(project.join("src/a.rs"), "").unwrap();

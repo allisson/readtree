@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-Readtree is a read-only code browser: a desktop app for macOS, Windows and Linux, in Rust with GPUI. `docs/spec.md` says what it must do and `docs/roadmap.md` says what comes next. Codes such as C5 or P1 are requirements in the spec. Read the parts about your change before you write code. If the code and the spec disagree, ask.
+Readtree is a code browser, where every file is read-only until the person allows its editing: a desktop app for macOS, Windows and Linux, in Rust with GPUI. `docs/spec.md` says what it must do and `docs/roadmap.md` says what comes next. Codes such as C5 or P1 are requirements in the spec. Read the parts about your change before you write code. If the code and the spec disagree, ask.
 
 ## Rules that never bend
 
@@ -34,6 +34,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
 ```
 
+- `crates/app/tests/edit.rs` edits and saves files in the real window. A new way to take text from the screen must ask first, with `ask` of `crates/app/src/edit.rs`, and goes in that test.
 - For a change in the core only, `cargo test -p readtree-core` is fast and opens no window.
 - `crates/app/tests/session.rs` uses the real window from the keyboard, in about 40 seconds. It proves that nothing in the project changed and that nothing reached the network. Use a new feature there too.
 - With `SESSION_PICTURE=/path/to/picture.png`, that test saves a picture of the window. Look at it after a visual change.

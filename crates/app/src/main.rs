@@ -6,6 +6,7 @@ mod changes;
 mod colors;
 mod diff;
 mod document;
+mod edit;
 mod go_to;
 mod heading;
 mod history;
@@ -73,6 +74,8 @@ fn main() {
             KeyBinding::new(main_key!("shift-f"), window::SearchProject, None),
             KeyBinding::new(main_key!("b"), window::ToggleSide, None),
             KeyBinding::new(main_key!("w"), window::CloseTab, None),
+            KeyBinding::new(main_key!("e"), window::ToggleEdit, None),
+            KeyBinding::new(main_key!("s"), window::SaveFile, None),
             KeyBinding::new(main_key!(","), window::ToggleSettings, None),
             KeyBinding::new("escape", window::ToggleSettings, Some("Settings")),
             // On macOS too, where Cmd+Tab goes to another app.
@@ -87,8 +90,9 @@ fn main() {
             // The editor would keep both to indent, and the keyboard could not leave it.
             KeyBinding::new("tab", window::NextPanel, Some("Reading > Input")),
             KeyBinding::new("shift-tab", window::PreviousPanel, Some("Reading > Input")),
+            // In a file that the person edits, Tab indents, so this is the way out.
+            KeyBinding::new("escape", window::NextPanel, Some("Editing")),
         ]);
-        cx.on_action(|_: &window::Quit, cx| cx.quit());
         // The other systems close the window with their own keys. Here a menu has to offer it, in `window.rs`.
         if cfg!(target_os = "macos") {
             cx.bind_keys([KeyBinding::new("cmd-q", window::Quit, None)]);

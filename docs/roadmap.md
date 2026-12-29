@@ -181,10 +181,10 @@ It comes before 1.0, so that no stable version promises to never write. The reas
 
 - [x] Write the behavior in the spec.
 - [x] Save a file in the core, with the checks of E4 and the bytes kept as in E2. Let the boundary test accept the write only there.
-- [ ] Allow and lock a file, edit it and save it from the keyboard (E1, E2).
-- [ ] Keep the text that was not saved when the disk changes, and ask before closing (E3).
-- [ ] Add to the session test the session that saves one file (docs/spec.md, section 5).
-- [ ] In the change that lets the person save, update what the app promises in `README.md`, `AGENTS.md` and `CONTRIBUTING.md`.
+- [x] Allow and lock a file, edit it and save it from the keyboard (E1, E2).
+- [x] Keep the text that was not saved when the disk changes, and ask before closing (E3).
+- [x] Add to the session test the session that saves one file (docs/spec.md, section 5).
+- [x] In the change that lets the person save, update what the app promises in `README.md`, `AGENTS.md` and `CONTRIBUTING.md`.
 
 **Exit when:** E1 to E4 work on all three systems, and the tests of section 5 of the spec pass with them.
 

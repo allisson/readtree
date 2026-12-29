@@ -334,7 +334,7 @@ Known limits that few people should meet. Each one has a comment in the code, wi
 
 ### 4.10 Editing an allowed file
 
-Decided on December 29, 2026, for phase 7 of the roadmap. **It is not built yet:** until then, the app writes nothing in a project. The reasons are in `adr/0001-edit-only-an-allowed-file.md`.
+Decided on December 29, 2026, for phase 7 of the roadmap. The reasons are in `adr/0001-edit-only-an-allowed-file.md`.
 
 It is for a small fix found while reading, such as a typo or a value in a configuration file.
 
@@ -351,12 +351,12 @@ Rules for allowing (E1):
 - While the file is allowed, the footer says "Editing" and its tab has a mark. Text that was not saved has another mark in the tab. Neither depends on color alone.
 - The editing permission belongs to the tab. It ends when the tab closes, and does not come back with the session (P5).
 - Allowing a file in a temporary tab keeps the tab. Otherwise, the next click in the side panel would take its place.
-- In an allowed file, Tab indents, and Esc takes the keyboard out of the editor. In a locked one, Tab still goes to the next panel.
+- In an allowed file, Tab indents, with a tab if some line of the file starts with one and with spaces if not, and Esc takes the keyboard out of the editor. In a locked one, Tab still goes to the next panel.
 - A Markdown document is edited only in its source. Allowing it in the reading view goes to the source. The reading view then shows the text that was not saved, as a preview.
 
 Rules for saving (E2):
 
-- Ctrl+S saves. Nothing else writes, and there is no automatic save.
+- Ctrl+S saves, and so do the buttons of the notices and questions of E3. Nothing else writes, and there is no automatic save. Typing a quote or a bracket does not add the other one.
 - The file keeps its encoding, its byte order mark, and its last line break or the lack of one. The app does not remove spaces or format anything.
 - In a file where every line ends with CRLF, the new lines do too. In a file with both kinds, the lines that are there do not change, and the new ones end with LF.
 - The core writes in the file itself, without another file next to it. The permissions, the owner and the hard links stay. A power cut in the middle can leave the file incomplete.
@@ -368,8 +368,8 @@ Rules for text that was not saved (E3):
 - With it, a change on the disk does not touch the text. A notice offers to reload the file, which discards the text, or to save over it.
 - Right before writing, the core compares the disk with the version that was read, and refuses if they differ. Saving over is only for the version that the notice was about, so another change asks again. A change between this check and the write is not seen.
 - If the file was deleted, the text stays with a notice, and saving is refused, because the app does not create files.
-- Locking the file, closing its tab or its project, and quitting offer to save, discard or cancel, only when there is such text. If saving fails, nothing closes.
-- There are no drafts. If the app or the system stops, the text that was not saved is lost.
+- Locking the file, closing its tab or its project, and quitting offer to save, discard or cancel, only when there is such text. The keyboard starts in Cancel. If saving fails, nothing closes, and the file comes to the screen with the reason.
+- There are no drafts. If the app or the system stops, the text that was not saved is lost. This includes quitting from the Dock of macOS, and ending the session of the system, because GPUI does not let the app ask first.
 - The changed-line marks (C7) are the ones of the last save, and move with their lines. Blame is hidden. Both are read again after saving. The project search and the diffs read the disk, so they do not show such text.
 
 What cannot be allowed (E4):
@@ -385,7 +385,7 @@ A file that Git ignores, such as `.env`, can be allowed.
 
 ## 5. Read-only guarantee
 
-This is the core promise of the product and must be verified by a test: **the app writes only in the file that the person allowed, and only when the person saves it.** Until section 4.10 is built, it writes in no file of a project.
+This is the core promise of the product and must be verified by a test: **the app writes only in the file that the person allowed, and only when the person saves it.**
 
 1. The interface never touches the disk. It only calls functions of the core, and the only one that changes a project saves an allowed file. Both run in the same process, so nothing blocks this at run time: the interface is a separate crate, and an automated check fails if it uses `std::fs`, `std::process` or `std::net`. The one thing it asks from the system is to open the address of a link that the person clicked, in a single place, after the core checks it (section 4.3).
 2. The core exposes no function that creates, moves or deletes a file of a project, and only one that writes in one: it saves an allowed file (section 4.10). It is alone in its own source file, takes a project and a path inside it, and makes the checks of E4 itself. The core also writes the files of the app: the settings, the session, and the lock and the requests of the terminal command (P7). None of these accepts the path of a file from the interface.

@@ -66,7 +66,7 @@ pub const PREVIEW_CODE: &str = "pub fn table(harbor: &Harbor) -> String {
 texts! {
     quit: "Quit Readtree", "Encerrar Readtree";
     no_project: "Open a project to read it", "Abra um projeto para ler";
-    no_project_hint: "Readtree never changes the files of a project.", "O Readtree nunca altera o que está em um projeto.";
+    no_project_hint: "Readtree changes a file only when you allow it and save it.", "O Readtree só altera um arquivo quando você libera a edição e salva.";
     open_project: "Open project", "Abrir projeto";
     project_menu: "Project menu", "Menu do projeto";
     choose: "Choose", "Escolher";
@@ -87,6 +87,20 @@ texts! {
     not_watched: "The system does not report every change here. The app updates when you come back to its window.", "O sistema não avisa sobre todas as alterações aqui. O app se atualiza quando você volta para a janela dele.";
     empty_folder: "Empty folder", "Pasta vazia";
     read_only: "Read-only", "Somente leitura";
+    editing: "Editing", "Editando";
+    unsaved: "Not saved", "Não salvo";
+    allow_editing: "Allow editing", "Liberar edição";
+    lock_file: "Lock the file", "Travar o arquivo";
+    allow_or_lock: "Allow editing, or lock the file", "Liberar edição, ou travar o arquivo";
+    save_file: "Save file", "Salvar arquivo";
+    save: "Save", "Salvar";
+    discard: "Discard", "Descartar";
+    cancel: "Cancel", "Cancelar";
+    reload: "Reload", "Recarregar";
+    save_over: "Save over", "Salvar por cima";
+    discard_is_final: "What you discard cannot be recovered.", "Não dá para recuperar o que você descartar.";
+    changed_on_disk: "The file changed on the disk. Your text is still here, not saved. Reload discards your text, and Save over discards the version on the disk.", "O arquivo mudou no disco. O seu texto continua aqui, sem salvar. Recarregar descarta o seu texto, e Salvar por cima descarta a versão do disco.";
+    text_kept: "Your text is still here, not saved.", "O seu texto continua aqui, sem salvar.";
     go_to_file: "Go to file", "Ir para arquivo";
     no_file_found: "No file found", "Nenhum arquivo encontrado";
     files: "Files", "Arquivos";
@@ -149,9 +163,9 @@ texts! {
     wrap_lines: "Wrap long lines", "Quebrar linhas longas";
     wrap_lines_hint: "Avoids scrolling sideways.", "Evita rolar para o lado.";
     not_wrapped: "Wrapping is off in this file. It has a very long line, which also shows without colors.", "A quebra de linhas está desligada neste arquivo. Ele tem uma linha muito longa, que também aparece sem cores.";
-    conflict: "In conflict. The marked lines separate the versions. Resolve it in another program, because Readtree only reads files.", "Em conflito. As linhas marcadas separam as versões. Resolva em outro programa, porque o Readtree só lê arquivos.";
+    conflict: "In conflict. The marked lines separate the versions. To resolve it, allow the editing of the file, or use another program.", "Em conflito. As linhas marcadas separam as versões. Para resolver, libere a edição do arquivo ou use outro programa.";
     /// Such as when one side deleted the file, or after someone resolved it without telling Git.
-    conflict_without_lines: "In conflict, but nothing in the file separates the versions. Resolve it in another program, because Readtree only reads files.", "Em conflito, mas nada no arquivo separa as versões. Resolva em outro programa, porque o Readtree só lê arquivos.";
+    conflict_without_lines: "In conflict, but nothing in the file separates the versions. Resolve it in another program.", "Em conflito, mas nada no arquivo separa as versões. Resolva em outro programa.";
     diff_in_conflict_hint: "Git keeps more than one version of it now. View the file to see them.", "O Git guarda mais de uma versão dele agora. Veja o arquivo para encontrar as versões.";
     unified: "Unified", "Unificado";
     side_by_side: "Side by side", "Lado a lado";
@@ -477,6 +491,36 @@ pub fn blocked_images(sites: &[impl AsRef<str>]) -> String {
             "Este documento tem imagens de outros sites, como {some}. Quem hospeda essas imagens verá o seu endereço IP."
         ),
     )
+}
+
+pub fn cannot_edit(e: &Error) -> String {
+    let start = pick(
+        "This file cannot be edited.",
+        "Este arquivo não pode ser editado.",
+    );
+    format!("{start} {}", error(e))
+}
+
+pub fn not_saved_file(e: &Error) -> String {
+    let start = pick(
+        "The file was not saved.",
+        "Não foi possível salvar o arquivo.",
+    );
+    format!("{start} {} {}", error(e), text_kept())
+}
+
+/// Before the files with text that was not saved leave the screen.
+pub fn save_first(names: &[String]) -> String {
+    match names {
+        [name] => pick(
+            format!("Save the changes in {name}?"),
+            format!("Salvar as alterações em {name}?"),
+        ),
+        _ => pick(
+            format!("Save the changes in {} files?", names.len()),
+            format!("Salvar as alterações em {} arquivos?", names.len()),
+        ),
+    }
 }
 
 pub fn close_file(name: &str) -> String {

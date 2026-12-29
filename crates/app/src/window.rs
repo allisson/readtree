@@ -5,11 +5,11 @@ use crate::look::{MEDIUM, ground, icon_button, key_style, sheet, tile};
 use crate::project::{Place, ProjectView, Shared};
 use crate::search::SearchPanel;
 use crate::settings::{FONTS, TypedFonts};
-use crate::{icons, picker, settings, text};
+use crate::{edit, icons, picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Menu, MenuItem, Role, Subscription, Window, actions,
-    deferred, div, px, relative, rgb,
+    Action, AnyElement, App, Context, Entity, FocusHandle, Menu, MenuItem, Role, Subscription,
+    Window, actions, deferred, div, px, relative, rgb,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::TypographyTokens;
@@ -41,6 +41,8 @@ actions!(
         SearchProject,
         ToggleSide,
         CloseTab,
+        ToggleEdit,
+        SaveFile,
         NextTab,
         PreviousTab,
         NextChange,
@@ -126,6 +128,27 @@ impl Main {
                 cx.subscribe_in(&typed_fonts[ix], window, typed)
             });
             let this = cx.weak_entity();
+            window.on_window_should_close(cx, {
+                let this = this.clone();
+                move |window, cx| {
+                    let quit = this.update(cx, |this, cx| this.quit(window, cx));
+                    // It closes by itself, or after the answer.
+                    quit.is_err()
+                }
+            });
+            // For the whole app, so that the menu works even without the keyboard in the window.
+            App::on_action(cx, {
+                let (this, window) = (this.clone(), window.window_handle());
+                move |_: &Quit, cx| {
+                    let this = this.clone();
+                    // The window may be the one that sent it.
+                    cx.defer(move |cx| {
+                        let _ = window.update(cx, |_, window, cx| {
+                            this.update(cx, |this, cx| this.quit(window, cx))
+                        });
+                    });
+                }
+            });
             let shared = Shared {
                 main: this.clone(),
                 panels: cx.new(|_| ResizableState::default()),
@@ -424,6 +447,41 @@ impl Main {
         })
     }
 
+    fn unsaved<'a>(
+        projects: impl IntoIterator<Item = &'a Entity<ProjectView>>,
+        cx: &App,
+    ) -> Vec<edit::OpenFile> {
+        let files = |project: &'a Entity<ProjectView>| {
+            let files = project.read(cx).unsaved().into_iter();
+            files.map(|path| (project.clone(), path))
+        };
+        projects.into_iter().flat_map(files).collect()
+    }
+
+    /// Closes the app. It asks first if some file has text that was not saved.
+    ///
+    /// shortcut: the Dock of macOS and the end of the session of the system close the app without asking, because
+    /// GPUI has no way to stop them. Ask there too when it has one.
+    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let files = Self::unsaved(&self.projects, cx);
+        if files.is_empty() {
+            return cx.quit();
+        }
+        edit::ask(files, window, cx, |_, cx| cx.quit());
+    }
+
+    /// It asks first if some file of the project has text that was not saved.
+    fn on_close_project(&mut self, _: &CloseProject, window: &mut Window, cx: &mut Context<Self>) {
+        let files = Self::unsaved(self.active(), cx);
+        if files.is_empty() {
+            return self.close_project(window, cx);
+        }
+        let this = cx.entity();
+        edit::ask(files, window, cx, move |window, cx| {
+            this.update(cx, |this, cx| this.close_project(window, cx))
+        });
+    }
+
     /// Closes the project on the screen, with everything it was doing. The next one takes its place.
     fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.active else { return };
@@ -678,6 +736,7 @@ impl Main {
             .border_b_0()
             .bg(gpui::transparent_black())
             .pl(px(14.))
+            .on_close_window(|_, window, cx| window.dispatch_action(Box::new(Quit), cx))
             .child(
                 h_flex()
                     .w_full()
@@ -968,6 +1027,41 @@ impl Main {
             .child(start)
     }
 
+    /// Says if the file on the screen can be edited, and changes it.
+    fn edit_button(&self, cx: &App) -> AnyElement {
+        let editing = self.shown().and_then(|p| p.read(cx).is_editing());
+        let (icon, name, hint) = match editing {
+            Some(true) => (icons::IconName::Pencil, text::editing(), text::lock_file()),
+            _ => (
+                icons::IconName::Lock,
+                text::read_only(),
+                text::allow_editing(),
+            ),
+        };
+        let state = h_flex()
+            .flex_none()
+            .gap_1p5()
+            .text_size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .child(Icon::new(icon).size_3())
+            .child(name);
+        // Nothing on the screen can be edited.
+        if editing.is_none() {
+            return state.into_any_element();
+        }
+        Button::new("edit")
+            .ghost()
+            .flex_none()
+            .h(px(24.))
+            .px_2()
+            .rounded(px(7.))
+            .accessibility_label(name)
+            .tooltip_with_action(hint, &ToggleEdit, None)
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleEdit), cx))
+            .child(state)
+            .into_any_element()
+    }
+
     fn start_buttons(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let open = Button::new("open-project")
             .primary()
@@ -1114,9 +1208,7 @@ impl Render for Main {
             // Around the bars too, so that Esc closes the settings from any button.
             .when(self.in_settings, |window| window.key_context("Settings"))
             .on_action(cx.listener(Self::on_open_project))
-            .on_action(
-                cx.listener(|this, _: &CloseProject, window, cx| this.close_project(window, cx)),
-            )
+            .on_action(cx.listener(Self::on_close_project))
             .on_action(cx.listener(Self::on_go_to_project))
             .on_action(cx.listener(Self::on_go_to_file))
             .on_action(cx.listener(Self::toggle_settings))
@@ -1131,6 +1223,12 @@ impl Render for Main {
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 this.in_project(cx, |project, cx| project.close_front_tab(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleEdit, window, cx| {
+                this.in_project(cx, |project, cx| project.toggle_edit(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &SaveFile, window, cx| {
+                this.in_project(cx, |project, cx| project.save_front(window, cx))
             }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.in_project(cx, |project, cx| project.go_to_tab(1, window, cx))
@@ -1164,13 +1262,7 @@ impl Render for Main {
                     .text_color(cx.theme().muted_foreground)
                     .child(div().flex_none().children(summary))
                     .children(notice.map(|n| div().px_3().truncate().child(n)))
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .gap_1p5()
-                            .child(Icon::new(icons::IconName::Lock).size_3())
-                            .child(text::read_only()),
-                    ),
+                    .child(self.edit_button(cx)),
             )
     }
 }

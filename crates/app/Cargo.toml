@@ -1,6 +1,6 @@
 [package]
 name = "readtree"
-description = "A read-only code browser."
+description = "A code browser that changes nothing unless you allow it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -56,6 +56,10 @@ embed-resource = "3"
 
 [dev-dependencies]
 serde_json = "1"
+
+[[test]]
+name = "edit"
+required-features = ["driver"]
 
 [[test]]
 name = "history"

@@ -35,7 +35,7 @@ Depends: $libraries, libvulkan1, fonts-dejavu-core
 Recommends: mesa-vulkan-drivers
 Description: $summary
  A desktop app that shows the files, the documents and the Git changes of a
- project, and never writes in it.
+ project, and changes a file only when you allow it and save it.
 CONTROL
 dpkg-deb --build --root-owner-group "$files" "$out"
 
@@ -51,7 +51,7 @@ Requires: libvulkan.so.1()(64bit), font(dejavusans), font(dejavusansmono)
 Recommends: mesa-vulkan-drivers
 %description
 A desktop app that shows the files, the documents and the Git changes of a
-project, and never writes in it.
+project, and changes a file only when you allow it and save it.
 %install
 cp -a $files/. %{buildroot}
 %files
