@@ -31,6 +31,8 @@ In this document, **[Handoff]** marks what came from the original document, **[D
 
 Decided on December 27, 2026: commit history, comparison of branches, blame, detection of renamed files, and search with regular expressions and across every open project come before 1.0, in phase 6 of the roadmap. The commit history is in section 4.6, the comparison of branches in section 4.7, the renamed files in section 4.4 (G7), the wider search in section 4.2 (C8), and blame in section 4.8.
 
+Decided on December 29, 2026: going to a line, going back and forward, and copying the path of a file come before 1.0, in phase 8 of the roadmap. They are in section 4.11.
+
 ## 3. Concepts
 
 - **Project:** a folder opened by the user, with or without Git.
@@ -383,6 +385,42 @@ What cannot be allowed (E4):
 
 A file that Git ignores, such as `.env`, can be allowed.
 
+### 4.11 Navigation
+
+Decided on December 29, 2026, for phase 8 of the roadmap.
+
+| ID | Requirement | Done when |
+| --- | --- | --- |
+| N1 | Go to a line | `main.rs:42` in go to file, and `readtree src/main.rs:42` in the terminal, open the file with the cursor in line 42 |
+| N2 | Go back and forward | After following a link, a result or a name, one shortcut returns to the same file and place, and another one goes forward again |
+| N3 | Copy the path of the file | The clipboard has the path inside the project, with or without the line, and N1 accepts what was copied |
+
+The rules below are **[Proposed]**.
+
+Rules for going to a line (N1):
+
+- The line comes after the name, as `name:line` or `name:line:column`, which is how compilers write it. Both count from 1, and the column counts characters. A number after the end goes to the end, and zero counts as 1.
+- In go to file (C5), only `:line` or `:line:column`, without a name, goes to that line of the file on the screen.
+- A name can also end like that. In go to file, if some path contains the text as it was typed, the text is only a name. In the terminal, a path that exists as it was typed is only a path.
+- In the terminal, a line after a folder is an error, as is a path that does not exist (P7). The line also reaches a window that is already open.
+- A Markdown document opens in its source, as with a result of the search (C8). A large file goes to the line after the person opens it. A file that cannot be shown as text shows its usual message.
+
+Rules for going back and forward (N2):
+
+- Going to another tab keeps the place that the person left. So does a jump inside the same file: to a line, to a section of a document or to a result of the project search. Moving the cursor, scrolling and find in file do not.
+- A place is the tab, with its cursor and its scroll position, and the view of a Markdown document. If the file changed meanwhile, it goes to the same line, or to the last one.
+- Each project has its own places, up to 100, and they do not come back when the app opens again. Going to another project is not a step, because Ctrl+1 to Ctrl+9 already do it.
+- Going to a new place after going back forgets the ones forward.
+- If the tab of a file was closed, the file opens again in the temporary tab, locked. A Changes tab that was closed, and a file that is not there anymore, are skipped.
+- Going back never closes a tab, locks a file or touches text that was not saved (E3). With nowhere to go, the shortcut does nothing.
+
+Rules for copying the path (N3):
+
+- One shortcut copies the path, and another one the path with the line of the cursor, as `src/main.rs:42`. With a selection, it is its first line. The footer says what was copied.
+- The path starts inside the project and uses `/` on the three systems. The absolute path is never copied, because the interface does not have it (section 5).
+- In the reading view and in a diff there is no line, so both shortcuts copy only the path. In a diff, it is the path of the new version.
+- A path with a line break or another control character is not copied, and the footer says so. The name comes from the project, and pasting it in a terminal could run a command.
+
 ## 5. Read-only guarantee
 
 This is the core promise of the product and must be verified by a test: **the app writes only in the file that the person allowed, and only when the person saves it.**
@@ -533,7 +571,7 @@ Where the prototype and this document differ, this document applies. The sample 
 
 ### Proposed shortcuts
 
-On macOS, Ctrl becomes Cmd, except when switching tabs.
+On macOS, Ctrl becomes Cmd, except when switching tabs, and when going back and forward.
 
 | Shortcut | Action |
 | --- | --- |
@@ -548,6 +586,10 @@ On macOS, Ctrl becomes Cmd, except when switching tabs.
 | Ctrl+W | Close tab |
 | Ctrl+E | Allow the editing of the file, or lock it again |
 | Ctrl+S | Save an allowed file |
+| Alt+Left, or Ctrl+- on macOS | Go back (N2) |
+| Alt+Right, or Ctrl+Shift+- on macOS | Go forward (N2) |
+| Ctrl+Shift+C | Copy the path of the file (N3) |
+| Ctrl+Shift+L | Copy the path with the line (N3) |
 | Ctrl+B | Show or hide side panel |
 | Ctrl+O | Open project |
 | Ctrl+, | Settings |
