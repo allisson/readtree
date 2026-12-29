@@ -234,6 +234,17 @@ def take(theme):
             until("id:line-commit")
             picture("blame")
             tell("click role:button label:Blame")
+            # A new line above the last field of the struct. Closing the tab discards it.
+            tell("key cmd-e")
+            until("role:button label:Editing")
+            tell("key up up up up up end enter")
+            tell("type '/// In degrees.'")
+            picture("edit")
+            tell("key cmd-w")
+            until("role:button label:Discard")
+            tell("click role:button label:Discard")
+            # The dialog gives the keyboard back when it is gone.
+            tell("wait 700")
             tell("click role:tab label:History")
             until("role:listitem")
             # The branches come first, then the commits, the message and the files.
