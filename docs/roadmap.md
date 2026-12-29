@@ -196,9 +196,9 @@ The behavior is in the spec, section 4.11.
 - [x] Write the behavior in the spec.
 - [x] Go to a line, from go to file and from the terminal (N1).
 - [x] Go back and forward (N2).
-- [ ] Copy the path of a file, with or without the line (N3).
-- [ ] Add the three to the session test, and a name with a line break to the project full of traps.
-- [ ] Add them to `README.md` and to the list of shortcuts in the settings.
+- [x] Copy the path of a file, with or without the line (N3).
+- [x] Add the three to the session test, and a name with a line break to the project full of traps.
+- [x] Add them to `README.md` and to the list of shortcuts in the settings.
 
 **Exit when:** N1 to N3 work on all three systems, and the tests of section 5 of the spec pass with them.
 

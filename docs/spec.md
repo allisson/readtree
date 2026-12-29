@@ -416,7 +416,7 @@ Rules for going back and forward (N2):
 
 Rules for copying the path (N3):
 
-- One shortcut copies the path, and another one the path with the line of the cursor, as `src/main.rs:42`. With a selection, it is its first line. The footer says what was copied.
+- One shortcut copies the path, and another one the path with the line of the cursor, as `src/main.rs:42`. With a selection, it is its first line. The footer says what was copied, for 5 seconds.
 - The path starts inside the project and uses `/` on the three systems. The absolute path is never copied, because the interface does not have it (section 5).
 - In the reading view and in a diff there is no line, so both shortcuts copy only the path. In a diff, it is the path of the new version.
 - A path with a line break or another control character is not copied, and the footer says so. The name comes from the project, and pasting it in a terminal could run a command.

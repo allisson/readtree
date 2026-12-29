@@ -10,7 +10,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, build, snapshot};
-use driver::{APP, App, KEY, set_home, settings_file};
+use driver::{APP, App, BACK, FORWARD, KEY, set_home, settings_file};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::Write;
@@ -258,6 +258,21 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let editor = app.tell("find role:multilinetextinput");
     assert_eq!(editor["elements"][0]["value"], "last\n");
     assert_eq!(editor["elements"][0]["focused"], true);
+    // Copy its path, go back to the file of before, and forward again.
+    app.tell(&format!("key {key}-shift-l"));
+    app.until("find role:status id:notice", |e| {
+        e["label"] == "Copied: src/deep/er/last.txt:1"
+    });
+    app.tell(&format!("key {BACK}"));
+    app.until("find role:multilinetextinput", |e| {
+        e["value"]
+            .as_str()
+            .is_some_and(|v| v.starts_with("fn main"))
+    });
+    app.tell(&format!("key {FORWARD}"));
+    app.until("find role:multilinetextinput", |e| {
+        e["value"] == "last\n" && e["focused"] == true
+    });
     app.tell(&format!("key {key}-f"));
     app.tell("wait 200");
     app.tell("type 'AS'");

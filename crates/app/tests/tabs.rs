@@ -7,7 +7,7 @@
 mod common;
 mod driver;
 
-use common::TempDir;
+use common::{TempDir, build};
 use driver::{APP, App, BACK, FORWARD, KEY, set_home};
 use serde_json::Value;
 use std::fs;
@@ -360,4 +360,76 @@ fn going_back_returns_to_the_same_place() {
     press(&mut app, FORWARD);
     app.until(editor, is("Xone"));
     assert_eq!(fs::read_to_string(project.join("one.txt")).unwrap(), "one");
+}
+
+#[test]
+fn copying_the_path_gives_what_go_to_file_accepts() {
+    let dir = TempDir::new("copy");
+    let home = TempDir::new("copy-home");
+    let project = build(&dir.0);
+    let mut command = Command::new(APP);
+    command.arg(&project);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 500");
+    let (path, with_line) = (format!("{KEY}-shift-c"), format!("{KEY}-shift-l"));
+    let notice = "find role:status id:notice";
+    let copy = |app: &mut App, key: &str, said: &str| {
+        app.tell(&format!("key {key}"));
+        app.until(notice, |e| e["label"] == said);
+    };
+    let go_to = |app: &mut App, text: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{text}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.tell("wait 700");
+    };
+    // Goes to what was copied, after checking it.
+    let paste = |app: &mut App, copied: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("key {KEY}-v"));
+        app.until("find role:textinput", |e| e["value"] == copied);
+        app.tell("key enter");
+        app.tell("wait 700");
+    };
+
+    // Without a file there is nothing to copy.
+    app.tell(&format!("key {path} {with_line}"));
+    app.tell("wait 200");
+    app.until(notice, Value::is_null);
+    // The cursor goes to the third line, and the selection still starts in the second one.
+    go_to(&mut app, "src/main.rs:2");
+    app.tell("key shift-down");
+    copy(&mut app, &with_line, "Copied: src/main.rs:2");
+    go_to(&mut app, ":1");
+    paste(&mut app, "src/main.rs:2");
+    copy(&mut app, &with_line, "Copied: src/main.rs:2");
+    copy(&mut app, &path, "Copied: src/main.rs");
+    // A diff and a document have no line.
+    app.tell("click role:button label:'View changes'");
+    app.until("find role:multilinetextinput", Value::is_null);
+    copy(&mut app, &with_line, "Copied: src/main.rs");
+    go_to(&mut app, "README.md");
+    app.until("find role:document", |e| !e.is_null());
+    copy(&mut app, &with_line, "Copied: README.md");
+    // A name with a line break leaves the clipboard as it was.
+    if cfg!(unix) {
+        go_to(&mut app, "touch pasted");
+        app.until("find role:multilinetextinput", |e| {
+            e["value"] == "a name with two lines\n"
+        });
+        for key in [&path, &with_line] {
+            let said = "The path was not copied. It has a line break or another control character.";
+            copy(&mut app, key, said);
+        }
+        paste(&mut app, "README.md");
+        app.until("find role:document", |e| !e.is_null());
+    }
+    // The footer says it only for a while.
+    app.tell("wait 5500");
+    app.until(notice, Value::is_null);
 }

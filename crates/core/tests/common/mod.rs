@@ -248,6 +248,8 @@ pub fn build(base: &Path) -> PathBuf {
                 .unwrap()
                 .success()
         );
+        // Pasting this name in a terminal would run its second line. Windows does not accept it.
+        write("untrusted/a\ntouch pasted", b"a name with two lines\n");
         write("denied.txt", b"denied\n");
         fs::set_permissions(
             project.join("denied.txt"),

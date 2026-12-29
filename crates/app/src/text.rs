@@ -208,6 +208,9 @@ texts! {
     go_forward: "Go forward", "Avançar";
     next_change: "Next change in the diff", "Próxima alteração no diff";
     previous_change: "Previous change in the diff", "Alteração anterior no diff";
+    copy_path: "Copy the path of the file", "Copiar o caminho do arquivo";
+    copy_path_with_line: "Copy the path with the line", "Copiar o caminho com a linha";
+    path_not_copied: "The path was not copied. It has a line break or another control character.", "O caminho não foi copiado. Ele tem uma quebra de linha ou outro caractere de controle.";
     close_tab: "Close tab", "Fechar aba";
     load_images: "Load images", "Carregar imagens";
     link: "link", "link";
@@ -479,6 +482,10 @@ pub fn not_opened(link: &str) -> String {
         pick("This link does not open", "Este link não abre"),
         address(link)
     )
+}
+
+pub fn copied(path: &str) -> String {
+    format!("{}: {path}", pick("Copied", "Copiado"))
 }
 
 /// The sites are the ones found so far, so the text does not say that they are all.

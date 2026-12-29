@@ -8,8 +8,8 @@ use crate::settings::{FONTS, TypedFonts};
 use crate::{edit, icons, picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
-    Action, AnyElement, App, Context, Entity, FocusHandle, Menu, MenuItem, Role, Subscription,
-    Window, actions, deferred, div, px, relative, rgb,
+    Action, AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, Menu, MenuItem, Role,
+    SharedString, Subscription, Task, Window, actions, deferred, div, px, relative, rgb,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::TypographyTokens;
@@ -43,6 +43,8 @@ actions!(
         CloseTab,
         ToggleEdit,
         SaveFile,
+        CopyPath,
+        CopyPathWithLine,
         NextTab,
         PreviousTab,
         GoBack,
@@ -54,6 +56,9 @@ actions!(
         ToggleSettings
     ]
 );
+
+/// How long the footer says what was copied.
+const COPIED: Duration = Duration::from_secs(5);
 
 /// White is readable on all of them, in both themes.
 pub const COLORS: [u32; 6] = [0x1f6aa5, 0x8a3f7c, 0x2d7358, 0x8f3f12, 0x59651c, 0x5b4a8a];
@@ -78,6 +83,10 @@ pub struct Main {
     shared: Shared,
     /// Why the last change of the settings or of the session was not saved.
     not_saved: Option<Error>,
+    /// What the footer says after copying a path.
+    copied: Option<SharedString>,
+    /// Takes `copied` away.
+    forgetting: Task<()>,
     focus: FocusHandle,
     _subscriptions: [Subscription; 3 + FONTS.len()],
 }
@@ -168,6 +177,8 @@ impl Main {
                 typed_fonts,
                 shared,
                 not_saved: None,
+                copied: None,
+                forgetting: Task::ready(()),
                 focus: cx.focus_handle(),
                 _subscriptions: [active, appearance, lost, code, document],
             };
@@ -513,6 +524,33 @@ impl Main {
         if let Some(project) = self.shown().filter(|p| !p.read(cx).is_missing()) {
             project.clone().update(cx, f);
         }
+    }
+
+    fn copy_path(&mut self, with_line: bool, cx: &mut Context<Self>) {
+        let project = self.shown().map(|p| p.read(cx));
+        let project = project.filter(|p| !p.is_missing());
+        let Some(path) = project.and_then(|p| p.front_path(with_line, cx)) else {
+            return;
+        };
+        // The name comes from the project, and a terminal may run what comes before a line break.
+        let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+        let said = match path.contains(breaks) {
+            true => text::path_not_copied().into(),
+            false => {
+                let said = text::copied(&path);
+                cx.write_to_clipboard(ClipboardItem::new_string(path));
+                said.into()
+            }
+        };
+        self.copied = Some(said);
+        self.forgetting = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED).await;
+            let _ = this.update(cx, |this, cx| {
+                this.copied = None;
+                cx.notify();
+            });
+        });
+        cx.notify();
     }
 
     pub fn change_settings(
@@ -1190,10 +1228,21 @@ impl Render for Main {
             None => sheet(cx).child(self.welcome(window, cx)).into_any_element(),
         };
         let partial = self.shown().is_some_and(|p| p.read(cx).is_partial());
-        let notice = match &self.not_saved {
-            Some(e) => Some(format!("{} {}", text::not_saved(), text::error(e)).into()),
-            None => partial.then(|| gpui::SharedString::from(text::not_watched())),
+        let notice = match (&self.copied, &self.not_saved) {
+            (Some(copied), _) => Some(copied.clone()),
+            (None, Some(e)) => Some(format!("{} {}", text::not_saved(), text::error(e)).into()),
+            (None, None) => partial.then(|| SharedString::from(text::not_watched())),
         };
+        let notice = notice.map(|text| {
+            div()
+                .id("notice")
+                .test_support()
+                .role(Role::Status)
+                .aria_label(text.clone())
+                .px_3()
+                .truncate()
+                .child(text)
+        });
         let summary = self.shown().and_then(|p| p.read(cx).summary());
         let summary = summary.map(|text| {
             div()
@@ -1234,6 +1283,8 @@ impl Render for Main {
             .on_action(cx.listener(|this, _: &SaveFile, window, cx| {
                 this.in_project(cx, |project, cx| project.save_front(window, cx))
             }))
+            .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy_path(false, cx)))
+            .on_action(cx.listener(|this, _: &CopyPathWithLine, _, cx| this.copy_path(true, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.in_project(cx, |project, cx| project.go_to_tab(1, window, cx))
             }))
@@ -1271,7 +1322,7 @@ impl Render for Main {
                     .text_size(px(12.))
                     .text_color(cx.theme().muted_foreground)
                     .child(div().flex_none().children(summary))
-                    .children(notice.map(|n| div().px_3().truncate().child(n)))
+                    .children(notice)
                     .child(self.edit_button(cx)),
             )
     }

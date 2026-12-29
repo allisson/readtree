@@ -167,6 +167,7 @@ On macOS, use Cmd in place of Ctrl, except to switch tabs and to go back and for
 | Ctrl+W | Close tab |
 | Ctrl+E | Allow the editing of the file, or lock it again |
 | Ctrl+S | Save the file |
+| Ctrl+Shift+C, Ctrl+Shift+L | Copy the path of the file, and with the line, such as `src/main.rs:42` |
 | Ctrl+B | Show or hide the side panel |
 | F7, Shift+F7 | Next and previous change in the diff |
 | Ctrl+, | Settings |
