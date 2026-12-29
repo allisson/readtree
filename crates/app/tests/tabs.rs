@@ -8,7 +8,7 @@ mod common;
 mod driver;
 
 use common::TempDir;
-use driver::{APP, App, KEY, set_home};
+use driver::{APP, App, BACK, FORWARD, KEY, set_home};
 use serde_json::Value;
 use std::fs;
 use std::process::Command;
@@ -217,4 +217,147 @@ fn each_tab_keeps_its_place() {
                 && text.starts_with(start)
         });
     }
+}
+
+#[test]
+fn going_back_returns_to_the_same_place() {
+    let dir = TempDir::new("back");
+    let home = TempDir::new("back-home");
+    let project = dir.0.join("project");
+    fs::create_dir(&project).unwrap();
+    let lines = "const A: u8 = 1;\n".repeat(300);
+    let long = format!("{lines}fn f() {{\n    1;\n}}\n{lines}");
+    let fill = "Text.\n\n".repeat(60);
+    let doc = format!("# Doc\n\n[to-part](#part)\n\n{fill}## Part\n\n{fill}");
+    let files = [
+        ("long.rs", &*long),
+        ("doc.md", &doc),
+        ("gone.txt", "gone"),
+        ("one.txt", "one"),
+    ];
+    for (name, text) in files {
+        fs::write(project.join(name), text).unwrap();
+    }
+    let mut command = Command::new(APP);
+    command.arg(&project);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 500");
+    let editor = "find role:multilinetextinput";
+    let go_to = |app: &mut App, text: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{text}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.tell("wait 700");
+    };
+    let press = |app: &mut App, key: &str| {
+        app.tell(&format!("key {key}"));
+        app.tell("wait 500");
+    };
+    let is = |text: &'static str| move |e: &Value| e["value"] == text && e["focused"] == true;
+
+    // With nowhere to go, nothing happens.
+    press(&mut app, BACK);
+    assert!(names(&mut app).is_empty());
+    // Only the line of the cursor shows its fold button, so it says where the cursor and the page are.
+    let fold = "find role:button label:Fold";
+    go_to(&mut app, "long.rs:301");
+    let line = app.until(fold, |e| !e.is_null());
+    let same = |e: &Value| e["bounds"]["y"] == line["bounds"]["y"];
+    go_to(&mut app, ":2");
+    app.until(fold, Value::is_null);
+    press(&mut app, BACK);
+    app.until(fold, same);
+    press(&mut app, FORWARD);
+    app.until(fold, Value::is_null);
+    press(&mut app, BACK);
+    app.until(fold, same);
+    // Another file, and then there is nothing forward.
+    go_to(&mut app, "one.txt");
+    app.until(editor, is("one"));
+    press(&mut app, FORWARD);
+    app.until(editor, is("one"));
+    press(&mut app, BACK);
+    app.until(fold, same);
+    assert_eq!(app.tell(editor)["elements"][0]["focused"], true);
+    press(&mut app, FORWARD);
+    app.until(editor, is("one"));
+    // A closed file opens again, in the temporary tab.
+    press(&mut app, &format!("{KEY}-w"));
+    app.until(fold, same);
+    press(&mut app, BACK);
+    app.until(editor, is("one"));
+    assert_eq!(names(&mut app), ["long.rs", "one.txt"]);
+    app.tell("click role:treeitem label:gone.txt");
+    app.until(editor, |e| e["value"] == "gone");
+    assert_eq!(names(&mut app), ["long.rs", "gone.txt"]);
+    // One that is not there anymore is skipped, and so is the place on the screen.
+    press(&mut app, BACK);
+    app.until(editor, is("one"));
+    fs::remove_file(project.join("gone.txt")).unwrap();
+    app.until("find role:treeitem label:gone.txt", Value::is_null);
+    press(&mut app, FORWARD);
+    app.until(editor, is("one"));
+    assert_eq!(names(&mut app), ["long.rs", "one.txt"]);
+
+    // A document keeps its page, and each view is a place of its own.
+    let page = "find role:document";
+    go_to(&mut app, "doc.md");
+    app.until(page, |e| !e.is_null());
+    app.tell("key pagedown pagedown");
+    app.tell("wait 300");
+    let left = app.tell(page)["elements"][0]["value"].clone();
+    assert!(!left.as_str().unwrap().starts_with("0/"), "{left}");
+    let now = |e: &Value| {
+        e["value"]
+            .as_str()
+            .map(|v| v.split('/').next().unwrap().to_string())
+    };
+    let left = now(&app.tell(page)["elements"][0]);
+    go_to(&mut app, "doc.md:3");
+    app.until(editor, |e| e["value"] == doc.as_str());
+    press(&mut app, BACK);
+    app.until(page, |e| now(e) == left);
+    press(&mut app, FORWARD);
+    app.until(editor, |e| e["value"] == doc.as_str());
+    press(&mut app, BACK);
+    // After closing it, too.
+    press(&mut app, &format!("{KEY}-w"));
+    app.until(page, Value::is_null);
+    press(&mut app, BACK);
+    app.until(page, |e| now(e) == left);
+    // And after a link to a section of the same document. The keyboard is already in it.
+    app.tell("key home tab enter");
+    app.tell("wait 1200");
+    app.until(page, |e| {
+        now(e).is_some_and(|n| n.parse::<f64>().unwrap() > 1_000.)
+    });
+    press(&mut app, BACK);
+    app.until(page, |e| now(e).as_deref() == Some("0"));
+
+    // The file has fewer lines now, and text that was not saved stays.
+    go_to(&mut app, "long.rs:500");
+    go_to(&mut app, "one.txt");
+    app.tell(&format!("key {KEY}-e"));
+    app.tell("wait 500");
+    app.tell("type X");
+    app.until(editor, is("Xone"));
+    fs::write(project.join("long.rs"), "a\nb").unwrap();
+    app.tell("wait 1000");
+    press(&mut app, BACK);
+    app.until(editor, is("a\nb"));
+    app.tell(&format!("key {KEY}-e"));
+    app.tell("wait 500");
+    app.tell("type Y");
+    app.until(editor, |e| {
+        e["value"]
+            .as_str()
+            .is_some_and(|v| v.starts_with("a\n") && v.contains('Y'))
+    });
+    press(&mut app, FORWARD);
+    app.until(editor, is("Xone"));
+    assert_eq!(fs::read_to_string(project.join("one.txt")).unwrap(), "one");
 }

@@ -596,7 +596,7 @@ fn diff(settings: &Settings, cx: &Context<Main>) -> Vec<AnyElement> {
 
 /// The keys come from what `main.rs` binds, so the list always tells the truth.
 fn shortcuts(window: &Window, cx: &App) -> Vec<AnyElement> {
-    let actions: [(&str, &[&dyn Action]); 15] = [
+    let actions: [(&str, &[&dyn Action]); 17] = [
         (text::go_to_file(), &[&window::GoToFile]),
         (text::find_in_file(), &[&window::FindInFile]),
         (text::search_project(), &[&window::SearchProject]),
@@ -606,6 +606,8 @@ fn shortcuts(window: &Window, cx: &App) -> Vec<AnyElement> {
         ),
         (text::next_tab(), &[&window::NextTab]),
         (text::previous_tab(), &[&window::PreviousTab]),
+        (text::go_back(), &[&window::GoBack]),
+        (text::go_forward(), &[&window::GoForward]),
         (text::next_change(), &[&window::NextChange]),
         (text::previous_change(), &[&window::PreviousChange]),
         (text::close_tab(), &[&window::CloseTab]),

@@ -113,10 +113,9 @@ impl DiffView {
     /// text. Keep them when it lets the app read which lines are unfolded.
     pub fn show(&mut self, now: Compared, cx: &mut App) {
         if !self.now.file.source_lines().eq(now.file.source_lines()) {
+            let top = self.top(cx);
             self.state.update(cx, |state, cx| {
                 let around = state.context_lines();
-                let top = state.top_visible_line(DiffSide::Modified);
-                let top = top.or_else(|| state.top_visible_line(DiffSide::Original));
                 let scrolled = top.filter(|top| top.line() > self.now.first_line(around));
                 state.set_files([now.file.clone()], cx);
                 if let Some(line) = scrolled.and_then(|top| now.near(&top)) {
@@ -151,6 +150,21 @@ impl DiffView {
     pub fn set_split(&mut self, split: bool, settings: &Settings, cx: &mut App) {
         self.split = Some(split);
         self.use_settings(settings, cx);
+    }
+
+    /// The line at the top of the page.
+    pub fn top(&self, cx: &App) -> Option<DiffLinePosition> {
+        let state = self.state.read(cx);
+        let top = state.top_visible_line(DiffSide::Modified);
+        top.or_else(|| state.top_visible_line(DiffSide::Original))
+    }
+
+    pub fn go_back(&self, top: DiffLinePosition, cx: &mut App) {
+        // Going to a line that is folded would unfold it.
+        if self.top(cx).as_ref() != Some(&top) {
+            self.state
+                .update(cx, |state, cx| state.scroll_to_line(top, cx));
+        }
     }
 
     /// After the last change comes the first one.

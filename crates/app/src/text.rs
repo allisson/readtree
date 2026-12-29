@@ -204,6 +204,8 @@ texts! {
     to: "to", "a";
     next_tab: "Next tab", "Próxima aba";
     previous_tab: "Previous tab", "Aba anterior";
+    go_back: "Go back", "Voltar";
+    go_forward: "Go forward", "Avançar";
     next_change: "Next change in the diff", "Próxima alteração no diff";
     previous_change: "Previous change in the diff", "Alteração anterior no diff";
     close_tab: "Close tab", "Fechar aba";
