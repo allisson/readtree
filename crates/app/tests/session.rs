@@ -169,7 +169,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         editor["elements"][0]["value"],
         "fn main() {\n    println!(\"changed\");\n}\n"
     );
-    // Before the editor come the tabs of the files, where only the current one stops, Blame, and View
+    // Before the editor come the tabs of the files, where only the current one stops, History, Blame, and View
     // changes, because this file changed after the commit. After it come the fold button of the current line, the
     // one of the footer that allows the editing, the six buttons of the top bar, the three of the sidebar, the divider, the tabs of the side panel and the
     // tree.
@@ -185,8 +185,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("click role:button label:Blame");
     app.until(line, Value::is_null);
     for keys in [
-        "key shift-tab shift-tab shift-tab shift-tab",
-        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
+        "key shift-tab shift-tab shift-tab shift-tab shift-tab",
+        "key tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
     ] {
         app.tell(keys);
         assert_eq!(
@@ -339,6 +339,20 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("wait 300");
     app.tell("key tab down");
     app.until("find role:group id:message", |e| e["label"] == "first");
+    // Only the ones of a file, and back to all of them.
+    app.tell("click role:tab label:Files");
+    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
+    app.tell("click role:treeitem label:main.rs");
+    app.tell("wait 500");
+    app.tell("click role:button label:'History of this file'");
+    app.until("find role:group id:history-file", |e| {
+        e["label"] == "src/main.rs"
+    });
+    app.until("find role:listitem", |e| !e.is_null());
+    app.tell("key down");
+    app.until("find role:group id:message", |e| e["label"] == "first");
+    app.tell("key shift-tab shift-tab enter");
+    app.until("find role:group id:history-file", Value::is_null);
     app.tell("click role:tab label:Files");
     app.until("find role:treeitem label:main.rs", |e| !e.is_null());
 
@@ -432,7 +446,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("click role:treeitem label:b.txt");
     let button = "find role:button label:'Open anyway'";
     app.until(button, |e| !e.is_null());
-    app.tell("key tab tab enter");
+    app.tell("key tab tab tab enter");
     app.until(button, Value::is_null);
     fs::write(&large, "small\n").unwrap();
     app.until(editor, |e| e["value"] == "small\n" && e["focused"] == true);

@@ -118,6 +118,8 @@ texts! {
     find_commit: "Find by message, author or hash", "Buscar por mensagem, autor ou hash";
     no_commit_found: "No commit found.", "Nenhum commit encontrado.";
     still_looking: "Still looking in the older commits…", "Ainda buscando no histórico mais antigo…";
+    file_history: "History of this file", "Histórico deste arquivo";
+    all_commits: "Show all the commits", "Mostrar todo o histórico";
     all_changes: "All the changes", "Todas as alterações";
     all_changes_hint: "Everything that the first one changed since it left the other one.", "Tudo o que o primeiro alterou desde que saiu do outro.";
     not_related: "The two have no commit in common, so everything that is not the same in them is here.", "Os dois não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
@@ -318,6 +320,12 @@ pub fn history_notice(
             "Esta tag não leva a um commit, então não tem histórico.",
         )),
         Err(e) => changes_notice(&Err(e.clone())),
+        Ok(Some(history)) if history.is_of_file() => is_empty.then(|| {
+            pick(
+                "No commit has this file.",
+                "Nenhum commit tem este arquivo.",
+            )
+        }),
         Ok(Some(history)) if history.is_comparison() => match (is_empty, history.is_part) {
             (true, false) => Some(pick(
                 "The first one has no commit that the other one does not have.",

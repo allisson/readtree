@@ -202,12 +202,13 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 - [x] Write the behavior of the history in the spec.
 - [x] Choose a tag in a comparison (B5).
 - [x] Find a commit by its message, its author or its hash (H6).
-- [ ] Show the history of a file (H5).
+- [x] Show the history of a file (H5).
 - [ ] Show a file as it was in a commit (H7).
-- [ ] Add a file renamed on only one side of a merge, and the tags, to the test repositories, and the four to the session test.
+- [x] Add a file renamed on only one side of a merge, and the tags, to the test repositories.
+- [ ] Add the four to the session test. H5 and H6 are there.
 - [x] Measure H6 in a repository with 100,000 commits.
-- [ ] Measure H5 in a repository with 100,000 commits.
-- [ ] Update `README.md`, which says that two of them are missing.
+- [x] Measure H5 in a repository with 100,000 commits.
+- [ ] Update `README.md`, which says that some of them are missing.
 
 **Exit when:** N1 to N3, H5 to H7 and B5 work on all three systems, and the tests of section 5 of the spec pass with them.
 
@@ -233,4 +234,4 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and its navigation (N1 to N3) is done. What is left of it is the history: tags in a comparison (B5) and finding a commit (H6) are done, and H5 and H7 come next, in this order. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and its navigation (N1 to N3) is done. What is left of it is the history: tags in a comparison (B5), finding a commit (H6) and the history of a file (H5) are done, and H7 comes next. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

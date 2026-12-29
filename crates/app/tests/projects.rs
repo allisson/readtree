@@ -52,9 +52,9 @@ fn each_project_keeps_its_place() {
     app.tell("key tab tab tab tab down enter");
     app.until(editor, |e| e["value"] == text.as_str());
     app.tell("wait 500");
-    // The list, the tabs, the two buttons and the file.
+    // The list, the tabs, the three buttons and the file.
     app.until("find role:button label:'View changes'", |e| !e.is_null());
-    app.tell("key tab tab tab tab");
+    app.tell("key tab tab tab tab tab");
     let fold = "find role:button label:Fold";
     let top = |e: &Value| e["bounds"]["y"].as_f64();
     // The cursor stays at the end, and the wheel goes back to the only function, 294 lines of 23 pixels up.

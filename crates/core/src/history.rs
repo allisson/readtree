@@ -2,7 +2,9 @@
 //! sections 4.6 and 4.7).
 
 use crate::Error;
-use crate::git::{Branch, Repo, branch_commit, find, hash_kind, head_commit, local_config, read};
+use crate::git::{
+    Branch, Repo, branch_commit, bytes_of, find, hash_kind, head_commit, local_config, read,
+};
 use crate::objects::Objects;
 use crate::path::RelPath;
 use crate::renames::{self, File};
@@ -58,6 +60,8 @@ pub struct Commit {
     pub author: String,
     /// When the author wrote it, such as `2026-12-27 10:30:00 -0300`, in the time zone of the author.
     pub date: String,
+    /// In the history of a file, its name in this commit. `None` when it was outside the project.
+    pub file: Option<RelPath>,
 }
 
 /// A file that is not the same in two commits.
@@ -104,6 +108,11 @@ pub struct History {
     excluded: Option<HashSet<ObjectId>>,
     /// Only the commits with this text come. In lower case, and empty for all of them.
     text: String,
+    /// Only the commits that changed this file come. From the root of the repository.
+    file: Option<BString>,
+    /// The names that it has in each commit of `todo`. They are more than one when the commits that came after
+    /// do not agree, and then any of them counts.
+    names: HashMap<ObjectId, Vec<BString>>,
     /// Only in a comparison, after the first page, when the branch has something of its own.
     pub fork: Option<Fork>,
     /// The project is a folder of a larger repository, and only the commits that changed it are here.
@@ -113,7 +122,8 @@ pub struct History {
 /// Both lead to the same commits, however many were read.
 impl PartialEq for History {
     fn eq(&self, other: &Self) -> bool {
-        (self.tip, self.base, &self.cuts) == (other.tip, other.base, &other.cuts)
+        (self.tip, self.base, &self.file, &self.cuts)
+            == (other.tip, other.base, &other.file, &other.cuts)
     }
 }
 
@@ -125,6 +135,11 @@ impl History {
     /// Only the commits that are not in another branch are here.
     pub fn is_comparison(&self) -> bool {
         self.base.is_some()
+    }
+
+    /// Only the commits that changed one file are here.
+    pub fn is_of_file(&self) -> bool {
+        self.file.is_some()
     }
 
     /// From here on, only the commits with this text in the message, in the name of the author or, when it may
@@ -166,8 +181,19 @@ impl History {
         Ok(())
     }
 
-    fn add(&mut self, id: ObjectId, objects: &Objects) {
-        if !self.is_excluded(&id) && self.seen.insert(id) {
+    /// shortcut: a commit that had its turn before one that came after it, because of a wrong date, does not get
+    /// the names of that one. Go back to it if someone has such a repository.
+    fn add(&mut self, id: ObjectId, names: Vec<BString>, objects: &Objects) {
+        if let Some(known) = self.names.get_mut(&id) {
+            for name in names {
+                if !known.contains(&name) {
+                    known.push(name);
+                }
+            }
+        } else if !self.is_excluded(&id) && self.seen.insert(id) {
+            if !names.is_empty() {
+                self.names.insert(id, names);
+            }
             // One that cannot be read comes last, so that it does not hide the others.
             let date = Parsed::read(objects, &id).map_or(i64::MIN, |c| c.committed);
             self.todo.push((date, Reverse(self.seen.len()), id));
@@ -339,6 +365,7 @@ impl Parsed {
             subject: line(subject.into(), MAX_SUBJECT),
             author: self.author.clone(),
             date: self.date.clone(),
+            file: None,
         }
     }
 }
@@ -454,10 +481,17 @@ pub(crate) fn start(
     root: &Path,
     branch: Option<&Branch>,
     base: Option<&Branch>,
+    file: Option<&RelPath>,
 ) -> Result<Option<History>, Error> {
     let Some(stored) = Stored::of(root)? else {
         return Ok(None);
     };
+    let file = file.map(|file| {
+        let mut path = stored.prefix.clone();
+        path.extend_from_slice(&bytes_of(file.as_path())?);
+        Ok::<_, Error>(path)
+    });
+    let file = file.transpose()?;
     let mut history = History {
         tip: match branch {
             Some(branch) => Some(branch_commit(&stored.repo, &stored.objects, branch)?),
@@ -470,10 +504,14 @@ pub(crate) fn start(
         cuts: cuts(&stored.repo)?,
         todo: BinaryHeap::new(),
         seen: HashSet::new(),
-        is_part: !stored.prefix.is_empty(),
+        names: HashMap::new(),
+        // A file may have been outside the folder.
+        is_part: !stored.prefix.is_empty() && file.is_none(),
+        file,
     };
     if let Some(tip) = history.tip {
-        history.add(tip, &stored.objects);
+        let names = Vec::from_iter(history.file.clone());
+        history.add(tip, names, &stored.objects);
     }
     Ok(Some(history))
 }
@@ -488,17 +526,25 @@ pub(crate) fn next(root: &Path, history: &mut History) -> Result<Vec<Commit>, Er
         let Some(&(_, _, id)) = history.todo.peek() else {
             break;
         };
-        let looked = look(&stored, &id, history);
-        let (commit, parents, counts) = match looked {
+        let looked = match history.names.get(&id) {
+            Some(names) => follow(&stored, &id, history, names),
+            None => look(&stored, &id, history),
+        };
+        let (commit, parents, change) = match looked {
             Err(_) if !found.is_empty() => break,
             looked => looked?,
         };
         history.todo.pop();
-        for parent in parents {
-            history.add(parent, &stored.objects);
+        history.names.remove(&id);
+        for (parent, names) in parents {
+            history.add(parent, names, &stored.objects);
         }
-        if counts && history.is_wanted(&id, &commit) {
-            found.push(commit.listed(CommitId(id)));
+        if let Some(name) = change.filter(|_| history.is_wanted(&id, &commit)) {
+            let inside = name.strip_prefix(stored.prefix.as_bytes());
+            found.push(Commit {
+                file: inside.and_then(|path| rel(path.as_bstr()).ok()),
+                ..commit.listed(CommitId(id))
+            });
             if found.len() == PAGE {
                 break;
             }
@@ -507,31 +553,81 @@ pub(crate) fn next(root: &Path, history: &mut History) -> Result<Vec<Commit>, Er
     Ok(found)
 }
 
-/// The commit, the parents to go on from, and whether it changed the project. In a folder of a larger
-/// repository, it follows the rule of Git: when one side of a merge has the same folder, the other sides did
-/// not matter. In a comparison, the sides that only the other branch has do not decide, unless they are all.
-fn look(
-    stored: &Stored,
-    id: &ObjectId,
-    history: &History,
-) -> Result<(Parsed, Vec<ObjectId>, bool), Error> {
+/// The commit, the parents to go on from with the names of the file in each one, and what counts in it: the file
+/// that it changed, or an empty name without one. `None` if it does not count.
+type Looked = (Parsed, Vec<(ObjectId, Vec<BString>)>, Option<BString>);
+
+/// Whether a commit changed the project. In a folder of a larger repository, it follows the rule of Git: when
+/// one side of a merge has the same folder, the other sides did not matter. In a comparison, the sides that only
+/// the other branch has do not decide, unless they are all.
+fn look(stored: &Stored, id: &ObjectId, history: &History) -> Result<Looked, Error> {
     let commit = Parsed::of(&stored.objects, id, &history.cuts)?;
-    let parents = commit.parents.clone();
+    let parents = commit.parents.iter().map(|parent| (*parent, vec![]));
+    let parents = parents.collect();
     if stored.prefix.is_empty() {
-        return Ok((commit, parents, true));
+        return Ok((commit, parents, Some(BString::default())));
     }
     let folder = |tree| stored.objects.at(tree, stored.prefix.as_bstr());
     let now = folder(commit.tree)?;
-    let mut counts = parents.is_empty() && now.is_some();
-    for parent in &parents {
+    let mut counts = commit.parents.is_empty() && now.is_some();
+    for parent in &commit.parents {
         let decides = !history.is_excluded(parent) || history.base == Some(*parent);
         let is_same = folder(stored.objects.tree_of(parent)?)? == now;
         if decides && is_same {
-            return Ok((commit, vec![*parent], false));
+            let parent = (*parent, vec![]);
+            return Ok((commit, vec![parent], None));
         }
         counts |= decides || !is_same;
     }
-    Ok((commit, parents, counts))
+    Ok((commit, parents, counts.then(BString::default)))
+}
+
+/// Whether a commit changed a file, and the name of the file in each parent. As in `git log --follow`, every
+/// side of a merge counts, and the merge itself does not.
+fn follow(
+    stored: &Stored,
+    id: &ObjectId,
+    history: &History,
+    names: &[BString],
+) -> Result<Looked, Error> {
+    let objects = &stored.objects;
+    let commit = Parsed::of(objects, id, &history.cuts)?;
+    let file = |tree, name: &BString| {
+        let found = objects.at(tree, name.as_bstr())?;
+        Ok::<_, Error>(found.filter(|(kind, _)| *kind != EntryKind::Tree))
+    };
+    let mut change = None;
+    if commit.parents.is_empty() {
+        for name in names {
+            if change.is_none() && file(commit.tree, name)?.is_some() {
+                change = Some(name.clone());
+            }
+        }
+    }
+    let mut parents = vec![];
+    for parent in &commit.parents {
+        let tree = objects.tree_of(parent)?;
+        let mut old_names = vec![];
+        for name in names {
+            let mut from = None;
+            // Most commits do not change its folder.
+            if !objects.is_same(tree, commit.tree, name.as_bstr())? {
+                let (old, now) = (file(tree, name)?, file(commit.tree, name)?);
+                if old != now && commit.parents.len() == 1 {
+                    change.get_or_insert_with(|| name.clone());
+                }
+                if old.is_none() && now.is_some() {
+                    from = renamed_from(objects, tree, commit.tree, name.as_bstr())?;
+                }
+            }
+            let old_name = from.unwrap_or_else(|| name.clone());
+            if !old_names.contains(&old_name) {
+                old_names.push(old_name);
+            }
+        }
+        parents.push((*parent, old_names));
+    }
+    Ok((commit, parents, change))
 }
 
 pub(crate) fn details(root: &Path, id: CommitId) -> Result<CommitDetails, Error> {
