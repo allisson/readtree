@@ -298,18 +298,41 @@ fn check_blame(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     count
 }
 
-/// Compares every two branches, and says how many had a difference.
+/// Compares every two branches or tags, and says how many had a difference.
 fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     let text = |args: &[&str]| String::from_utf8(git(&repo.folder, args)).unwrap();
-    let branches = core.branches(id).unwrap();
+    let mut branches = core.branches(id).unwrap();
     let format = "--format=%(refname)";
-    let theirs = text(&["for-each-ref", format, "refs/heads", "refs/remotes"]);
+    let theirs = text(&[
+        "for-each-ref",
+        format,
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    ]);
     let theirs = theirs.lines().filter(|name| !name.ends_with("/HEAD"));
-    let theirs: Vec<_> = theirs
-        .map(|name| name.splitn(3, '/').nth(2).unwrap())
-        .collect();
-    let ours: Vec<_> = branches.iter().map(|branch| branch.to_string()).collect();
-    assert_eq!(ours, theirs, "{}", repo.name);
+    // The whole names, because a tag may have the name of a branch.
+    let mut names: Vec<_> = theirs.map(String::from).collect();
+    let short = |name: &String| name.splitn(3, '/').nth(2).unwrap().to_string();
+    let theirs = names
+        .iter()
+        .map(|n| (short(n), n.starts_with("refs/tags/")));
+    let ours = branches.iter().map(|b| (b.to_string(), b.is_tag()));
+    assert_eq!(
+        Vec::from_iter(ours),
+        Vec::from_iter(theirs),
+        "{}",
+        repo.name
+    );
+
+    // This one leads to a file.
+    if let Some(at) = names.iter().position(|name| name == "refs/tags/a-file") {
+        let tag = branches.remove(at);
+        names.remove(at);
+        assert_eq!(core.history(id, Some(&tag), None), Err(Error::NotACommit));
+        assert_eq!(core.history(id, None, Some(&tag)), Err(Error::NotACommit));
+    }
+    let ours = names;
 
     // The commits without a parent.
     let first = |name: &String| text(&["rev-list", "--max-parents=0", name]);
@@ -354,7 +377,7 @@ fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
             let theirs = repos::names_of_git(&theirs);
             assert_eq!(repos::names(&files), theirs, "{name}");
             // The lines come from the same place for all, so one side is enough.
-            let files = files.iter().filter(|_| base_name == "main");
+            let files = files.iter().filter(|_| base_name == "refs/heads/main");
             for ChangedFile { path, from, .. } in files {
                 let versions = Versions::Between(fork.from, fork.to);
                 let ours = core.diff(id, versions, path, from.as_ref(), false).unwrap();

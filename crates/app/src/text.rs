@@ -1,8 +1,8 @@
 //! Every text of the interface, in one place, in English and in Brazilian Portuguese (docs/spec.md, S3).
 
 use readtree_core::{
-    ChangeKind, Error, Group, Head, History, Language, MAX_EDITED_BYTES, MAX_FILE_BYTES, MAX_HITS,
-    NotText, Progress, RelPath, Status, Versions,
+    Branch, ChangeKind, Error, Group, Head, History, Language, MAX_EDITED_BYTES, MAX_FILE_BYTES,
+    MAX_HITS, NotText, Progress, RelPath, Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -113,11 +113,11 @@ texts! {
     current_branch: "current", "atual";
     compare_with: "Compare with: ", "Comparar com: ";
     no_comparison: "none", "nenhum";
-    choose_branch: "Choose a branch", "Escolha um branch";
-    find_branch: "Find a branch", "Buscar um branch";
+    choose_branch: "Choose a branch or a tag", "Escolha um branch ou uma tag";
+    find_branch: "Find a branch or a tag", "Buscar um branch ou uma tag";
     all_changes: "All the changes", "Todas as alterações";
-    all_changes_hint: "Everything that this branch changed since it left the other one.", "Tudo o que este branch alterou desde que saiu do outro.";
-    not_related: "These branches have no commit in common, so everything that is not the same in them is here.", "Estes branches não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
+    all_changes_hint: "Everything that the first one changed since it left the other one.", "Tudo o que o primeiro alterou desde que saiu do outro.";
+    not_related: "The two have no commit in common, so everything that is not the same in them is here.", "Os dois não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
     search_term: "Search the project", "Buscar no projeto";
     search_everywhere: "Search every open project", "Buscar em cada projeto aberto";
     use_regex: "Use a regular expression", "Usar uma expressão regular";
@@ -294,6 +294,11 @@ pub fn changes_notice(read: &Result<Option<Status>, Error>) -> Option<&'static s
     }
 }
 
+/// A branch may have the same name.
+pub fn tag(tag: &Branch) -> String {
+    format!("{tag} (tag)")
+}
+
 /// What the History panel says above the commits. They may be none.
 pub fn history_notice(
     start: &Result<Option<History>, Error>,
@@ -302,18 +307,22 @@ pub fn history_notice(
     match start {
         Ok(None) => changes_notice(&Ok(None)),
         Err(Error::NotFound) => Some(pick(
-            "This branch does not exist anymore. Choose another one.",
-            "Este branch não existe mais. Escolha outro.",
+            "This branch or tag does not exist anymore. Choose another one.",
+            "Este branch ou esta tag não existe mais. Escolha outro.",
+        )),
+        Err(Error::NotACommit) => Some(pick(
+            "This tag does not lead to a commit, so it has no history.",
+            "Esta tag não leva a um commit, então não tem histórico.",
         )),
         Err(e) => changes_notice(&Err(e.clone())),
         Ok(Some(history)) if history.is_comparison() => match (is_empty, history.is_part) {
             (true, false) => Some(pick(
-                "This branch has no commit that the other one does not have.",
-                "Este branch não tem nenhum commit que o outro não tenha.",
+                "The first one has no commit that the other one does not have.",
+                "O primeiro não tem nenhum commit que o outro não tenha.",
             )),
             (true, true) => Some(pick(
-                "No commit that only this branch has changed this folder, which is part of a larger repository.",
-                "Nenhum commit que só este branch tem alterou esta pasta, que faz parte de um repositório maior.",
+                "No commit that only the first one has changed this folder, which is part of a larger repository.",
+                "Nenhum commit que só o primeiro tem alterou esta pasta, que faz parte de um repositório maior.",
             )),
             (false, true) => history_part(),
             (false, false) => None,
@@ -706,6 +715,7 @@ pub fn error(e: &Error) -> String {
             "Part of the Git data is not on this computer.",
             "Parte dos dados do Git não está neste computador.",
         ),
+        Error::NotACommit => pick("It is not a commit.", "Não é um commit."),
         Error::NeedsFilter => pick(
             "Git compares it with the help of another program, and Readtree does not run it.",
             "O Git faz a comparação com a ajuda de outro programa, e o Readtree não executa esse programa.",

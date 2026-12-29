@@ -119,8 +119,10 @@ pub fn build(base: &Path) -> Vec<Repo> {
         // The newest table hides a branch that an older one has.
         git(&dir, &["branch", "gone"]);
         git(&dir, &["branch", "feature/ção"]);
+        git(&dir, &["tag", "-a", "-m", "One", "v1"]);
         git(&dir, &["pack-refs", "--all"]);
         git(&dir, &["branch", "-q", "-D", "gone"]);
+        git(&dir, &["tag", "v2/ção"]);
         git(&dir, &["branch", "feature/new"]);
         write(&dir, "a.txt", "one\nTWO\n");
         fs::remove_file(dir.join("b.txt")).unwrap();
@@ -619,6 +621,10 @@ fn with_history(base: &Path, dir: PathBuf) -> PathBuf {
     branch("with-main", 290, "main", &["side~1", "main"]);
     branch("with-older", 270, "main~1", &["side~1", "main~1"]);
     branch("with-both", 280, "side", &["with-older", "main~2"]);
+    // A tag of a tag, with the name of a branch that is at another commit, and one that is not of a commit.
+    git(&dir, &["tag", "-a", "-m", "One", "v1", "left-merge"]);
+    git(&dir, &["tag", "-a", "-m", "Two", "side", "v1"]);
+    git(&dir, &["tag", "a-file", "main:b.txt"]);
     dir
 }
 

@@ -73,13 +73,14 @@ fn matters(inside: &Path) -> bool {
         "config",
         "config.worktree",
         "packed-refs",
-        // It changes with any reference, and not only with the branches.
+        // It changes with any reference.
         "reftable/tables.list",
         "info/exclude",
         "info/attributes",
     ];
     // A commit may change only the file of its branch.
-    let is_branch = (inside.starts_with("refs/heads") || inside.starts_with("refs/remotes"))
+    let folders = ["refs/heads", "refs/remotes", "refs/tags"];
+    let is_branch = folders.iter().any(|folder| inside.starts_with(folder))
         && inside.extension().is_none_or(|e| e != "lock");
     is_branch || files.iter().any(|f| inside == Path::new(f))
 }
@@ -104,6 +105,7 @@ fn places(git_dir: &Path) -> impl Iterator<Item = (PathBuf, RecursiveMode)> {
         ("info", RecursiveMode::NonRecursive),
         ("refs/heads", RecursiveMode::Recursive),
         ("refs/remotes", RecursiveMode::Recursive),
+        ("refs/tags", RecursiveMode::Recursive),
         ("reftable", RecursiveMode::NonRecursive),
     ];
     let inside = inside.map(|(name, mode)| (git_dir.join(name), mode));
@@ -271,7 +273,7 @@ mod tests {
             ".git/objects/ab/cd",
             "sub/.git/logs/HEAD",
             ".git/refs/heads/main.lock",
-            ".git/refs/tags/v1",
+            ".git/refs/tags/v1.lock",
         ] {
             assert!(after(&[noise]).is_empty(), "{noise}");
         }
@@ -281,6 +283,7 @@ mod tests {
             "sub/.git/info/exclude",
             "sub/.git/refs/heads/a/b",
             "sub/.git/refs/remotes/origin/main",
+            "sub/.git/refs/tags/v1",
             "sub/.git/packed-refs",
             "sub/.gitignore",
         ] {

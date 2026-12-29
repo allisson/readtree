@@ -89,6 +89,8 @@ pub enum Error {
     },
     /// An object of Git is not on this computer, as in a partial clone. Nothing downloads it.
     MissingObject,
+    /// A tag of a file or of a folder.
+    NotACommit,
     /// Comparing the file needs a program that the repository names, and the app does not run it.
     NeedsFilter,
     /// The repository has a format that the app cannot read yet.
@@ -211,13 +213,14 @@ impl Core {
         status::status(&self.roots(id).0)
     }
 
-    /// The branches of the repository that has the project. None without Git.
+    /// The branches and the tags of the repository that has the project. None without Git.
     pub fn branches(&self, id: ProjectId) -> Result<Vec<Branch>, Error> {
         git::branches(&self.roots(id).0)
     }
 
     /// Where the commits of a branch start, or the ones of the current one. With `base`, only the ones that
-    /// are not in it. `None` without Git, and [`Error::NotFound`] when a branch is not there anymore.
+    /// are not in it. `None` without Git, [`Error::NotFound`] when a branch is not there anymore,
+    /// and [`Error::NotACommit`] for a tag of something else.
     pub fn history(
         &self,
         id: ProjectId,
