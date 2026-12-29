@@ -80,6 +80,8 @@ Blame shows the author and the day of each run of lines, also from before the fi
 
 Ctrl+E allows the editing of the file on the screen, for a typo or one more line, and Ctrl+S saves it. If the file changes on the disk meanwhile, your text stays, and the app asks which version to keep. Closing a tab, a project or the app asks before it discards what you did not save.
 
+**The project still cannot run anything.** Saving writes your text in that one file and starts no program: no formatter, no build and no `git`, so no hook either. A repository can also ask for programs in its configuration, such as `core.fsmonitor` or a `textconv` filter, which `git` runs on a plain status or diff. Readtree reads the repository by itself, so they never start, with a file allowed or not. And it refuses to write inside `.git`, where that configuration is.
+
 <picture>
   <source srcset="docs/images/edit-dark.webp" media="(prefers-color-scheme: dark)">
   <img src="docs/images/edit-light.webp" alt="A Rust file while it is edited, with a new comment. The mark in its tab says that it was not saved, and the footer says Editing.">
