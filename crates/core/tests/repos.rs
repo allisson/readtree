@@ -308,14 +308,18 @@ fn check_file_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
         let theirs = text(&log);
         let mut theirs: Vec<_> = theirs.lines().collect();
         match repo.name {
-            // Git has only the new name by then, and leaves out what the other side did with the old one.
+            // Some versions of Git, such as 2.54 and 2.98, have only the new name by then, and leave out
+            // what the other side did with the old one. Others, such as 2.56, list it as we do.
             "renamed on one side" | "renamed outside" if theirs.len() == 5 => {
                 let at = ours.iter().position(|c| c.subject == "Side, after");
                 assert_eq!(at, Some(2), "{name}");
                 ids.remove(2);
             }
             // Git also follows a file with the same content that is still there.
-            _ if file.ends_with("copy.txt") => assert_eq!(theirs.drain(1..).count(), 5, "{name}"),
+            _ if file.ends_with("copy.txt") => {
+                let more = theirs.drain(1..).count();
+                assert!([5, 6].contains(&more), "{name}: {more}");
+            }
             // In the last one, the name was of a folder.
             "shallow" if file == "a.txt" => assert_eq!(theirs.drain(1..).count(), 1),
             _ => {}
