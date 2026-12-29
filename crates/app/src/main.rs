@@ -77,6 +77,8 @@ fn main() {
             KeyBinding::new(main_key!("w"), window::CloseTab, None),
             KeyBinding::new(main_key!("e"), window::ToggleEdit, None),
             KeyBinding::new(main_key!("s"), window::SaveFile, None),
+            KeyBinding::new(main_key!("shift-c"), window::CopyPath, None),
+            KeyBinding::new(main_key!("shift-l"), window::CopyPathWithLine, None),
             KeyBinding::new(main_key!(","), window::ToggleSettings, None),
             KeyBinding::new("escape", window::ToggleSettings, Some("Settings")),
             // On macOS too, where Cmd+Tab goes to another app.

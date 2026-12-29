@@ -1029,6 +1029,19 @@ impl ProjectView {
         here.then_some(&tab.path)
     }
 
+    /// The path of the tab on the screen, as go to file accepts it. The line is the one of the cursor, or the
+    /// first of the selection, and only the text has one.
+    pub fn front_path(&self, with_line: bool, cx: &App) -> Option<String> {
+        let path = self.tabs.get(self.front)?.path.to_string();
+        let Some(state) = self.text().filter(|_| with_line) else {
+            return Some(path);
+        };
+        let state = state.read(cx);
+        let start = state.selected_range().start;
+        let line = state.text().offset_to_position(start).line + 1;
+        Some(format!("{path}:{line}"))
+    }
+
     /// The changes on the screen.
     fn diff(&self) -> Option<&DiffView> {
         let tab = self.tabs.get(self.front)?;
