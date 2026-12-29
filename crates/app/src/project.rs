@@ -1173,6 +1173,15 @@ impl ProjectView {
             .clone()
     }
 
+    /// The commits that changed a file, in the side panel.
+    fn show_history(&mut self, file: RelPath, window: &mut Window, cx: &mut Context<Self>) {
+        self.side = Side::History;
+        self.side_hidden = false;
+        let panel = self.history_panel(window, cx);
+        panel.update(cx, |panel, cx| panel.show_file(Some(file), window, cx));
+        cx.notify();
+    }
+
     fn on_tree_event(
         &mut self,
         _: &Entity<TreeState>,
@@ -2985,7 +2994,19 @@ impl Render for ProjectView {
                                 .text_color(muted),
                         )
                 })
-                .child(div().min_w_0().truncate().font_semibold().child(name));
+                .child(div().min_w_0().truncate().font_semibold().child(name))
+                // Without Git there are no commits.
+                .children(self.head.is_some().then(|| {
+                    let file = tab.path.clone();
+                    let show = cx.listener(move |this, _, window, cx| {
+                        this.show_history(file.clone(), window, cx)
+                    });
+                    icon_button("file-history", icons::IconName::FileClock, cx)
+                        .flex_none()
+                        .accessibility_label(text::file_history())
+                        .tooltip(text::file_history())
+                        .on_click(show)
+                }));
             h_flex()
                 .flex_none()
                 .pl_5()

@@ -227,7 +227,13 @@ impl Core {
         branch: Option<&Branch>,
         base: Option<&Branch>,
     ) -> Result<Option<History>, Error> {
-        history::start(&self.roots(id).0, branch, base)
+        history::start(&self.roots(id).0, branch, base, None)
+    }
+
+    /// The same for the commits that changed a file, from the current one, with the names that it had before.
+    /// There may be none.
+    pub fn file_history(&self, id: ProjectId, file: &RelPath) -> Result<Option<History>, Error> {
+        history::start(&self.roots(id).0, None, None, Some(file))
     }
 
     /// The next commits. There may be none, and still be more until `is_done`. After an error, `history` stays

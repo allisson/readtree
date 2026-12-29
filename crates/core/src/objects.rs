@@ -224,6 +224,20 @@ impl Objects {
         Ok(found)
     }
 
+    /// Whether two recorded folders have the same at `path`. It stops at the first folder that is the same.
+    pub fn is_same(&self, mut a: ObjectId, mut b: ObjectId, path: &BStr) -> Result<bool, Error> {
+        for name in path.split_str("/") {
+            if a == b {
+                return Ok(true);
+            }
+            match (self.at(a, name.into())?, self.at(b, name.into())?) {
+                (Some((EntryKind::Tree, x)), Some((EntryKind::Tree, y))) => (a, b) = (x, y),
+                (x, y) => return Ok(x == y),
+            }
+        }
+        Ok(a == b)
+    }
+
     /// The files inside `prefix`, as in [`Self::files`], that are not the same in two recorded folders. It
     /// does not read the folders that are the same in both.
     pub fn changed(

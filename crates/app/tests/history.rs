@@ -263,6 +263,113 @@ fn two_branches_are_compared() {
 }
 
 #[test]
+fn a_file_has_its_own_history() {
+    let dir = TempDir::new("file-history");
+    let home = TempDir::new("file-history-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let commit = |message: &str| {
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", message]);
+        let hash = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+        String::from_utf8(hash).unwrap().trim().to_string()
+    };
+    let lines = "one\ntwo\nthree\nfour\nfive\n";
+    fs::write(repo.join("old.txt"), lines).unwrap();
+    commit("Start");
+    git(&repo, &["branch", "side"]);
+    fs::write(repo.join("a.txt"), "a\n").unwrap();
+    commit("Another file");
+    git(&repo, &["mv", "old.txt", "src/new.txt"]);
+    fs::write(repo.join("a.txt"), "b\n").unwrap();
+    let renamed = commit("Rename");
+    fs::write(repo.join("untracked.txt"), "u\n").unwrap();
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 700");
+    let there = |e: &Value| !e.is_null();
+    let row = |label: &str| format!("find role:listitem label:'{label}'");
+    let starts = |text: &'static str| {
+        move |e: &Value| e["label"].as_str().is_some_and(|l| l.starts_with(text))
+    };
+    let nth = |n: usize| format!("find role:listitem nth={n}");
+    // Another branch, and a text, which the history of a file does not use.
+    app.tell("click role:tab label:History");
+    app.until(&nth(0), starts("Rename, "));
+    app.tell("key tab enter");
+    app.until(&row("side"), there);
+    app.tell("type side");
+    app.tell("wait 300");
+    app.tell("key enter");
+    app.until(&nth(0), starts("Start, "));
+    app.tell("key tab tab");
+    app.tell("type nothing");
+    app.until("find role:group label:'No commit found.'", there);
+
+    app.tell(&format!("key {KEY}-p"));
+    app.tell("wait 500");
+    app.tell("type new.txt");
+    app.tell("wait 300");
+    app.tell("key enter");
+    // The click would go to the window that is still closing.
+    app.tell("wait 500");
+    let button = "role:button label:'History of this file'";
+    app.until(&format!("find {button}"), there);
+    // It opens the panel, even a hidden one, and the keyboard goes to the list.
+    app.tell(&format!("key {KEY}-b"));
+    app.until("find role:tab label:History", Value::is_null);
+    app.tell(&format!("click {button}"));
+    let path = "find role:group id:history-file";
+    app.until(path, |e| e["label"] == "src/new.txt");
+    app.until(&nth(0), starts("Rename, "));
+    app.until(&nth(1), starts("Start, "));
+    app.until(&nth(2), Value::is_null);
+    app.tell("key down");
+    let message = "find role:group id:message";
+    app.until(message, |e| e["label"] == "Rename");
+    // All the files are there, and the one of the list is the selected one.
+    app.until(&row("a.txt, Modified"), there);
+    app.until(&row("src/new.txt, Renamed from old.txt"), there);
+    picture(&mut app, "file");
+    app.tell("key tab tab enter");
+    app.until(&format!("find role:tab label:'new.txt ({renamed})'"), there);
+    // The text looks only in these.
+    app.tell("click role:textinput label:'Find by message, author or hash'");
+    app.tell("type a");
+    app.until(&nth(0), starts("Rename, "));
+    app.until(&nth(1), starts("Start, "));
+    app.tell("type nother");
+    app.until("find role:group label:'No commit found.'", there);
+
+    // The branch of before comes back, and the keyboard stays in the panel.
+    app.tell("key shift-tab enter");
+    app.until(path, Value::is_null);
+    app.until(&nth(0), starts("Start, "));
+    app.until(&nth(1), Value::is_null);
+    app.tell("key down");
+    app.until(message, |e| e["label"] == "Start");
+
+    app.tell("click role:tab label:Files");
+    app.until("find role:treeitem label:untracked.txt", there);
+    app.tell("click role:treeitem label:untracked.txt");
+    app.until("find role:tab label:untracked.txt", there);
+    app.tell(&format!("click {button}"));
+    app.until("find role:group label:'No commit has this file.'", there);
+    picture(&mut app, "no-file");
+    assert_eq!(before, snapshot(&dir.0));
+    // A new commit shows by itself.
+    commit("Now it is there");
+    app.until(&nth(0), starts("Now it is there, "));
+}
+
+#[test]
 fn a_folder_without_git_has_no_history() {
     let dir = TempDir::new("no-history");
     let home = TempDir::new("no-history-home");

@@ -2,8 +2,8 @@
 //! the selected one (docs/spec.md, sections 4.6 and 4.7).
 
 use crate::changes::{change_row, is_focused, row};
-use crate::icons::IconName;
-use crate::look::inner_ring;
+use crate::icons::{self, IconName};
+use crate::look::{icon_button, inner_ring};
 use crate::{project::ProjectView, text};
 use gpui::prelude::*;
 use gpui::{
@@ -14,9 +14,11 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, StyledExt as _, h_flex, v_flex};
 use readtree_core::{
-    Branch, ChangedFile, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, Versions,
+    Branch, ChangedFile, Commit, CommitDetails, Core, Error, Fork, History, ProjectId, RelPath,
+    Versions,
 };
 use std::sync::Arc;
 
@@ -28,6 +30,8 @@ pub struct HistoryPanel {
     branch: Option<Branch>,
     /// The one to compare it with.
     base: Option<Branch>,
+    /// Only the commits that changed it are here, from the current one. The two above wait until it goes away.
+    file: Option<RelPath>,
     branch_field: Entity<BranchField>,
     base_field: Entity<BranchField>,
     text_field: Entity<InputState>,
@@ -205,6 +209,7 @@ impl HistoryPanel {
             branches: vec![],
             branch: None,
             base: None,
+            file: None,
             branch_field,
             base_field,
             text_field,
@@ -251,12 +256,31 @@ impl HistoryPanel {
         }
     }
 
+    /// Shows only the commits that changed a file, or all of them again. The keyboard goes to the list, because
+    /// what asked for it may go away.
+    pub fn show_file(
+        &mut self,
+        file: Option<RelPath>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.file = file;
+        // It was about the other commits.
+        self.text = String::new();
+        (self.text_field).update(cx, |field, cx| field.set_value("", window, cx));
+        self.start_again(window, cx);
+        self.commits.update(cx, |list, cx| {
+            list.scroll_to_item(IndexPath::default(), ScrollStrategy::Top, window, cx);
+            list.focus_handle(cx).focus(window, cx);
+        });
+    }
+
     fn stop(&mut self) {
         self.loading = Task::ready(());
         self.looking = false;
     }
 
-    /// Another branch was chosen.
+    /// Other commits were chosen.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop();
         self.start = None;
@@ -291,10 +315,15 @@ impl HistoryPanel {
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (core, id) = (self.core.clone(), self.id);
         let (branch, base) = (self.branch.clone(), self.base.clone());
+        let file = self.file.clone();
         let read = cx.background_spawn(async move {
             // What is wrong with the repository shows in place of the commits.
             let branches = core.branches(id).unwrap_or_default();
-            (branches, core.history(id, branch.as_ref(), base.as_ref()))
+            let start = match file {
+                Some(file) => core.file_history(id, &file),
+                None => core.history(id, branch.as_ref(), base.as_ref()),
+            };
+            (branches, start)
         });
         self.starting = cx.spawn_in(window, async move |this, cx| {
             let (branches, start) = read.await;
@@ -453,6 +482,7 @@ impl HistoryPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 let files = details.as_ref().map_or(vec![], |d| d.files.clone());
                 this.set_files(files, window, cx);
+                this.select_file(window, cx);
                 this.details = Some(details);
                 cx.notify();
             });
@@ -464,6 +494,25 @@ impl HistoryPanel {
             list.delegate_mut().all = files;
             list.set_selected_index(None, window, cx);
             cx.notify();
+        });
+    }
+
+    /// The one of the list, in the history of a file.
+    fn select_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Row::Commit(Commit {
+            file: Some(file), ..
+        })) = &self.shown
+        else {
+            return;
+        };
+        self.files.update(cx, |list, cx| {
+            let files = &list.delegate().all;
+            let is_new = files.iter().position(|f| f.path == *file);
+            // Another file may have taken its content.
+            let is_old = || files.iter().position(|f| f.from.as_ref() == Some(file));
+            let at = is_new.or_else(is_old).map(IndexPath::new);
+            list.set_selected_index(at, window, cx);
+            list.scroll_to_selected_item(window, cx);
         });
     }
 
@@ -764,7 +813,40 @@ impl Render for HistoryPanel {
                 .placeholder(text::choose_branch())
                 .search_placeholder(text::find_branch())
         };
-        let fields = (!self.branches.is_empty()).then(|| {
+        let file = self.file.as_ref().map(|file| {
+            let (name, full) = (file.name(), file.to_string());
+            let folder = full.strip_suffix(&name).unwrap_or_default();
+            let folder = folder.trim_end_matches('/').to_string();
+            let all = cx.listener(|this, _, window, cx| this.show_file(None, window, cx));
+            let path = h_flex()
+                .id("history-file")
+                .test_support()
+                .role(Role::Group)
+                .aria_label(full.clone())
+                .flex_1()
+                .min_w_0()
+                .gap_1p5()
+                .child(icons::file(&name, cx.theme()))
+                .child(div().min_w_0().truncate().font_semibold().child(name))
+                .child(div().min_w_0().truncate().text_color(muted).child(folder))
+                .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx));
+            h_flex()
+                .flex_none()
+                .h(px(34.))
+                .mb_1p5()
+                .pl(px(10.))
+                .gap_1()
+                .text_size(px(13.))
+                .child(path)
+                .child(
+                    icon_button("all-commits", IconName::Close, cx)
+                        .accessibility_label(text::all_commits())
+                        .tooltip(text::all_commits())
+                        .on_click(all),
+                )
+        });
+        let has_fields = file.is_none() && !self.branches.is_empty();
+        let fields = has_fields.then(|| {
             v_flex()
                 .flex_none()
                 .gap_1p5()
@@ -791,6 +873,7 @@ impl Render for HistoryPanel {
         };
         v_flex()
             .size_full()
+            .children(file)
             .children(fields)
             .children(text_field)
             .children(nothing.then(|| notice("nothing", text::no_commit_found())))

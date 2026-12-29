@@ -263,7 +263,7 @@ Options other than language, font and theme are **[Proposed]**.
 | H2 | Show the message of a commit and the files it changed | The files and their types match `git diff -M` between the commit and its first parent |
 | H3 | Show the diff of each file of a commit | The lines match the ones of Git |
 | H4 | Follow the repository | A new commit or another branch shows without reopening the project |
-| H5 | List only the commits that changed one file | The list has every commit of `git log --follow`, in the same order, in the test repositories, and the ones that Git leaves out when only one side of a merge renamed the file |
+| H5 | List only the commits that changed one file | The list has every commit of `git log --follow`, in the same order, in the test repositories, and the ones that Git leaves out when only one side of a merge renamed the file. The other differences are in the rules below |
 | H6 | Find a commit by its message, its author or its hash | The list has the commits of `git log -i -F --grep`, with the ones of the author and the one of the hash, however old they are |
 | H7 | Show a file as it was in a commit | The text is the one of `git show commit:file`, and it cannot be edited |
 
@@ -283,13 +283,16 @@ The rules below are **[Proposed]**:
 
 Rules for the history of a file (H5):
 
-- The History button, next to the path of a file, opens the History panel with only the commits of that file. The panel shows its path in place of the two branch fields, with a button that goes back to all the commits. A project without Git does not have the button.
-- It starts at the current commit, whatever branch the panel had before. Going back to all the commits brings that choice back.
+- The History button, next to the path of a file, opens the History panel with only the commits of that file, even when the side panel was hidden, and the keyboard goes to the list. The panel shows its path in place of the two branch fields, with a button that goes back to all the commits. A project without Git does not have the button.
+- It starts at the current commit, whatever branch the panel had before. Going back to all the commits brings that choice back. The text to find (H6) goes away both times, because it was about the other list.
 - It follows a renamed file, with the rules of G7. After a merge, each side has its own name for the file. `git log --follow` has only one name at a time, so it leaves out what the other side did under the old name.
+- It does not follow a copy: a new file that is like another one, which is still there, starts in the commit that added it. `git log --follow` goes on with the commits of the other one.
+- A file that was deleted and came back with the same name has the commits of both times, as in Git. When a folder had that name in between, the commits of that folder do not count.
 - As in Git, a merge does not show, even if it changed the file to solve a conflict.
 - The files of the selected commit are all there, and the one of the list starts selected.
 - It is about the commits, and not about the disk. A file that is in none, such as an untracked one or one with a new name that was not committed, has an empty list, and the panel says so.
 - **Subfolder of a repository:** the commits from when the file was outside the opened folder also show, but without that file, because the app shows only what is inside.
+- On December 29, 2026, in a repository with 100,000 commits, the 557 of a file took 3.8 s, with the first ones in 0.2 s. For a file with only two commits, the first one came in 1.9 s and the reading ended in 3.7 s. All of it is outside the interface thread.
 
 Rules for finding a commit (H6):
 

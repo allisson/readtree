@@ -279,6 +279,63 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     commits.len()
 }
 
+/// Compares the commits of every file that the repository ever had with the real Git. Returns how many had one.
+fn check_file_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
+    let text = |args: &[&str]| String::from_utf8(git(&repo.folder, args)).unwrap();
+    let of = |file: &str| {
+        let file = RelPath::parse(file).unwrap();
+        let mut history = core.file_history(id, &file).unwrap().unwrap();
+        assert!(history.is_of_file() && !history.is_part);
+        let mut commits = vec![];
+        while !history.is_done() {
+            commits.extend(core.commits(id, &mut history).unwrap());
+        }
+        commits
+    };
+    assert_eq!(of("never/was here.txt"), []);
+    if repo.name == "no-commits" {
+        assert_eq!(of("staged.txt"), []);
+        return 0;
+    }
+    let format = ["log", "--format=", "-m", "--name-only", "--relative", "-z"];
+    let files = text(&format);
+    let files: BTreeSet<_> = files.split('\0').map(str::trim).collect();
+    let mut count = 0;
+    for file in files.into_iter().filter(|file| !file.is_empty()) {
+        let (ours, name) = (of(file), format!("{}: {file}", repo.name));
+        let mut ids: Vec<_> = ours.iter().map(|c| c.id.to_string()).collect();
+        let log = ["log", "--follow", "--format=%h", "--abbrev=7", "--", file];
+        let theirs = text(&log);
+        let mut theirs: Vec<_> = theirs.lines().collect();
+        match repo.name {
+            // Git has only the new name by then, and leaves out what the other side did with the old one.
+            "renamed on one side" | "renamed outside" if theirs.len() == 5 => {
+                let at = ours.iter().position(|c| c.subject == "Side, after");
+                assert_eq!(at, Some(2), "{name}");
+                ids.remove(2);
+            }
+            // Git also follows a file with the same content that is still there.
+            _ if file.ends_with("copy.txt") => assert_eq!(theirs.drain(1..).count(), 5, "{name}"),
+            // In the last one, the name was of a folder.
+            "shallow" if file == "a.txt" => assert_eq!(theirs.drain(1..).count(), 1),
+            _ => {}
+        }
+        assert_eq!(ids, theirs, "{name}");
+        for commit in &ours {
+            let files = core.commit(id, commit.id).unwrap().files;
+            let has = |path: &RelPath| {
+                (files.iter()).any(|f| f.path == *path || f.from.as_ref() == Some(path))
+            };
+            match &commit.file {
+                Some(path) => assert!(has(path), "{name}: {commit:?}"),
+                None => assert_eq!(repo.name, "renamed outside", "{commit:?}"),
+            }
+        }
+        count += usize::from(!ours.is_empty());
+    }
+    count
+}
+
 /// Compares who wrote each line of every file with the real Git. Returns how many files had a commit.
 fn check_blame(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
     // Without `--sparse`, Git writes objects to list the folders of a sparse index.
@@ -527,6 +584,7 @@ fn each_repository_has_its_case() {
     let all = repos::build(&base.0);
     let before = snapshot(&base.0);
     let (mut read, mut commits, mut different, mut blamed) = (0, 0, 0, 0);
+    let mut followed = 0;
     for repo in &all {
         let expected: BTreeSet<_> = repo.changes.iter().map(|c| c.to_string()).collect();
         assert_eq!(repos::changes(&repo.folder), expected, "{}", repo.name);
@@ -545,6 +603,7 @@ fn each_repository_has_its_case() {
         }
         check_diffs(&core, id, repo);
         commits += check_history(&core, id, repo);
+        followed += check_file_history(&core, id, repo);
         different += check_branches(&core, id, repo);
         blamed += check_blame(&core, id, repo);
         read += read_everything(&core, id);
@@ -559,6 +618,7 @@ fn each_repository_has_its_case() {
     assert!(read > all.len(), "only {read} files were read");
     assert!(commits > all.len() + 10, "only {commits} commits were read");
     assert!(different > 100, "only {different} branches were different");
+    assert!(followed > all.len(), "only {followed} files were followed");
     assert!(blamed > all.len(), "only {blamed} files had a commit");
     check_programs(&base.0);
 

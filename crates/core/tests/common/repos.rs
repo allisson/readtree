@@ -516,6 +516,43 @@ pub fn build(base: &Path) -> Vec<Repo> {
     let changes = ["unstaged M a.bin", "unstaged M latin1.txt"];
     add("not-text", &dir, &changes);
 
+    // Only one side of a merge renamed the file, before and after the other one changed it.
+    let dir = repo(
+        "renamed on one side",
+        &[("dir/old.txt", long("line").as_bytes())],
+    );
+    let start = 2_000_000_000;
+    let commit_at = |date: u32, args: &[&str]| {
+        let mut git = Command::new("git");
+        git.args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+        git.args(args).current_dir(&dir);
+        git.env("GIT_COMMITTER_DATE", format!("{} +0000", start + date));
+        let out = git.output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    git(&dir, &["switch", "-q", "-c", "side"]);
+    for (date, message) in [(10, "Side, before"), (30, "Side, after")] {
+        write(&dir, "dir/old.txt", long("line") + message + "\n");
+        commit_at(date, &["commit", "-q", "-a", "-m", message]);
+    }
+    git(&dir, &["switch", "-q", "main"]);
+    git(&dir, &["mv", "dir/old.txt", "new.txt"]);
+    commit_at(20, &["commit", "-q", "-m", "Rename"]);
+    write(&dir, "other.txt", "o\n");
+    git(&dir, &["add", "-A"]);
+    commit_at(40, &["commit", "-q", "-m", "Another file"]);
+    commit_at(50, &["merge", "-q", "--no-ff", "-m", "Join", "side"]);
+    write(&dir, "new.txt", long("line") + "last\n");
+    commit_at(60, &["commit", "-q", "-a", "-m", "Last"]);
+    // It goes back inside, for who opens only that folder.
+    git(&dir, &["mv", "new.txt", "dir/again.txt"]);
+    commit_at(70, &["commit", "-q", "-m", "Inside"]);
+    fs::copy(dir.join("dir/again.txt"), dir.join("dir/copy.txt")).unwrap();
+    git(&dir, &["add", "-A"]);
+    commit_at(80, &["commit", "-q", "-m", "Copy"]);
+    add("renamed on one side", &dir, &[]);
+    add("renamed outside", &dir.join("dir"), &[]);
+
     let dir = with_history(base, repo("history", text));
     add("history", &dir, &[]);
     add("history folder", &dir.join("dir"), &[]);
