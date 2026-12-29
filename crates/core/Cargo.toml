@@ -1,6 +1,6 @@
 [package]
 name = "readtree-core"
-description = "Reads projects from the disk for Readtree. It never writes to them."
+description = "Reads projects from the disk for Readtree. It writes only in a file that the person allowed."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

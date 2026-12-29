@@ -1,8 +1,8 @@
 //! Every text of the interface, in one place, in English and in Brazilian Portuguese (docs/spec.md, S3).
 
 use readtree_core::{
-    ChangeKind, Error, Group, Head, History, Language, MAX_FILE_BYTES, MAX_HITS, NotText, Progress,
-    RelPath, Status, Versions,
+    ChangeKind, Error, Group, Head, History, Language, MAX_EDITED_BYTES, MAX_FILE_BYTES, MAX_HITS,
+    NotText, Progress, RelPath, Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -666,6 +666,32 @@ pub fn error(e: &Error) -> String {
             return pick(
                 format!("The regular expression does not work: {why}"),
                 format!("A expressão regular não funciona: {why}"),
+            );
+        }
+        Error::NeverEdited => pick(
+            "Readtree does not edit symbolic links, or what is in .git.",
+            "O Readtree não edita links simbólicos, nem o que está em .git.",
+        ),
+        Error::TooLargeToEdit(bytes) => {
+            let (size, limit) = (megabytes(bytes), megabytes(&MAX_EDITED_BYTES));
+            return pick(
+                format!("It has {size} MB, and the limit to edit is {limit} MB."),
+                format!("Tem {size} MB, e o limite para editar é {limit} MB."),
+            );
+        }
+        Error::NotWritable => pick(
+            "The system does not allow writing in it.",
+            "O sistema não permite a escrita.",
+        ),
+        Error::Changed => pick(
+            "It changed on the disk after it was read.",
+            "Mudou no disco depois da leitura.",
+        ),
+        // The reason comes in the language of the system.
+        Error::Incomplete(why) => {
+            return pick(
+                format!("Saving stopped in the middle, so the file may be incomplete: {why}"),
+                format!("A gravação parou no meio, então o arquivo pode estar incompleto: {why}"),
             );
         }
         // In the language of the system.

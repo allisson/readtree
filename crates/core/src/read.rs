@@ -99,8 +99,13 @@ pub(crate) fn limit(large: bool) -> u64 {
     }
 }
 
-/// Reads a file that `resolve` found. Over `limit`, only its start is read, to tell a binary file.
+/// Reads a file that `resolve` found, as text.
 pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
+    decode(load_bytes(real, limit)?)
+}
+
+/// Over `limit`, only the start of the file is read, to tell a binary one.
+pub(crate) fn load_bytes(real: &Path, limit: u64) -> Result<Vec<u8>, Error> {
     // Checked before opening, because opening a pipe waits for someone to write to it.
     let meta = fs::symlink_metadata(real)?;
     if !meta.is_file() {
@@ -118,7 +123,7 @@ pub(crate) fn load(real: &Path, limit: u64) -> Result<String, Error> {
     // The file can grow after the check above.
     open.take(limit + 1).read_to_end(&mut bytes)?;
     check_size(bytes.len() as u64, limit)?;
-    decode(bytes)
+    Ok(bytes)
 }
 
 /// If the first 8 KB show a binary file.

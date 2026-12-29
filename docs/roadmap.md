@@ -180,7 +180,7 @@ Everything here comes before 1.0, in the suggested order. Each item first writes
 It comes before 1.0, so that no stable version promises to never write. The reasons are in [the decision](adr/0001-edit-only-an-allowed-file.md), and the behavior is in the spec, section 4.10.
 
 - [x] Write the behavior in the spec.
-- [ ] Save a file in the core, with the checks of E4 and the bytes kept as in E2. Let the boundary test accept the write only there.
+- [x] Save a file in the core, with the checks of E4 and the bytes kept as in E2. Let the boundary test accept the write only there.
 - [ ] Allow and lock a file, edit it and save it from the keyboard (E1, E2).
 - [ ] Keep the text that was not saved when the disk changes, and ask before closing (E3).
 - [ ] Add to the session test the session that saves one file (docs/spec.md, section 5).
