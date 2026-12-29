@@ -122,7 +122,7 @@ fn save_all(
                 Some((project, path)) => {
                     let main = project.read(cx).main();
                     let _ = main.update(cx, |main, cx| {
-                        main.open_file(project, path.clone(), window, cx)
+                        main.open_file(project, path.clone(), None, window, cx)
                     });
                 }
             }

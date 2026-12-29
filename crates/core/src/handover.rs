@@ -4,7 +4,7 @@
 //! file next to it, and ends when the first one takes them.
 
 use crate::settings::{app_file, create_app_file, read_text, remove_app_file, write_text};
-use crate::{Core, Error, ProjectId, RelPath, Watch, git};
+use crate::{Core, Error, Line, ProjectId, RelPath, Watch, git, split_line};
 use std::fs::{self, TryLockError};
 use std::path::Path;
 use std::thread::sleep;
@@ -17,8 +17,8 @@ const REQUEST: &str = "open-";
 /// An app that does not answer for this long is stuck.
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// A folder, or a file with its project.
-pub type Given = Result<(ProjectId, Option<RelPath>), Error>;
+/// A folder, or a file with its project and maybe a line.
+pub type Given = Result<(ProjectId, Option<(RelPath, Option<Line>)>), Error>;
 
 impl Core {
     /// Gives the command line of this process to the app that is already open, and says if it took it.
@@ -97,6 +97,15 @@ impl Core {
 
     /// The project of a file is its Git repository or, without one, its folder.
     fn open_given(&self, path: &Path) -> Given {
+        // A path that exists is only a path, even if it ends like a line.
+        let with_line = || {
+            let (file, line) = split_line(path.to_str()?)?;
+            Some((Path::new(file), Some(line))).filter(|(file, _)| file.is_file())
+        };
+        let (path, line) = match path.exists() {
+            true => (path, None),
+            false => with_line().unwrap_or((path, None)),
+        };
         let real = path.canonicalize()?;
         if real.is_dir() {
             return Ok((self.open(path)?, None));
@@ -114,7 +123,7 @@ impl Core {
             .skip(1)
             .find(|p| p.canonicalize().is_ok_and(|p| p == root));
         let named = named.unwrap_or(&root).to_path_buf();
-        Ok((self.add(root, named), Some(file)))
+        Ok((self.add(root, named), Some((file, line))))
     }
 }
 
@@ -137,7 +146,7 @@ mod tests {
         let open = |path: &str| {
             let (id, file) = core.open_given(&dir.join(path)).unwrap();
             assert_eq!(core.folder(id), dir.join(core.name(id)).to_string_lossy());
-            (id, core.name(id), file.map(|f| f.to_string()))
+            (id, core.name(id), file.map(|(f, _)| f.to_string()))
         };
         let (repo, name, file) = open("repo/src/deep/a.rs");
         assert_eq!(
@@ -149,17 +158,27 @@ mod tests {
         assert_eq!(open("broken/c.txt").2.as_deref(), Some("c.txt"));
         let (id, file) = core.open_given(&dir.join("plain/sub/b.txt")).unwrap();
         assert_eq!(core.name(id), "sub");
-        assert_eq!(file.unwrap().to_string(), "b.txt");
+        assert_eq!(file.unwrap().0.to_string(), "b.txt");
+        let line = |path: &str| core.open_given(&dir.join(path)).unwrap().1.unwrap().1;
+        assert_eq!(line("plain/sub/b.txt"), None);
+        let at = Line { line: 6, column: 1 };
+        assert_eq!(line("plain/sub/b.txt:7:2"), Some(at));
+        for path in ["plain/sub:7", "none:7"] {
+            assert_eq!(core.open_given(&dir.join(path)), Err(Error::NotFound));
+        }
         assert_eq!(core.open_given(&dir.join("none")), Err(Error::NotFound));
 
         #[cfg(unix)]
         {
+            // Windows does not accept this name.
+            fs::write(dir.join("plain/sub/b.txt:7"), "").unwrap();
+            assert_eq!(line("plain/sub/b.txt:7"), None);
             // A link opens what it leads to, in the project that has it.
             let link = dir.join("plain/link.rs");
             std::os::unix::fs::symlink(dir.join("repo/src/deep/a.rs"), &link).unwrap();
             let (id, file) = core.open_given(&link).unwrap();
             assert_eq!(
-                (id, file.unwrap().to_string()),
+                (id, file.unwrap().0.to_string()),
                 (repo, "src/deep/a.rs".into())
             );
             let pipe = Path::new("/dev/null");

@@ -23,8 +23,8 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
     BufferPoint, DisplayPoint, Editor, EditorState, GutterDecoration, GutterDecorationCollection,
-    InputEvent, LineDecoration, LineDecorationCollection, LineDecorationProvider, RopeExt as _,
-    TabSize, TextDecoration, TextDecorationCollection,
+    InputEvent, LineDecoration, LineDecorationCollection, LineDecorationProvider, Position,
+    RopeExt as _, TabSize, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -35,8 +35,8 @@ use gpui_kit::component::{
     h_flex, v_flex,
 };
 use readtree_core::{
-    ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Opened, ProjectId, RelPath,
-    Settings, Versions, Watch, conflict_lines,
+    ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Line, Opened, ProjectId,
+    RelPath, Settings, Versions, Watch, conflict_lines,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -327,15 +327,19 @@ impl LineDecorationProvider for ConflictLines {
     }
 }
 
-/// Where a result of the project search is in its file.
+/// Where to go in a file.
 #[derive(Clone, PartialEq)]
-pub struct Place {
-    /// Starts at zero.
-    pub line: usize,
-    /// In bytes.
-    pub columns: Range<usize>,
-    pub term: String,
-    pub match_case: bool,
+pub enum Place {
+    /// Of the project search.
+    Result {
+        /// Starts at zero.
+        line: usize,
+        /// In bytes.
+        columns: Range<usize>,
+        term: String,
+        match_case: bool,
+    },
+    Line(Line),
 }
 
 /// What every project has in common.
@@ -1007,6 +1011,13 @@ impl ProjectView {
             Shown::File(state, _) if self.document().is_none() => Some(state),
             _ => None,
         }
+    }
+
+    /// The file on the screen, also when it shows as a document.
+    pub fn file(&self) -> Option<&RelPath> {
+        let tab = self.tabs.get(self.front)?;
+        let here = self.active && !self.is_missing() && matches!(tab.shown, Shown::File(..));
+        here.then_some(&tab.path)
     }
 
     /// The changes on the screen.
@@ -2555,7 +2566,7 @@ fn replace_text(
     state.set_scroll_offset(scroll, cx);
 }
 
-/// Scrolls to a result and highlights it. The file may have changed after the search.
+/// Scrolls to a line, or to a result and highlights it. The file may have changed after the search.
 fn go_to_place(
     state: Entity<EditorState>,
     mark: Option<TextDecorationCollection>,
@@ -2565,10 +2576,30 @@ fn go_to_place(
     // The editor only scrolls after it is drawn once.
     after_drawing(window, move |window, cx| {
         let keep = window.focused(cx);
+        let (line, columns, term, match_case) = match place {
+            Place::Result {
+                line,
+                columns,
+                term,
+                match_case,
+            } => (line, columns, term, match_case),
+            Place::Line(Line { line, column }) => {
+                state.update(cx, |state, cx| {
+                    let text = state.text().slice_line(line as usize).to_string();
+                    let end = text.trim_end_matches('\r').chars().count();
+                    let column = column.min(end as u32);
+                    state.set_cursor_position(Position::new(line, column), window, cx);
+                });
+                if let Some(keep) = keep {
+                    keep.focus(window, cx);
+                }
+                return;
+            }
+        };
         let (start, found) = state.update(cx, |state, cx| {
             let size = state.text().len();
-            let line = state.text().line_start_offset(place.line).min(size);
-            let [start, end] = [place.columns.start, place.columns.end].map(|c| line + c);
+            let line = state.text().line_start_offset(line).min(size);
+            let [start, end] = [columns.start, columns.end].map(|c| line + c);
             // This scrolls, and also takes the keyboard.
             let cursor = state.text().offset_to_position(start.min(size));
             state.set_cursor_position(cursor, window, cx);
@@ -2590,8 +2621,8 @@ fn go_to_place(
         // is only a few away, even in a file with many.
         after_drawing(window, move |_, cx| {
             state.update(cx, |state, cx| {
-                state.set_search_query("", !place.match_case, cx);
-                state.set_search_query(place.term, !place.match_case, cx);
+                state.set_search_query("", !match_case, cx);
+                state.set_search_query(term, !match_case, cx);
                 let matcher = &state.search_session().matcher;
                 let (now, all) = (matcher.current_match_index(), matcher.matched_ranges());
                 // Its search ignores the case only in ASCII, so it may miss this one.

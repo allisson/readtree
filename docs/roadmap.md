@@ -16,7 +16,8 @@ The plan is for one person working on an open source project. That is why there 
 | 5 | Public beta on all three systems | Medium | 0.9 |
 | 6 | History, comparison, blame and a wider search | Large | 0.10 and later |
 | 7 | Edit an allowed file | Medium | 0.11 |
-| 8 | Stable version | Small | 1.0 |
+| 8 | Go to a line, go back and copy a path | Small | 0.12 |
+| 9 | Stable version | Small | 1.0 |
 
 If time gets short, the beta can ship without session restore (P5), without the change marks in the code (C7) and without the extra settings, as long as language, font and theme stay. The read-only guarantee cannot be cut.
 
@@ -188,7 +189,20 @@ It comes before 1.0, so that no stable version promises to never write. The reas
 
 **Exit when:** E1 to E4 work on all three systems, and the tests of section 5 of the spec pass with them.
 
-## Phase 8: stable version (1.0)
+## Phase 8: navigation (0.12)
+
+The behavior is in the spec, section 4.11.
+
+- [x] Write the behavior in the spec.
+- [x] Go to a line, from go to file and from the terminal (N1).
+- [ ] Go back and forward (N2).
+- [ ] Copy the path of a file, with or without the line (N3).
+- [ ] Add the three to the session test, and a name with a line break to the project full of traps.
+- [ ] Add them to `README.md` and to the list of shortcuts in the settings.
+
+**Exit when:** N1 to N3 work on all three systems, and the tests of section 5 of the spec pass with them.
+
+## Phase 9: stable version (1.0)
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
@@ -210,4 +224,4 @@ It comes before 1.0, so that no stable version promises to never write. The reas
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and going to a line (N1) is done. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

@@ -289,7 +289,7 @@ impl SearchPanel {
             return;
         };
         let path = file.path.clone();
-        let place = Place {
+        let place = Place::Result {
             line: hit.line,
             columns: hit.columns.clone(),
             // The editor finds only literal text, so with a regular expression it marks only the result.

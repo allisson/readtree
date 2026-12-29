@@ -251,7 +251,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("click role:treeitem label:main.rs");
     app.tell(&format!("key {key}-p"));
     app.tell("wait 1000");
-    app.tell("type 'er/LAST'");
+    app.tell("type 'er/LAST:1'");
     app.tell("wait 200");
     app.tell("key enter");
     app.tell("wait 500");

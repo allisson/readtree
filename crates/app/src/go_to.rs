@@ -1,4 +1,4 @@
-//! Go to a file of any open project by its name (docs/spec.md, C5).
+//! Go to a file of any open project by its name, and to a line of it (docs/spec.md, C5 and N1).
 
 use crate::look::{key, tile};
 use crate::window::{self, Main};
@@ -14,7 +14,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, StyledExt as _, WindowExt as _,
     h_flex,
 };
-use readtree_core::{Core, RelPath};
+use readtree_core::{Core, Line, RelPath, split_line};
 use std::sync::Arc;
 
 /// From each project. More than anyone reads: typing another letter is faster.
@@ -29,6 +29,9 @@ pub struct GoTo {
     found: Vec<Group>,
     state: Entity<CommandState>,
     name: Entity<InputState>,
+    /// What the person typed, without the line and in lower case.
+    query: String,
+    line: Option<Line>,
     /// The row that Enter opens.
     chosen: IndexPath,
     /// Reading a list stops without it.
@@ -70,6 +73,8 @@ impl GoTo {
             found: vec![],
             state: cx.new(|cx| CommandState::new(window, cx)),
             name,
+            query: String::new(),
+            line: None,
             chosen: IndexPath::default(),
             wanted: Arc::new(()),
             reading: Task::ready(()),
@@ -140,9 +145,23 @@ impl GoTo {
     /// files it takes up to 9 ms.
     fn find(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.found.clear();
+        let query = query.trim();
+        // A name can also end like a line.
+        let is_name = |p: &WeakEntity<ProjectView>| {
+            let project = p.upgrade();
+            let files = project.as_ref().and_then(|p| p.read(cx).files.as_ref());
+            files.is_some_and(|f| f.as_ref().is_ok_and(|f| !f.find(query, 1).is_empty()))
+        };
+        let split = split_line(query).filter(|_| !self.projects.iter().any(is_name));
+        let (query, line) = split.map_or((query, None), |(name, line)| (name, Some(line)));
+        self.line = line;
+        self.query = query.to_lowercase();
+        // Without a name, it is a line of the file on the screen.
+        let only_line = line.is_some() && query.is_empty();
         for project in self.projects.iter().filter_map(WeakEntity::upgrade) {
             let view = project.read(cx);
             let files = match &view.files {
+                _ if only_line => Ok(view.file().into_iter().cloned().collect()),
                 // The next ones wait, so that nothing comes in above what the person reads.
                 None => break,
                 Some(Ok(files)) => Ok(files.find(query, MAX_SHOWN).into_iter().cloned().collect()),
@@ -185,15 +204,16 @@ impl GoTo {
             return;
         };
         window.close_dialog(cx);
-        let _ = self
-            .main
-            .update(cx, |main, cx| main.open_file(&project, path, window, cx));
+        let line = self.line;
+        let _ = self.main.update(cx, |main, cx| {
+            main.open_file(&project, path, line, window, cx)
+        });
     }
 }
 
 impl Render for GoTo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let query = self.name.read(cx).value().to_lowercase();
+        let query = self.query.clone();
         let item = |path: &RelPath, chosen: bool| {
             let (name, full) = (path.name(), path.to_string());
             let folder = full.strip_suffix(&name).unwrap_or("");

@@ -75,6 +75,16 @@ fn the_command_opens_in_the_window_that_is_open() {
     assert_eq!(run(&folder("my repo"), &home.0, &["src/c.txt"]), ok);
     app.until(editor, |e| e["value"] == "c.txt" && e["focused"] == true);
     assert_eq!(app.tell(&button("my repo"))["count"], 1);
+    // The line reaches the window too, and what the person types shows the place of the cursor.
+    assert_eq!(run(&folder("my repo"), &home.0, &["src/c.txt:1:3"]), ok);
+    app.tell("wait 1000");
+    app.tell(&format!("key {KEY}-e"));
+    app.tell("wait 500");
+    app.tell("type X");
+    app.until(editor, |e| e["value"] == "c.Xtxt");
+    app.tell(&format!("key {KEY}-z"));
+    app.until(editor, |e| e["value"] == "c.txt");
+    app.tell(&format!("key {KEY}-e"));
     // With nothing to open, what is on the screen stays.
     assert_eq!(run(&dir.0, &home.0, &[]), ok);
     app.tell("wait 1000");
@@ -84,6 +94,10 @@ fn the_command_opens_in_the_window_that_is_open() {
     let (done, printed) = run(&dir.0, &home.0, &["two", "none"]);
     assert!(!done);
     assert!(printed.starts_with("readtree: none: "), "{printed}");
+    // Only a file has lines.
+    let (done, printed) = run(&dir.0, &home.0, &["two:3"]);
+    assert!(!done);
+    assert!(printed.starts_with("readtree: two:3: "), "{printed}");
     app.tell("wait 1000");
     app.until(editor, |e| e["value"] == "c.txt");
     let left = || {

@@ -189,4 +189,32 @@ fn each_tab_keeps_its_place() {
     assert_eq!(names(&mut app), ["long.rs", "two.txt"]);
     app.tell(&format!("key {key}-b"));
     app.until("find role:tree", Value::is_null);
+
+    // A line after the name, or alone for the file on the screen (N1). What the person types shows the place
+    // of the cursor.
+    let go_to = |app: &mut App, text: &str| {
+        app.tell(&format!("key {key}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{text}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.tell("wait 1000");
+    };
+    go_to(&mut app, "long.rs:301:4");
+    app.tell(&format!("key {key}-e"));
+    app.tell("wait 500");
+    app.tell("type X");
+    let once = longer.replace("fn f()", "fn Xf()");
+    app.until(editor, |e| e["value"] == once.as_str());
+    // The text that was not saved stays, and a line after the end goes to the end.
+    for (line, start) in [(":2", "const A: u8 = 1;\nY"), (":9999", "")] {
+        go_to(&mut app, line);
+        app.tell("type Y");
+        app.until(editor, |e| {
+            let text = e["value"].as_str().unwrap_or("");
+            text.contains("fn Xf()")
+                && text.ends_with('Y') == start.is_empty()
+                && text.starts_with(start)
+        });
+    }
 }

@@ -146,6 +146,7 @@ readtree                  # opens the app
 readtree .                # opens this folder
 readtree api web          # opens two projects
 readtree src/main.rs      # opens the file, in its project
+readtree src/main.rs:42   # opens it at line 42
 ```
 
 The terminal is free right after. If the app is already open, the folder goes to the same window. The installers of Windows and Linux add the command. The zip of macOS does not: there, it is `/Applications/Readtree.app/Contents/MacOS/readtree`.
@@ -156,7 +157,7 @@ On macOS, use Cmd in place of Ctrl, except to switch tabs.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+P | Go to file |
+| Ctrl+P | Go to file. `main.rs:42` goes to a line of it, and `:42` to a line of the file on the screen |
 | Ctrl+F | Find in file |
 | Ctrl+Shift+F | Search in project |
 | Ctrl+O | Open project |
