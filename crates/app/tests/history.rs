@@ -187,14 +187,32 @@ fn two_branches_are_compared() {
     picture(&mut app, "compare");
     assert_eq!(before, snapshot(&dir.0));
 
+    // A new tag shows by itself, and takes the place of a branch.
+    git(&repo, &["tag", "-a", "-m", "One", "v1", "feature/tides~1"]);
+    app.tell("wait 2000");
+    app.tell("key shift-tab shift-tab shift-tab enter");
+    app.until(&row("v1 (tag)"), |e| !e.is_null());
+    app.tell("type v1");
+    app.tell("wait 300");
+    app.tell("key enter");
+    app.until(&row("a.txt, Modified"), Value::is_null);
+    app.until(&row("b.txt, Added"), |e| !e.is_null());
+    picture(&mut app, "tag");
+    app.tell("key enter");
+    app.until(&row("main"), |e| !e.is_null());
+    app.tell("type main");
+    app.tell("wait 300");
+    app.tell("key enter");
+    app.until(&row("a.txt, Modified"), |e| !e.is_null());
+
     // The comparison follows the branches.
     git(&repo, &["merge", "-q", "-m", "Join", "feature/tides"]);
-    let nothing = "This branch has no commit that the other one does not have.";
+    let nothing = "The first one has no commit that the other one does not have.";
     app.until(&format!("find role:group label:'{nothing}'"), |e| {
         !e.is_null()
     });
     git(&repo, &["branch", "-q", "-D", "feature/tides"]);
-    let gone = "This branch does not exist anymore. Choose another one.";
+    let gone = "This branch or tag does not exist anymore. Choose another one.";
     app.until(&format!("find role:group label:'{gone}'"), |e| !e.is_null());
     picture(&mut app, "gone");
 }

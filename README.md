@@ -60,7 +60,7 @@ The Changes panel lists what is staged, unstaged and in conflict, and opens each
 
 ### Go through the history
 
-The History panel lists the commits of a branch, with the message, the files and the diff of each one. It also compares two branches: what one has that the other does not.
+The History panel lists the commits of a branch, with the message, the files and the diff of each one. It also compares two branches or tags: what one has that the other does not.
 
 <picture>
   <source srcset="docs/images/history-dark.webp" media="(prefers-color-scheme: dark)">
@@ -209,7 +209,7 @@ Editing beyond a small fix, a terminal, plugins, a language server and any Git c
 - Nothing is downloaded. In a partial clone, what is missing stays missing, and branches from other computers are as the last `git fetch` left them.
 - A file renamed outside Git shows as deleted and untracked until you stage it.
 - When a diff on the screen changes, the lines that you expanded are collapsed again.
-- There is no history of a single file, and no comparison of tags or of any two commits.
+- There is no history of a single file, and no comparison of any two commits without a branch or a tag.
 - Blame does not go to the version before a commit, and does not use `blame.ignoreRevsFile`.
 
 **The app**

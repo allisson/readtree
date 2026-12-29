@@ -62,6 +62,7 @@ impl SelectItem for Choice {
 
     fn title(&self) -> SharedString {
         match &self.branch {
+            Some(tag) if tag.is_tag() => text::tag(tag).into(),
             Some(branch) => branch.to_string().into(),
             None => (self.none)().into(),
         }

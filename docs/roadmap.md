@@ -16,7 +16,7 @@ The plan is for one person working on an open source project. That is why there 
 | 5 | Public beta on all three systems | Medium | 0.9 |
 | 6 | History, comparison, blame and a wider search | Large | 0.10 and later |
 | 7 | Edit an allowed file | Medium | 0.11 |
-| 8 | Go to a line, go back and copy a path | Small | 0.12 |
+| 8 | Go to a line, go back, copy a path, and more of the history of Git | Medium | 0.12 |
 | 9 | Stable version | Small | 1.0 |
 
 If time gets short, the beta can ship without session restore (P5), without the change marks in the code (C7) and without the extra settings, as long as language, font and theme stay. The read-only guarantee cannot be cut.
@@ -189,9 +189,9 @@ It comes before 1.0, so that no stable version promises to never write. The reas
 
 **Exit when:** E1 to E4 work on all three systems, and the tests of section 5 of the spec pass with them.
 
-## Phase 8: navigation (0.12)
+## Phase 8: navigation and history (0.12)
 
-The behavior is in the spec, section 4.11.
+The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 and 4.7 for the history.
 
 - [x] Write the behavior in the spec.
 - [x] Go to a line, from go to file and from the terminal (N1).
@@ -199,8 +199,16 @@ The behavior is in the spec, section 4.11.
 - [x] Copy the path of a file, with or without the line (N3).
 - [x] Add the three to the session test, and a name with a line break to the project full of traps.
 - [x] Add them to `README.md` and to the list of shortcuts in the settings.
+- [x] Write the behavior of the history in the spec.
+- [x] Choose a tag in a comparison (B5).
+- [ ] Find a commit by its message, its author or its hash (H6).
+- [ ] Show the history of a file (H5).
+- [ ] Show a file as it was in a commit (H7).
+- [ ] Add a file renamed on only one side of a merge, and the tags, to the test repositories, and the four to the session test.
+- [ ] Measure H5 and H6 in a repository with 100,000 commits.
+- [ ] Update `README.md`, which says that two of them are missing.
 
-**Exit when:** N1 to N3 work on all three systems, and the tests of section 5 of the spec pass with them.
+**Exit when:** N1 to N3, H5 to H7 and B5 work on all three systems, and the tests of section 5 of the spec pass with them.
 
 ## Phase 9: stable version (1.0)
 
@@ -224,4 +232,4 @@ The behavior is in the spec, section 4.11.
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and going to a line (N1) and going back and forward (N2) are done. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and its navigation (N1 to N3) is done. What is left of it is the history: tags in a comparison (B5) are done, and H6, H5 and H7 come next, in this order. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

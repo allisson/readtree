@@ -33,6 +33,8 @@ Decided on December 27, 2026: commit history, comparison of branches, blame, det
 
 Decided on December 29, 2026: going to a line, going back and forward, and copying the path of a file come before 1.0, in phase 8 of the roadmap. They are in section 4.11.
 
+Decided on December 29, 2026: the history of a file, finding a commit, a file as it was in a commit and the tags in a comparison come in the same phase. They are H5 to H7, in section 4.6, and B5, in section 4.7.
+
 ## 3. Concepts
 
 - **Project:** a folder opened by the user, with or without Git.
@@ -261,6 +263,9 @@ Options other than language, font and theme are **[Proposed]**.
 | H2 | Show the message of a commit and the files it changed | The files and their types match `git diff -M` between the commit and its first parent |
 | H3 | Show the diff of each file of a commit | The lines match the ones of Git |
 | H4 | Follow the repository | A new commit or another branch shows without reopening the project |
+| H5 | List only the commits that changed one file | The list has every commit of `git log --follow`, in the same order, in the test repositories, and the ones that Git leaves out when only one side of a merge renamed the file |
+| H6 | Find a commit by its message, its author or its hash | The list has the commits of `git log -i -F --grep`, with the ones of the author and the one of the hash, however old they are |
+| H7 | Show a file as it was in a commit | The text is the one of `git show commit:file`, and it cannot be edited |
 
 The rules below are **[Proposed]**:
 
@@ -276,6 +281,30 @@ The rules below are **[Proposed]**:
 - What `git replace` changes has no effect, and a message in another encoding than UTF-8 may show some wrong letters. A message shows up to 100,000 characters.
 - On December 27, 2026, in a repository with 100,000 commits, the first ones came in 13 ms, and finding the only commit of a folder took 2.8 s, outside the interface thread.
 
+Rules for the history of a file (H5):
+
+- The History button, next to the path of a file, opens the History panel with only the commits of that file. The panel shows its path in place of the two branch fields, with a button that goes back to all the commits. A project without Git does not have the button.
+- It starts at the current commit, whatever branch the panel had before. Going back to all the commits brings that choice back.
+- It follows a renamed file, with the rules of G7. After a merge, each side has its own name for the file. `git log --follow` has only one name at a time, so it leaves out what the other side did under the old name.
+- As in Git, a merge does not show, even if it changed the file to solve a conflict.
+- The files of the selected commit are all there, and the one of the list starts selected.
+- It is about the commits, and not about the disk. A file that is in none, such as an untracked one or one with a new name that was not committed, has an empty list, and the panel says so.
+- **Subfolder of a repository:** the commits from when the file was outside the opened folder also show, but without that file, because the app shows only what is inside.
+
+Rules for finding a commit (H6):
+
+- A field above the list takes the text. It looks in the whole message and in the name of the author, without a difference between upper and lower case. With four or more characters that a hash can have, it also finds the commits whose hash starts like that.
+- It works on what the list has: a branch, a comparison or a file. In a comparison, the "All the changes" row is not there while the field has text.
+- It reads the history to the end, outside the interface thread, and the commits show as they are found. The panel says while it is still looking. Another text, or an empty field, stops it.
+- The field is empty when the app opens again.
+
+Rules for a file as it was in a commit (H7):
+
+- A diff of a commit or of a comparison has one more button next to View file, which still opens the file as it is now. The new one opens the version on the new side or, for a deleted file, the last one that was there.
+- It opens in a temporary tab, with the start of the hash after the name. It has colors, find in file and copying the path (N3), and does not follow the disk. It has no blame and no changed-line marks, and E1 does not apply (E4).
+- A Markdown document shows only its source, because its images and links would be the ones of now.
+- The limits of section 6 for large files, and the messages for binary files and unsupported encodings, are the same. A Git LFS file shows its pointer, because Git keeps only that. A symbolic link and a submodule do not have the button.
+
 ### 4.7 Comparison of branches
 
 | ID | Requirement | Done when |
@@ -284,11 +313,13 @@ The rules below are **[Proposed]**:
 | B2 | List the commits that only the branch has | The list has the commits of `git log base..branch`, in the same order, for every two branches of the test repositories |
 | B3 | Show the files that the branch changed, and the diff of each one | The files and the lines match `git diff -M base...branch` |
 | B4 | Follow the repository | A new commit in one of the two shows without reopening the project |
+| B5 | Choose a tag in place of a branch, in both fields | The list has the tags of `git tag`, and B2 and B3 match Git with them too |
 
 The rules below are **[Proposed]**:
 
 - Two fields at the top of History choose the branches. The first one starts as the current branch, whatever it is, and the second one as none, which shows the history of the first. Both find a branch by part of its name. The choice stays while the project is open, and does not come back when the app opens again.
-- The list has the branches of this computer by name, and then the ones of others, as Git had them after the last `git fetch`. The app never asks another computer for them. Tags are not there, and neither is `origin/HEAD`, which is another name of one of the others.
+- The list has the branches of this computer by name, and then the ones of others, as Git had them after the last `git fetch`. The app never asks another computer for them. `origin/HEAD` is not there, because it is another name of one of the others.
+- The tags come last, by name, and each one says that it is a tag, because a branch may have the same name (B5). A tag that does not lead to a commit is in the list, and choosing it says why there is nothing to show.
 - With two branches, the first row is "All the changes", selected from the start. Its files are the ones that the branch changed since it left the other one, as in a pull request: what only the other branch changed is not there. The commits come below, and work as in section 4.6.
 - A diff of "All the changes" opens in a Changes tab, with the start of the hashes of the two commits after the name of the file. The tab stays with these two commits, even if the branches go on.
 - **No commit of its own:** when the other branch already has everything, the panel says so.

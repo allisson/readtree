@@ -6,7 +6,7 @@ use crate::{Error, MAX_FILE_BYTES};
 use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
-use gix::objs::{CommitRefIter, Find as _, FindHeader as _, Kind, TreeRefIter};
+use gix::objs::{CommitRefIter, Find as _, FindHeader as _, Kind, TagRefIter, TreeRefIter};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -124,6 +124,25 @@ impl Objects {
         let header = self.store.try_header(id);
         let header = header.map_err(|e| Error::Other(e.to_string()))?;
         header.ok_or(Error::MissingObject)
+    }
+
+    /// The commit of a tag, which may have an object of its own, and lead to another tag.
+    pub fn tagged(&self, mut id: ObjectId) -> Result<ObjectId, Error> {
+        /// More than anyone makes, so that a list made to waste time ends.
+        const MAX_TAGS: usize = 100;
+        for _ in 0..MAX_TAGS {
+            match self.header(&id)?.kind {
+                Kind::Commit => return Ok(id),
+                Kind::Tag => {
+                    let mut buffer = vec![];
+                    let tag = self.read(&id, Kind::Tag, &mut buffer)?;
+                    let target = TagRefIter::from_bytes(tag, self.kind).target_id();
+                    id = target.map_err(|e| Error::Other(e.to_string()))?;
+                }
+                Kind::Tree | Kind::Blob => break,
+            }
+        }
+        Err(Error::NotACommit)
     }
 
     /// The folder that a commit recorded.

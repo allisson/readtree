@@ -3,6 +3,7 @@
 //! It reads only the files it needs, instead of opening the repository with `gix`: a `.git` that came with
 //! the project can name another computer in many places, and each path is checked here before it is used.
 
+use crate::objects::Objects;
 use crate::path::{is_remote, local};
 use crate::{Entry, Error, Kind, LARGE_FILE_BYTES, reftable};
 use gix::ObjectId;
@@ -29,21 +30,30 @@ pub enum Head {
     Detached(String),
 }
 
-/// A branch, on this computer or as another one had it the last time. It comes only from the lists of the
-/// core, so its full name has no `..`, drive or `\`.
+/// A branch, on this computer or as another one had it the last time, or a tag. It comes only from the lists
+/// of the core, so its full name has no `..`, drive or `\`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch(BString);
 
-/// Its name, as `git branch --all` writes it.
+impl Branch {
+    pub fn is_tag(&self) -> bool {
+        self.0.starts_with(TAG)
+    }
+}
+
+/// Its name, as `git branch --all` and `git tag` write it.
 impl fmt::Display for Branch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let short = [LOCAL, REMOTE].iter().find_map(|p| self.0.strip_prefix(*p));
+        let short = [LOCAL, REMOTE, TAG]
+            .iter()
+            .find_map(|p| self.0.strip_prefix(*p));
         write!(f, "{}", short.unwrap_or(&self.0).to_str_lossy())
     }
 }
 
 const LOCAL: &[u8] = b"refs/heads/";
 const REMOTE: &[u8] = b"refs/remotes/";
+const TAG: &[u8] = b"refs/tags/";
 
 pub(crate) struct Repo {
     /// The folder with the `.git` entry.
@@ -382,7 +392,7 @@ fn commit_of(repo: &Repo, mut name: BString) -> Result<Option<ObjectId>, Error> 
     Err(Error::LinkCycle)
 }
 
-/// The branches of this computer by name, and then the ones of others. None without Git.
+/// The branches of this computer by name, then the ones of others, and then the tags. None without Git.
 pub(crate) fn branches(folder: &Path) -> Result<Vec<Branch>, Error> {
     let Some(repo) = find(folder)? else {
         return Ok(vec![]);
@@ -395,7 +405,7 @@ pub(crate) fn branches(folder: &Path) -> Result<Vec<Branch>, Error> {
         let lines = packed.lines().filter_map(|line| line.split_once_str(" "));
         names.extend(lines.map(|(_, name)| BString::from(name)));
         let mut todo = vec![];
-        for start in ["refs/heads", "refs/remotes"] {
+        for start in ["refs/heads", "refs/remotes", "refs/tags"] {
             let dir = repo.common_dir.join(start);
             match local(&dir) {
                 Err(Error::NotFound | Error::NotAFolder) => {}
@@ -422,14 +432,22 @@ pub(crate) fn branches(folder: &Path) -> Result<Vec<Branch>, Error> {
         // `HEAD` there is another name of one of the others.
         let is_remote = name.starts_with(REMOTE) && !name.ends_with(b"/HEAD");
         // Git also has files that are not references there, such as `main.lock`.
-        (name.starts_with(LOCAL) || is_remote) && name_target(name).is_ok()
+        (name.starts_with(LOCAL) || is_remote || name.starts_with(TAG)) && name_target(name).is_ok()
     };
     Ok(names.into_iter().filter(is_branch).map(Branch).collect())
 }
 
-/// The last commit of a branch.
-pub(crate) fn branch_commit(repo: &Repo, branch: &Branch) -> Result<ObjectId, Error> {
-    commit_of(repo, branch.0.clone())?.ok_or(Error::NotFound)
+/// The last commit of a branch, or the one of a tag.
+pub(crate) fn branch_commit(
+    repo: &Repo,
+    objects: &Objects,
+    branch: &Branch,
+) -> Result<ObjectId, Error> {
+    let id = commit_of(repo, branch.0.clone())?.ok_or(Error::NotFound)?;
+    match branch.is_tag() {
+        true => objects.tagged(id),
+        false => Ok(id),
+    }
 }
 
 /// The folder of the nearest repository, from `folder` up.

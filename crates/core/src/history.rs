@@ -439,10 +439,10 @@ pub(crate) fn start(
     };
     let mut history = History {
         tip: match branch {
-            Some(branch) => Some(branch_commit(&stored.repo, branch)?),
+            Some(branch) => Some(branch_commit(&stored.repo, &stored.objects, branch)?),
             None => head_commit(&stored.repo)?,
         },
-        base: (base.map(|base| branch_commit(&stored.repo, base))).transpose()?,
+        base: (base.map(|base| branch_commit(&stored.repo, &stored.objects, base))).transpose()?,
         excluded: None,
         fork: None,
         cuts: cuts(&stored.repo)?,
