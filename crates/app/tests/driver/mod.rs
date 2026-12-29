@@ -15,6 +15,20 @@ pub const KEY: &str = if cfg!(target_os = "macos") {
     "ctrl"
 };
 
+/// Goes back and forward (N2).
+#[allow(dead_code)]
+pub const BACK: &str = if cfg!(target_os = "macos") {
+    "ctrl--"
+} else {
+    "alt-left"
+};
+#[allow(dead_code)]
+pub const FORWARD: &str = if cfg!(target_os = "macos") {
+    "ctrl-_"
+} else {
+    "alt-right"
+};
+
 /// The file of the settings in the folder of [`set_home`].
 pub fn settings_file(home: &Path) -> PathBuf {
     home.join(if cfg!(target_os = "macos") {

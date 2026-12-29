@@ -5,6 +5,7 @@ use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::edit::{self, Editing, OnDisk};
 use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
+use crate::steps::{Spot, Step, Steps};
 use crate::window::{CloseProject, Main, NextChange, NextPanel, PreviousChange, PreviousPanel};
 use crate::{
     changes::ChangesPanel, history::HistoryPanel, icons, language, outside, search::SearchPanel,
@@ -131,6 +132,8 @@ struct FileTab {
     place: Option<Place>,
     /// The last one that the side panel asked for. Asking for it again keeps the tab.
     asked: Option<Place>,
+    /// The same as `place`, for a tab that the person went back to.
+    spot: Option<Spot>,
     /// The same as `place`, in the document.
     section: Option<String>,
     /// The address of the last link, when it did not open.
@@ -179,6 +182,7 @@ impl FileTab {
             reading: None,
             place: None,
             asked: None,
+            spot: None,
             section: None,
             not_opened: None,
             settings,
@@ -369,6 +373,9 @@ pub struct ProjectView {
     /// The tab on the screen. There is always one while `tabs` has any.
     front: usize,
     tabs_scroll: ScrollHandle,
+    steps: Steps,
+    /// Looks for a closed file to go back to. Dropping it cancels that.
+    going_back: Task<()>,
     /// The tabs and the file. It has the keyboard itself when there is no text to have it.
     content: FocusHandle,
     /// Empty until the watch starts, which takes time in a large project.
@@ -462,6 +469,8 @@ impl ProjectView {
             tabs: tabs.into_iter().enumerate().map(tab).collect(),
             front,
             tabs_scroll: ScrollHandle::new(),
+            steps: Steps::default(),
+            going_back: Task::ready(()),
             content: cx.focus_handle(),
             watch: None,
             watching: Task::ready(()),
@@ -1324,6 +1333,7 @@ impl ProjectView {
             self.read_tab(self.front, None, false, window, cx);
         }
         self.use_settings(window, cx);
+        self.settle_spot(window, cx);
         if let Some(state) = self.text().cloned()
             && let Some(place) = self.tabs[self.front].place.take()
         {
@@ -1340,11 +1350,177 @@ impl ProjectView {
         }
     }
 
+    /// Goes to the place in the tab on the screen that the person went back to, when it is ready.
+    fn settle_spot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(self.front) else {
+            return;
+        };
+        if !matches!(tab.shown, Shown::File(..) | Shown::Diff(_)) {
+            return;
+        }
+        match tab.spot.take() {
+            Some(Spot::Coming(place)) => tab.place = place.or(tab.place.take()),
+            Some(Spot::Text { cursor, top }) => {
+                if let Some(state) = self.text().cloned() {
+                    self.go_to_text(state, cursor, top, window, cx);
+                }
+            }
+            Some(Spot::Document(top)) => {
+                if let Some(document) = self.document() {
+                    document.clone().go_back(top, cx);
+                }
+            }
+            Some(Spot::Diff(Some(top))) => {
+                if let Some(diff) = self.diff() {
+                    diff.go_back(top, cx);
+                }
+            }
+            Some(Spot::Diff(None)) | None => {}
+        }
+    }
+
+    fn go_to_text(
+        &self,
+        state: Entity<EditorState>,
+        cursor: Position,
+        top: Top,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let core = self.core.clone();
+        let go = move |cx: &mut App| {
+            let settings = core.settings();
+            state.update(cx, |state, cx| {
+                // The file may have fewer lines now.
+                let last = state.text().lines_len().saturating_sub(1);
+                let line = cursor.line.min(last as u32);
+                let at = Position::new(line, cursor.character);
+                let at = state.text().position_to_offset(&at);
+                state.set_selected_range(at..at, cx);
+                let mut top = top.clone();
+                top.at.line = top.at.line.min(last);
+                let scroll = Point::new(px(0.), px(top.scroll(state, &settings) as f32));
+                state.set_scroll_offset(scroll, cx);
+            });
+        };
+        go(cx);
+        // Only drawing finds where the lines of a new text wrap, and a new editor only scrolls after it.
+        after_drawing(window, move |_, cx| go(cx));
+    }
+
+    /// Where the person is now.
+    fn here(&self, cx: &App) -> Option<Step> {
+        let tab = self.tabs.get(self.front)?;
+        let spot = if let Some(document) = self.document() {
+            Spot::Document(document.top(cx))
+        } else if let Some(state) = self.text() {
+            let state = state.read(cx);
+            let scroll = tab.scroll.unwrap_or_else(|| state.scroll_offset());
+            Spot::Text {
+                cursor: state.cursor_position(),
+                top: Top::of(state, scroll.y, settings::line_height(&tab.settings)),
+            }
+        } else if let Shown::Diff(diff) = &tab.shown {
+            Spot::Diff(diff.top(cx))
+        } else {
+            tab.spot
+                .clone()
+                .unwrap_or_else(|| Spot::Coming(tab.asked.clone()))
+        };
+        Some(Step {
+            path: tab.path.clone(),
+            versions: tab.versions,
+            spot,
+        })
+    }
+
+    /// Keeps the place on the screen before the person goes to another one.
+    fn leave_place(&mut self, cx: &App) {
+        if let Some(here) = self.here(cx) {
+            self.steps.leave(here);
+        }
+        self.going_back = Task::ready(());
+    }
+
+    fn is_front(&self, path: &RelPath, versions: Option<Versions>) -> bool {
+        let front = self.tabs.get(self.front);
+        front.is_some_and(|t| t.path == *path && t.versions == versions)
+    }
+
+    /// Goes back to the last place that the person left, or forward again.
+    pub fn go_back(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // It is still looking for the file of the last time.
+        if self.going_back.is_ready() {
+            self.next_step(forward, window, cx);
+        }
+    }
+
+    fn next_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(step) = self.steps.take(forward) {
+            if self.here(cx).as_ref() == Some(&step) {
+                continue;
+            }
+            if self.find_tab(&step.path, step.versions).is_some() {
+                return self.go_to_step(forward, step, window, cx);
+            }
+            // The two versions may not exist anymore.
+            if step.versions.is_some() {
+                continue;
+            }
+            let (core, id, path) = (self.core.clone(), self.id, step.path.clone());
+            let read = cx.background_spawn(async move { core.read(id, &path, false) });
+            self.going_back = cx.spawn_in(window, async move |this, cx| {
+                let gone = matches!(read.await, Err(Error::NotFound));
+                let _ = this.update_in(cx, |this, window, cx| match gone {
+                    true => this.next_step(forward, window, cx),
+                    false => this.go_to_step(forward, step, window, cx),
+                });
+            });
+            return;
+        }
+    }
+
+    /// The keyboard goes to the file.
+    fn go_to_step(
+        &mut self,
+        forward: bool,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(here) = self.here(cx) {
+            self.steps.pass(forward, here);
+        }
+        self.keep_scroll(cx);
+        let ix = match self.find_tab(&step.path, step.versions) {
+            Some(ix) => ix,
+            None => self.tab_of(step.path, step.versions, &None, false),
+        };
+        let tab = &mut self.tabs[ix];
+        let in_document = matches!(step.spot, Spot::Document(_));
+        match &step.spot {
+            Spot::Text { .. } | Spot::Coming(Some(_)) => tab.reading = Some(false),
+            Spot::Document(_) => tab.reading = Some(true),
+            Spot::Coming(None) | Spot::Diff(_) => {}
+        }
+        tab.place = None;
+        tab.section = None;
+        tab.spot = Some(step.spot);
+        self.bring(ix, window, cx);
+        if in_document {
+            self.preview(window, cx);
+        }
+        self.focus_content(window, cx);
+    }
+
     /// Goes `by` tabs to the right, and around at the end. The keyboard goes to the file.
     pub fn go_to_tab(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.tabs.is_empty() {
-            let ix = (self.front as isize + by).rem_euclid(self.tabs.len() as isize);
-            self.bring(ix as usize, window, cx);
+            let ix = (self.front as isize + by).rem_euclid(self.tabs.len() as isize) as usize;
+            if ix != self.front {
+                self.leave_place(cx);
+            }
+            self.bring(ix, window, cx);
             self.focus_content(window, cx);
         }
     }
@@ -1367,6 +1543,9 @@ impl ProjectView {
     }
 
     fn remove_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix == self.front {
+            self.leave_place(cx);
+        }
         self.tabs.remove(ix);
         let front = self.front - usize::from(ix < self.front);
         self.bring(front.min(self.tabs.len().saturating_sub(1)), window, cx);
@@ -1382,12 +1561,24 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let jumps = match self.is_front(&path, None) {
+            // A second click may come while the file opens.
+            true => {
+                let tab = &self.tabs[self.front];
+                place.is_some() && (matches!(tab.shown, Shown::File(..)) || tab.asked != place)
+            }
+            false => true,
+        };
+        if jumps {
+            self.leave_place(cx);
+        }
         let ix = self.tab_of(path, None, &place, focus);
         // Or bringing it would read it too.
         self.tabs[ix].unread = false;
         if place.is_some() {
             // It is a line of the source.
             self.tabs[ix].reading = Some(false);
+            self.tabs[ix].spot = None;
         }
         self.bring(ix, window, cx);
         self.read_tab(ix, place, focus, window, cx);
@@ -1442,6 +1633,9 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_front(&path, Some(versions)) {
+            self.leave_place(cx);
+        }
         let ix = self.tab_of(path, Some(versions), &None, focus);
         self.tabs[ix].from = from;
         self.tabs[ix].unread = false;
@@ -1541,6 +1735,8 @@ impl ProjectView {
         };
         if file != tab.path {
             self.open_file(file, None, true, window, cx);
+        } else if section.is_some() {
+            self.leave_place(cx);
         }
         if section.is_some() {
             self.tabs[self.front].section = section;
@@ -2210,6 +2406,9 @@ impl ProjectView {
                 })
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.tabs[ix].temporary &= event.click_count() < 2;
+                    if ix != this.front {
+                        this.leave_place(cx);
+                    }
                     this.bring(ix, window, cx);
                     this.focus_content(window, cx);
                 }))
@@ -2525,10 +2724,20 @@ fn tab_size(settings: &Settings) -> TabSize {
 }
 
 /// The text at the top of the page. It stays there when a line takes another height or more rows.
-struct Top {
+#[derive(Clone, PartialEq)]
+pub struct Top {
     at: BufferPoint,
     /// How much of its row is above the page, from 0 to 1.
     hidden: f64,
+}
+
+impl Default for Top {
+    fn default() -> Self {
+        Self {
+            at: BufferPoint::new(0, 0),
+            hidden: 0.,
+        }
+    }
 }
 
 impl Top {

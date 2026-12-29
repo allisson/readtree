@@ -153,7 +153,7 @@ The terminal is free right after. If the app is already open, the folder goes to
 
 ### Shortcuts
 
-On macOS, use Cmd in place of Ctrl, except to switch tabs.
+On macOS, use Cmd in place of Ctrl, except to switch tabs and to go back and forward.
 
 | Shortcut | Action |
 | --- | --- |
@@ -163,6 +163,7 @@ On macOS, use Cmd in place of Ctrl, except to switch tabs.
 | Ctrl+O | Open project |
 | Ctrl+1 to Ctrl+9 | Go to project |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
+| Alt+Left, Alt+Right | Go back to the place you left, and forward again. On macOS, Ctrl+- and Ctrl+Shift+- |
 | Ctrl+W | Close tab |
 | Ctrl+E | Allow the editing of the file, or lock it again |
 | Ctrl+S | Save the file |

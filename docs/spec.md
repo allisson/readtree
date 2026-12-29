@@ -407,7 +407,7 @@ Rules for going to a line (N1):
 
 Rules for going back and forward (N2):
 
-- Going to another tab keeps the place that the person left. So does a jump inside the same file: to a line, to a section of a document or to a result of the project search. Moving the cursor, scrolling and find in file do not.
+- Going to another tab keeps the place that the person left, also when closing a tab brings another one. So does a jump inside the same file: to a line, to a section of a document or to a result of the project search. Moving the cursor, scrolling and find in file do not.
 - A place is the tab, with its cursor and its scroll position, and the view of a Markdown document. If the file changed meanwhile, it goes to the same line, or to the last one.
 - Each project has its own places, up to 100, and they do not come back when the app opens again. Going to another project is not a step, because Ctrl+1 to Ctrl+9 already do it.
 - Going to a new place after going back forgets the ones forward.

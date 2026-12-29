@@ -19,6 +19,7 @@ mod picker;
 mod project;
 mod search;
 mod settings;
+mod steps;
 mod text;
 mod window;
 
@@ -92,6 +93,15 @@ fn main() {
             KeyBinding::new("shift-tab", window::PreviousPanel, Some("Reading > Input")),
             // In a file that the person edits, Tab indents, so this is the way out.
             KeyBinding::new("escape", window::NextPanel, Some("Editing")),
+        ]);
+        let [back, forward] = match cfg!(target_os = "macos") {
+            // Alt and an arrow go to the next word there. With Shift, macOS gives the other character of the key.
+            true => ["ctrl--", "ctrl-_"],
+            false => ["alt-left", "alt-right"],
+        };
+        cx.bind_keys([
+            KeyBinding::new(back, window::GoBack, None),
+            KeyBinding::new(forward, window::GoForward, None),
         ]);
         // The other systems close the window with their own keys. Here a menu has to offer it, in `window.rs`.
         if cfg!(target_os = "macos") {

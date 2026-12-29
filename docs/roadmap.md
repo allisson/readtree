@@ -195,7 +195,7 @@ The behavior is in the spec, section 4.11.
 
 - [x] Write the behavior in the spec.
 - [x] Go to a line, from go to file and from the terminal (N1).
-- [ ] Go back and forward (N2).
+- [x] Go back and forward (N2).
 - [ ] Copy the path of a file, with or without the line (N3).
 - [ ] Add the three to the session test, and a name with a line break to the project full of traps.
 - [ ] Add them to `README.md` and to the list of shortcuts in the settings.
@@ -224,4 +224,4 @@ The behavior is in the spec, section 4.11.
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and going to a line (N1) is done. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 has its behavior in the spec, and going to a line (N1) and going back and forward (N2) are done. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

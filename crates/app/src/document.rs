@@ -137,6 +137,17 @@ impl Document {
         self.state.update(cx, |state, cx| state.set_text(text, cx));
     }
 
+    pub fn top(&self, cx: &App) -> ListOffset {
+        self.state.read(cx).list_state().logical_scroll_top()
+    }
+
+    /// Puts the page where it was, now or when the text shows.
+    pub fn go_back(&self, top: ListOffset, cx: &mut App) {
+        self.top.set(Some(top));
+        self.section.take();
+        self.state.update(cx, |_, cx| cx.notify());
+    }
+
     /// Reads again the images that `changes` reach.
     pub fn refresh_images(&self, changes: &Changes, cx: &mut App) {
         let view = self.state.entity_id();

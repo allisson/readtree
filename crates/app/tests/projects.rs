@@ -7,7 +7,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, build, git, snapshot};
-use driver::{APP, App, KEY, PROJECT_MENU, set_home, settings_file};
+use driver::{APP, App, BACK, KEY, PROJECT_MENU, set_home, settings_file};
 use serde_json::Value;
 use std::fs;
 use std::process::Command;
@@ -684,6 +684,26 @@ fn the_keyboard_goes_from_change_to_change() {
     app.tell("key f7");
     app.tell("key ctrl-shift-tab");
     shows(&mut app, first);
+    // Going back returns to each place that the person left in the diff (N2).
+    app.tell("key f7 ctrl-tab ctrl-tab f7");
+    shows(&mut app, last);
+    app.tell("key ctrl-tab");
+    for place in [last, second] {
+        let editor = "find role:multilinetextinput";
+        app.until(editor, |e| !e.is_null());
+        app.tell(&format!("key {BACK}"));
+        shows(&mut app, place);
+        app.tell(&format!("key {BACK}"));
+    }
+    // A closed diff does not come back.
+    app.tell("click role:tab label:'main.txt (changes)'");
+    app.tell(&format!("key {KEY}-w"));
+    app.tell(&format!("key {BACK} {BACK} {BACK}"));
+    app.tell("wait 300");
+    assert_eq!(
+        app.tell("find role:tab label:'main.txt (changes)'")["count"],
+        0
+    );
 }
 
 #[test]

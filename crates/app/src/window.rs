@@ -45,6 +45,8 @@ actions!(
         SaveFile,
         NextTab,
         PreviousTab,
+        GoBack,
+        GoForward,
         NextChange,
         PreviousChange,
         NextPanel,
@@ -1237,6 +1239,12 @@ impl Render for Main {
             }))
             .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
                 this.in_project(cx, |project, cx| project.go_to_tab(-1, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
+                this.in_project(cx, |project, cx| project.go_back(false, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &GoForward, window, cx| {
+                this.in_project(cx, |project, cx| project.go_back(true, window, cx))
             }))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| {
                 this.in_project(cx, |project, cx| project.go_to_change(true, cx))
