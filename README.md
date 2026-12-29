@@ -76,6 +76,15 @@ Blame shows the author and the day of each run of lines, also from before the fi
   <img src="docs/images/blame-light.webp" alt="A Rust file with the author and the day next to its lines, and the commit of the line with the cursor.">
 </picture>
 
+### Fix it on the spot
+
+Ctrl+E allows the editing of the file on the screen, for a typo or one more line, and Ctrl+S saves it. If the file changes on the disk meanwhile, your text stays, and the app asks which version to keep. Closing a tab, a project or the app asks before it discards what you did not save.
+
+<picture>
+  <source srcset="docs/images/edit-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="docs/images/edit-light.webp" alt="A Rust file while it is edited, with a new comment. The mark in its tab says that it was not saved, and the footer says Editing.">
+</picture>
+
 ## Benchmarks
 
 Measured in the real app, with the repository of the [Rust language](https://github.com/rust-lang/rust) open: 65,717 files, on an Apple M1 with 8 cores and 16 GB, in version 26.7 of macOS.
@@ -200,6 +209,7 @@ Editing beyond a small fix, a terminal, plugins, a language server and any Git c
 
 **The app**
 
+- Quitting from the Dock of macOS, or ending the session of the system, does not ask about text that you did not save, and loses it.
 - Tabs with a diff and the branches that you compare do not come back when the app opens again.
 - Only the project on the screen follows the disk. The others update when you go to them.
 - It does not tell you when there is a new version.
@@ -244,7 +254,7 @@ Each script runs on its own system and leaves the result in `target/packages`:
 
 | Folder | What it has |
 | --- | --- |
-| `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files |
+| `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files and the file that you allow |
 | `crates/app` | The interface, with GPUI. A test fails if it uses the disk, the network or other programs. The terminal command is in `command` |
 | `assets` | The icon |
 | `packaging` | The scripts that make the installers and the pictures of this page, and the one that measures the app |

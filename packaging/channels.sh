@@ -22,7 +22,7 @@ cask "readtree" do
 
   url "$(echo "$from" | sed "s/$version/#{version}/")/readtree-#{version}-macos.zip"
   name "Readtree"
-  desc "Read-only browser for code, documentation and Git changes"
+  desc "Browser for code, documentation and Git changes"
   homepage "https://github.com/allisson/readtree"
 
   depends_on macos: :sequoia
@@ -90,7 +90,7 @@ PackageName: Readtree
 PackageUrl: https://github.com/allisson/readtree
 License: MIT
 LicenseUrl: https://github.com/allisson/readtree/blob/v$version/LICENSE
-ShortDescription: A read-only browser for code, documentation and Git changes.
+ShortDescription: A browser for code, documentation and Git changes.
 Moniker: readtree
 Tags:
 - code
