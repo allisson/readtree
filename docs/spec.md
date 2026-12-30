@@ -142,9 +142,10 @@ Rules for the project search (C8):
 | D2 | Switch between reading and source | The choice applies to that tab |
 | D3 | Follow relative links and anchors | The target file opens in a tab of the same project. `#section` and `other.md#section` scroll to the heading |
 | D4 | Show local images | Only images inside the project folder are loaded |
+| D5 | Find in the reading view | Ctrl+F shows the total, highlights the matches in the formatted text and moves to the next and previous one, without going to the source |
 
 - **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. "Open Markdown in" of the settings says which one comes first, and changing it also changes the open tabs where the person did not choose. The text is at most 760 px wide, in the middle, and follows the document font, the text size and the line height of the settings. The code in it uses the code font. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block.
-- Find in file goes to the source, because the reading view has no search. **[Proposed]**
+- **Find in the reading view (D5) [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. It is the same bar of find in file (C4), with the same rules, and it looks in the text as the document shows it. So `**bold** text` is found as `bold text`, and the address of a link is not found. Going to the other view keeps the text to find, and looks again there. A document that shows only its source is searched there.
 - A document over 1 MB shows only its source, with a notice, because laying it out would freeze the window at each new width. **[Proposed]** On December 25, 2026, one of 958 KB took 0.9 s to show, 0.3 to 0.5 s for each new width, and the app took about 370 MB of memory. One of 34 KB took 0.07 s.
 - **Hostile documents [Proposed]:** GPUI Kit calls itself once for each level, so a file of a few hundred bytes with many quotes, lists, HTML tags or marks of bold text inside each other would end the app with every project, and again each time the session opens it. So the core reads the document first, outside the interface thread, with the parser that GPUI Kit uses. One with more than 24 levels, with a paragraph or line of more than 200 KB, or that takes more than 5 seconds to check shows only its source, with the same notice as a document over 1 MB. A list counts as two levels, and so does bold or italic text. HTML that a browser may read in more than one way counts as if no tag closed.
 - **Links inside the project [Proposed]:** the address must be relative, so one that starts with `/` or leaves the project does not open. A section goes to the top of the page, and opens the document in the reading view. Its name follows the rule of GitHub, and `id` and `name` in HTML also work. A name that is not there leaves the page where it is.
@@ -271,6 +272,7 @@ The rules below are **[Proposed]**:
 
 - History is the fourth tab of the side panel. In a narrow panel the names of the tabs are cut, and show whole on hover. Each commit has the first paragraph of its message in one line, the author and the day. The day is the one of the author, in the time zone of the author, as in Git. The order follows the date when each one was committed, so the days may not be in order.
 - The commit that the mouse or the arrows select shows below the list: the whole message, the author, the start of the hash, the date and the files. The files follow the rules of temporary tabs (P2).
+- When that part opens or changes its size, the list scrolls so that the selected commit stays whole on the screen.
 - The diff opens in a Changes tab, with the start of the hash after the name of the file. It has everything of section 4.4 for a diff, and does not follow the disk, because a commit does not change. View file opens the file as it is now.
 - The list reads 100 commits at a time, and more when it gets near the end. It reads the history again when the panel shows and after each change in the project. The selected commit stays selected, and goes away if it is not in the current branch anymore.
 - **Merge:** the files are compared with the first parent, and the panel says so. It has no files when the merge brought nothing to that side.
@@ -306,7 +308,7 @@ Rules for a file as it was in a commit (H7):
 
 - A diff of a commit or of a comparison has one more button next to View file, which still opens the file as it is now. The new one opens the version on the new side or, for a deleted file, the last one that was there.
 - The button is View version, only with an icon, and its hint has the hash. It opens a temporary tab, with the start of the hash after the name, as `main.rs at 1a2b3c4`, and the keyboard goes to it. The tab with the changes stays. For a deleted file, the hash is the one of the commit that still had it.
-- It has colors, find in file and copying the path (N3), and does not follow the disk. It has no blame and no changed-line marks, and E1 does not apply (E4). A line without a name in go to file is one of a file of the disk, so it finds nothing there, and the tab does not come back when the app opens again.
+- It has colors, find in file and copying the path (N3), and does not follow the disk. It has no changed-line marks, and E1 does not apply (E4). Its blame is the one of that commit (L4). A line without a name in go to file is one of a file of the disk, so it finds nothing there, and the tab does not come back when the app opens again.
 - A Markdown document shows only its source, because its images and links would be the ones of now.
 - The limits of section 6 for large files, and the messages for binary files and unsupported encodings, are the same. A Git LFS file shows its pointer, because Git keeps only that. A symbolic link and a submodule do not have the button.
 
@@ -342,6 +344,8 @@ The rules below are **[Proposed]**:
 | L1 | Show which commit wrote each line of a file | The commit of each line, and the name that the file had in it, match `git blame` in the test repositories |
 | L2 | Go from a line to its commit | View commit opens what that commit changed in the file, from the keyboard too |
 | L3 | Follow the disk and the repository | A line changed on the disk, or a new commit, shows without a click |
+| L4 | Go to the blame from before a commit | From a line, one click opens the file as it was before the commit of that line, with its blame, which matches `git blame commit^` in the test repositories |
+| L5 | Skip the commits that the repository asks to ignore | With `blame.ignoreRevsFile` set, the commit of each line matches `git blame` in the test repositories |
 
 The rules below are **[Proposed]**:
 
@@ -350,11 +354,25 @@ The rules below are **[Proposed]**:
 - A bar above the text has the commit of the line with the cursor: the first paragraph of its message, the author, the day and the start of the hash. The arrows go through the lines, and a click in the column takes the cursor to that line. The other lines of the same commit stand out in the column.
 - View commit opens the diff of the file in that commit, compared with the first parent, as in section 4.6. It is not there when the file was outside the opened folder at the time.
 - It is about the file on the disk. A line that is in no commit says "Not committed yet", and so does every line of an untracked file. During a merge, the lines that come from the other branch already have their commit.
-- The rules are the ones of `git blame` without options: it follows a renamed file, also when only the index knows the new name, and not lines moved or copied from another file. `blame.ignoreRevsFile` and the rest of the configuration of Git have no effect.
+- The rules are the ones of `git blame` without options: it follows a renamed file, also when only the index knows the new name, and not lines moved or copied from another file. Apart from `blame.ignoreRevsFile` (L5), the configuration of Git has no effect.
 - **Symbolic link:** it has no commits, because the text on the screen is the one of the other file. The same happens with a downloaded Git LFS file, because Git keeps only its pointer.
 - **Shallow clone:** the lines from before the cut show the last commit that is there, as in Git.
 - **Partial clone:** if an old version of the file is missing locally, the bar says so and nothing is downloaded.
 - On December 28, 2026, the lines of 422 files of 4 real repositories, with 505 to 5,480 commits, were the same as in Git 2.98. The slowest file took 0.4 s, and one in a repository with 100,000 commits took 0.9 s, outside the interface thread.
+
+Rules for the blame from before a commit (L4) **[Proposed]**, decided on December 30, 2026, for phase 9 of the roadmap:
+
+- The bar has one more button, next to View commit. It opens the file as it was in the first parent of that commit, in a tab as the one of H7, with the blame on. The cursor goes to the line that was in the same place, or to the closest one.
+- The same button is there too, so the person can go further back. Going back (N2) returns to the line where they were.
+- It follows a renamed file, with the name that the parent had.
+- The button is disabled when there is nothing before: the commit added the file, the file was outside the opened folder, or the line was not committed yet. In a shallow or partial clone, a parent that is missing locally says so, and nothing is downloaded.
+- Every tab of H7 has the Blame button, off at first, except the ones opened from here. The commit of the tab does not change, so this blame does not follow the disk.
+
+Rules for the commits to ignore (L5) **[Proposed]**, decided on December 30, 2026, for phase 9 of the roadmap:
+
+- A line that an ignored commit changed goes to the commit before it, as Git does. When there is no such line, it stays with the ignored commit.
+- Only the configuration counts, as in Git: a file named `.git-blame-ignore-revs` that no configuration names has no effect. The configuration may name more than one file, and an empty value forgets the ones before it.
+- The configuration of the repository comes from the project, so it is not trusted. The core reads only a regular file inside the repository folder, with the path checked as in section 5. One that is missing, outside it, over 1 MB or with a line that is not a hash is not used, and the bar says that the commits to ignore could not be read.
 
 ### 4.9 Rare cases
 
@@ -382,12 +400,13 @@ It is for a small fix found while reading, such as a typo or a value in a config
 | E2 | Save the file | Only that file changes on the disk, only after the shortcut, and only in what the person edited |
 | E3 | Never lose text without asking | A change on the disk, locking the file, closing its tab or its project, and quitting all keep the text that was not saved, or ask first |
 | E4 | Refuse what must not change | The core refuses each case of the list below, even if the interface asks |
+| E5 | Keep the text when the app has to close without asking | After quitting from the Dock of macOS, or ending the session of the system, the text that was not saved is there when the app opens again, and the file of the project did not change |
 
 Rules for allowing (E1):
 
 - The footer shows "Read-only" as a button. It, or Ctrl+E, allows the editing of the file on the screen, without a confirmation. The same button or shortcut locks it again.
 - While the file is allowed, the footer says "Editing" and its tab has a mark. Text that was not saved has another mark in the tab. Neither depends on color alone.
-- The editing permission belongs to the tab. It ends when the tab closes, and does not come back with the session (P5).
+- The editing permission belongs to the tab. It ends when the tab closes, and does not come back with the session (P5), except with a draft (E5).
 - Allowing a file in a temporary tab keeps the tab. Otherwise, the next click in the side panel would take its place.
 - In an allowed file, Tab indents, with a tab if some line of the file starts with one and with spaces if not, and Esc takes the keyboard out of the editor. In a locked one, Tab still goes to the next panel.
 - A Markdown document is edited only in its source. Allowing it in the reading view goes to the source. The reading view then shows the text that was not saved, as a preview.
@@ -407,7 +426,7 @@ Rules for text that was not saved (E3):
 - Right before writing, the core compares the disk with the version that was read, and refuses if they differ. Saving over is only for the version that the notice was about, so another change asks again. A change between this check and the write is not seen.
 - If the file was deleted, the text stays with a notice, and saving is refused, because the app does not create files.
 - Locking the file, closing its tab or its project, and quitting offer to save, discard or cancel, only when there is such text. The keyboard starts in Cancel. If saving fails, nothing closes, and the file comes to the screen with the reason.
-- There are no drafts. If the app or the system stops, the text that was not saved is lost. This includes quitting from the Dock of macOS, and ending the session of the system, because GPUI does not let the app ask first.
+- If the app or the system stops in the middle, the text that was not saved is lost. When the system closes the app in order, E5 keeps it.
 - The changed-line marks (C7) are the ones of the last save, and move with their lines. Blame is hidden. Both are read again after saving. The project search and the diffs read the disk, so they do not show such text.
 
 What cannot be allowed (E4):
@@ -421,6 +440,17 @@ What cannot be allowed (E4):
 
 A file that Git ignores, such as `.env`, can be allowed.
 
+Rules for drafts (E5) **[Proposed]**, decided on December 30, 2026, for phase 9 of the roadmap. Until then there were no drafts:
+
+- GPUI does not let the app ask first in these two cases: macOS only says that the app is closing, and on Windows GPUI accepts the end of the session. It still lets the app work for a moment, which is when the session is saved.
+- In that moment, the core writes the text that was not saved in the folder of the app, next to the session, and never in the project. It is the only time that a draft is written: a crash or a power cut still loses the text.
+- A draft may have a secret, such as the one of a `.env`. Only the user of the system can read the file, and the core erases it as soon as the text is saved or discarded.
+- A draft has the project, the path inside it, the text, and which version of the file it started from. The core checks the project and the path again when it reads them, with the rules of E4.
+- When the app opens again, the file of the draft opens allowed, with its text as not saved, even when the settings say to start empty: then only the projects with a draft open. The footer says that the text was recovered. Nothing is written until the person saves.
+- If the file changed meanwhile, or is not there anymore, the notices of E3 show. If it cannot be allowed anymore, the text shows without a way to save it, so that the person can copy it.
+- If the folder of the project is not available, the draft waits until it is. Removing that project asks before it discards the draft.
+- If the draft cannot be written, the text is lost, and nobody is there to be told.
+
 ### 4.11 Navigation
 
 Decided on December 29, 2026, for phase 8 of the roadmap.
@@ -430,6 +460,7 @@ Decided on December 29, 2026, for phase 8 of the roadmap.
 | N1 | Go to a line | `main.rs:42` in go to file, and `readtree src/main.rs:42` in the terminal, open the file with the cursor in line 42 |
 | N2 | Go back and forward | After following a link, a result or a name, one shortcut returns to the same file and place, and another one goes forward again |
 | N3 | Copy the path of the file | The clipboard has the path inside the project, with or without the line, and N1 accepts what was copied |
+| N4 | See the way back and forward on the screen | Two buttons do the same as the shortcuts of N2, and are disabled when there is nowhere to go |
 
 The rules below are **[Proposed]**.
 
@@ -456,13 +487,19 @@ Rules for copying the path (N3):
 - The path starts inside the project and uses `/` on the three systems. The absolute path is never copied, because the interface does not have it (section 5).
 - In the reading view and in a diff there is no line, so both shortcuts copy only the path. In a diff, it is the path of the new version.
 - A path with a line break or another control character is not copied, and the footer says so. The name comes from the project, and pasting it in a terminal could run a command.
+- **By clicking [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. A click in the path above the file does the same as the shortcut that copies only the path, with the same message in the footer. The path is a button, so the keyboard reaches it too, and its hint has the shortcut.
+
+Rules for the buttons to go back and forward (N4), decided on December 30, 2026, for phase 9 of the roadmap:
+
+- They are in the top bar, after the button of the side panel, only with an icon, and their hints have the shortcut.
+- They are about the project on the screen. Every place left may be one that N2 skips. Then the button is still enabled and does nothing, as the shortcut.
 
 ## 5. Read-only guarantee
 
 This is the core promise of the product and must be verified by a test: **the app writes only in the file that the person allowed, and only when the person saves it.**
 
 1. The interface never touches the disk. It only calls functions of the core, and the only one that changes a project saves an allowed file. Both run in the same process, so nothing blocks this at run time: the interface is a separate crate, and an automated check fails if it uses `std::fs`, `std::process` or `std::net`. The one thing it asks from the system is to open the address of a link that the person clicked, in a single place, after the core checks it (section 4.3).
-2. The core exposes no function that creates, moves or deletes a file of a project, and only one that writes in one: it saves an allowed file (section 4.10). It is alone in its own source file, takes a project and a path inside it, and makes the checks of E4 itself. The core also writes the files of the app: the settings, the session, and the lock and the requests of the terminal command (P7). None of these accepts the path of a file from the interface.
+2. The core exposes no function that creates, moves or deletes a file of a project, and only one that writes in one: it saves an allowed file (section 4.10). It is alone in its own source file, takes a project and a path inside it, and makes the checks of E4 itself. The core also writes the files of the app: the settings, the session, the drafts (E5), which it also erases, and the lock and the requests of the terminal command (P7). None of these accepts the path of a file from the interface.
 3. The app does not run the `git` binary, nor any hooks, filters, `textconv` or other programs configured in the repository. The terminal command starts only the app next to it, and an external link opens in the program that the system has for it.
 4. Reading the status does not write the index. The regular `git status` command may update `.git/index`; the app must not.
 5. The files of the app live in the app's own folders under the user's profile, never inside the project. If the user opens a folder that contains them, those app files are the only exception.
@@ -568,6 +605,7 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Footer:** diff summary, notices and "Read-only", which is the button to allow the editing of the file (E1).
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
+- **No open file [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. The screen offers, as buttons with their shortcuts, going to a file and searching in the project, and showing the side panel when it is hidden. It speaks of the tree only when the tree is on the screen.
 - **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`. `assets/icon.icns` and `assets/icon.ico` are made from it and have to be made again when it changes.
 - **Languages:** English and Brazilian Portuguese. In the settings, each one has its own name, whatever the language on the screen. The terminal command, the installer of Windows and the messages that come from the system do not follow the choice.
 

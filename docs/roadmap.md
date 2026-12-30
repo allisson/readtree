@@ -17,7 +17,8 @@ The plan is for one person working on an open source project. That is why there 
 | 6 | History, comparison, blame and a wider search | Large | 0.10 and later |
 | 7 | Edit an allowed file | Medium | 0.11 |
 | 8 | Go to a line, go back, copy a path, and more of the history of Git | Medium | 0.12 |
-| 9 | Stable version | Small | 1.0 |
+| 9 | Find in the reading view, blame from before a commit, and what was hard to find on the screen | Medium | 0.13 |
+| 10 | Stable version | Small | 1.0 |
 
 If time gets short, the beta can ship without session restore (P5), without the change marks in the code (C7) and without the extra settings, as long as language, font and theme stay. The read-only guarantee cannot be cut.
 
@@ -212,7 +213,27 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 
 **Exit when:** N1 to N3, H5 to H7 and B5 work on all three systems, and the tests of section 5 of the spec pass with them.
 
-## Phase 9: stable version (1.0)
+## Phase 9: known limits and what was hard to find (0.13)
+
+It removes limits that the README lists, and shows on the screen what only had a shortcut. The behavior is in the spec: section 4.3 for the reading view, 4.6 and 4.8 for the history and the blame, 4.10 for the drafts, 4.11 for the navigation, and 8 for the screen without a file.
+
+- [x] Write the behavior in the spec.
+- [ ] Add the buttons to go back and forward (N4).
+- [ ] Copy the path with a click in it (N3).
+- [ ] Keep the selected commit on the screen when its message opens.
+- [ ] Show what to do when no file is open.
+- [ ] Find in the reading view (D5).
+- [ ] Show the blame from before a commit (L4).
+- [ ] Find out how Git chooses the line before an ignored commit, and only then skip those commits (L5). If matching Git costs too much, remove L5 from the spec.
+- [ ] Keep the text when the app has to close without asking (E5), and change the rule of `AGENTS.md` about what the core writes.
+- [ ] Add to the project full of traps a `blame.ignoreRevsFile` that leaves the repository, and one that is a pipe.
+- [ ] Add a draft that names a file outside its project to the tests.
+- [ ] Add the new features to the session test.
+- [ ] Update `README.md`, which lists some of them as limits, and its pictures.
+
+**Exit when:** D5, L4, L5, E5 and N4 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
+
+## Phase 10: stable version (1.0)
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
@@ -234,4 +255,4 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 has its behavior in the spec, and nothing built yet. Phase 10 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
