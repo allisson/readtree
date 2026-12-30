@@ -478,13 +478,15 @@ fn a_file_shows_as_it_was_in_a_commit() {
         e["value"] == "fn old() {}\n" && e["focused"] == true
     });
     picture(&mut app, "version");
-    // It is only to read, and Git has nothing more to say about it.
+    // It is only to read, and nothing in it changes.
     app.tell(&format!("key {KEY}-e"));
     app.tell("wait 500");
     app.tell("type x");
     app.tell("wait 300");
     app.until(editor, |e| e["value"] == "fn old() {}\n");
-    for button in ["Blame", "View changes", "Read-only"] {
+    app.until("find role:button label:Blame", there);
+    assert_eq!(app.tell("find role:group id:line-commit")["count"], 0);
+    for button in ["View changes", "Read-only"] {
         let found = app.tell(&format!("find role:button label:'{button}'"));
         assert_eq!(found["count"], 0, "{button}");
     }
@@ -681,4 +683,85 @@ fn each_line_shows_its_commit() {
     app.until(bar, starts("Rename and change · t · "));
     app.tell(&format!("click {button}"));
     app.until(bar, Value::is_null);
+}
+
+#[test]
+fn a_line_goes_to_the_blame_from_before_its_commit() {
+    let dir = TempDir::new("blame-before");
+    let home = TempDir::new("blame-before-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let commit = |name: &str, start: &str, message: &str| {
+        let rest: String = (3..60).map(|n| format!("line {n}\n")).collect();
+        fs::write(repo.join(name), format!("{start}{rest}")).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", message]);
+        let hash = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+        String::from_utf8(hash).unwrap().trim().to_string()
+    };
+    let first = commit("old.txt", "one\ntwo\n", "Start");
+    let second = commit("old.txt", "one\nsecond\n", "Second");
+    git(&repo, &["mv", "old.txt", "new.txt"]);
+    commit("new.txt", "top\none\nthird\n", "Third");
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1200 700");
+    let there = |e: &Value| !e.is_null();
+    let bar = "find role:group id:line-commit";
+    let starts = |text: &'static str| {
+        move |e: &Value| e["label"].as_str().is_some_and(|l| l.starts_with(text))
+    };
+    let button = "role:button label:'Blame before'";
+    let tab = |name: &str| format!("find role:tab label:'{name}'");
+    app.until("find role:treeitem label:new.txt", there);
+    app.tell("click role:treeitem label:new.txt");
+    app.until("find role:button label:Blame", there);
+    app.tell("click role:button label:Blame");
+    app.until(bar, starts("Third · t · "));
+    app.tell("key down down");
+    app.until(bar, starts("Third · t · "));
+    picture(&mut app, "before");
+    // The name and the number of the line are the ones that it had. Only this line is of that commit.
+    app.tell(&format!("click {button}"));
+    app.until(&tab(&format!("old.txt at {second}")), there);
+    app.until(bar, starts("Second · t · "));
+    app.until("find role:multilinetextinput", |e| e["focused"] == true);
+    picture(&mut app, "before-second");
+    app.tell("key up");
+    app.until(bar, starts("Start · t · "));
+    // Nothing is older than the first commit.
+    app.until(&format!("find {button}"), |e| e["disabled"] == true);
+    app.tell("key down");
+    app.until(bar, starts("Second · t · "));
+    app.until(&format!("find {button}"), |e| e["disabled"] != true);
+    app.tell(&format!("click {button}"));
+    app.until(&tab(&format!("old.txt at {first}")), there);
+    app.until(bar, starts("Start · t · "));
+    // The way back has the same lines.
+    let back = if cfg!(target_os = "macos") {
+        "ctrl--"
+    } else {
+        "alt-left"
+    };
+    app.tell(&format!("key {back}"));
+    app.until(bar, starts("Second · t · "));
+    app.tell(&format!("key {back}"));
+    app.until(bar, starts("Third · t · "));
+    app.until(&tab("new.txt"), |e| e["selected"] == true);
+    // The changes of the commit open from an old version too.
+    app.tell(&format!(
+        "click {}",
+        &tab(&format!("old.txt at {second}"))[5..]
+    ));
+    app.until(bar, starts("Second · t · "));
+    app.tell("click role:button label:'View commit'");
+    app.until(&tab(&format!("old.txt ({second})")), there);
+    assert_eq!(before, snapshot(&dir.0));
 }

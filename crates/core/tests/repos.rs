@@ -414,11 +414,28 @@ fn check_blame(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
                     let theirs = blame::theirs(&repo.folder, &path);
                     count += usize::from(theirs.iter().any(|line| line != blame::NOBODY));
                     assert_eq!(ours, Ok(Some(theirs)), "{name}");
+                    if repo.name == "shallow" {
+                        check_missing_parent(core, id, &entry.path);
+                    } else {
+                        blame::check_before(core, id, &repo.folder, &entry.path);
+                    }
                 }
             }
         }
     }
     count
+}
+
+/// The first commits of a shallow clone have the name of their parent, but not the parent.
+fn check_missing_parent(core: &Core, id: ProjectId, file: &RelPath) {
+    let blame = blame::read(core, id, file, None).unwrap().unwrap();
+    for (commit, path, _) in (0..blame.lines()).filter_map(|line| blame.before(line)) {
+        if let Err(e) = blame::read(core, id, path, Some(commit)) {
+            assert_eq!(e, Error::MissingObject);
+            let text = core.read_at(id, commit, path, false);
+            assert_eq!(text, Err(Error::MissingObject));
+        }
+    }
 }
 
 /// Compares every two branches or tags, and says how many had a difference.

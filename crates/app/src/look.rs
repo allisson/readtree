@@ -8,7 +8,9 @@ use gpui::{
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, Theme, h_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, StyledExt as _, Theme, h_flex,
+};
 use std::rc::Rc;
 
 /// Between the regular and the semibold.
@@ -130,8 +132,23 @@ pub fn icon_button(id: impl Into<ElementId>, icon: impl Into<Icon>, cx: &App) ->
 
 /// A button with a border and a text.
 pub fn text_button(id: impl Into<ElementId>, name: &'static str, cx: &App) -> Button {
+    text_button_if(true, id, name, cx)
+}
+
+/// The same, for one that may have nothing to do now.
+pub fn text_button_if(
+    is_on: bool,
+    id: impl Into<ElementId>,
+    name: &'static str,
+    cx: &App,
+) -> Button {
+    let color = match is_on {
+        true => cx.theme().foreground,
+        false => cx.theme().muted_foreground,
+    };
     Button::new(id)
         .ghost()
+        .disabled(!is_on)
         .flex_none()
         .h(px(34.))
         .px(px(14.))
@@ -143,7 +160,7 @@ pub fn text_button(id: impl Into<ElementId>, name: &'static str, cx: &App) -> Bu
             div()
                 .text_size(px(13.))
                 .font_weight(MEDIUM)
-                .text_color(cx.theme().foreground)
+                .text_color(color)
                 .child(name),
         )
 }

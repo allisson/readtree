@@ -225,7 +225,7 @@ It removes limits that the README lists, and shows on the screen what only had a
 - [x] Show the names of the History and View version buttons when there is room.
 - [x] Mark the Blame button better while it is on, and add its border to the test of `colors.rs`.
 - [x] Find in the reading view (D5).
-- [ ] Show the blame from before a commit (L4).
+- [x] Show the blame from before a commit (L4).
 - [ ] Find out how Git chooses the line before an ignored commit, and only then skip those commits (L5). If matching Git costs too much, remove L5 from the spec.
 - [ ] Keep the text when the app has to close without asking (E5), and change the rule of `AGENTS.md` about what the core writes.
 - [ ] Add to the project full of traps a `blame.ignoreRevsFile` that leaves the repository, and one that is a pipe.

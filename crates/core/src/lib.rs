@@ -293,18 +293,23 @@ impl Core {
         diff::changed_lines(&self.roots(id).0, file, large)
     }
 
-    /// Which commit wrote each line of a file, as it is on the disk. `None` without Git, and for a symbolic
-    /// link. It takes time in a long history. It gives `known` back when nothing changed since that one, and
+    /// Which commit wrote each line of a file, as it is on the disk or, with `at`, as it was in that commit.
+    /// `None` without Git, and for a symbolic link. It takes time in a long history. It gives `known` back when nothing changed since that one, and
     /// stops when nothing else holds `wanted`. `large` says that the person agreed to open a large file.
     pub fn blame(
         &self,
         id: ProjectId,
         file: &RelPath,
+        at: Option<CommitId>,
         large: bool,
         known: Option<Arc<Blame>>,
         wanted: &Weak<()>,
     ) -> Result<Option<Arc<Blame>>, Error> {
-        blame::blame(&self.roots(id).0, file, large, known, wanted)
+        let root = self.roots(id).0;
+        match at {
+            Some(commit) => blame::at(&root, file, commit, large, known, wanted),
+            None => blame::blame(&root, file, large, known, wanted),
+        }
     }
 
     /// Lists every file of the project, to find one by its name. It takes time in a large project, and stops
