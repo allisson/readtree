@@ -546,6 +546,23 @@ pub fn not_saved_file(e: &Error) -> String {
     format!("{start} {} {}", error(e), text_kept())
 }
 
+/// In the footer, until the person saves or discards the text of the drafts.
+pub fn recovered(names: &[String]) -> String {
+    match names {
+        [name] => pick(
+            format!("Recovered the text of {name}, not saved yet"),
+            format!("Texto de {name} recuperado, ainda não salvo"),
+        ),
+        _ => pick(
+            format!("Recovered the text of {} files, not saved yet", names.len()),
+            format!(
+                "Texto de {} arquivos recuperado, ainda não salvo",
+                names.len()
+            ),
+        ),
+    }
+}
+
 /// Before the files with text that was not saved leave the screen.
 pub fn save_first(names: &[String]) -> String {
     match names {

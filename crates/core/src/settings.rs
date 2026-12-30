@@ -1,13 +1,13 @@
 //! The settings of the app, in a text file in the user's configuration folder (docs/spec.md, S2).
 //!
 //! This is the only code of the core that writes: the settings, the text of the session, from
-//! `session.rs`, and what one app leaves for another, from `handover.rs`. The interface gives the values
-//! and never the path of a file to write.
+//! `session.rs`, the drafts, from `drafts.rs`, and what one app leaves for another, from `handover.rs`. The
+//! interface gives the values and never the path of a file to write.
 
 use crate::{Core, Error};
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
@@ -224,11 +224,11 @@ impl Core {
         *settings != old
     }
 
-    /// Writes the settings and the session, each one only if it changed. Calls may overlap: the last one
+    /// Writes the settings, the session and the drafts, each one only if it changed. Calls may overlap: the last one
     /// to write has the last change.
     pub fn save(&self) -> Result<(), Error> {
-        let settings = self.save_settings();
-        self.save_session().and(settings)
+        let (drafts, settings) = (self.save_drafts(), self.save_settings());
+        self.save_session().and(settings).and(drafts)
     }
 
     fn save_settings(&self) -> Result<(), Error> {
@@ -259,23 +259,58 @@ pub(crate) fn app_file(name: &str) -> Option<PathBuf> {
 
 /// `None` if it cannot be read.
 pub(crate) fn read_text(file: &Path) -> Option<String> {
+    let bytes = read_bytes(file, MAX_BYTES)?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The same. Anything after `max` is not read.
+pub(crate) fn read_bytes(file: &Path, max: u64) -> Option<Vec<u8>> {
     // Opening a pipe would wait forever.
     if !fs::metadata(file).is_ok_and(|m| m.is_file()) {
         return None;
     }
     let mut bytes = vec![];
     let file = File::open(file).ok()?;
-    file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    file.take(max).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 pub(crate) fn write_text(file: &Path, text: &str) -> Result<(), Error> {
+    write(file, text.as_bytes(), false)
+}
+
+/// Writes a file of the app itself that only the user of the system can read, or erases it without `bytes`.
+pub(crate) fn write_private(name: &str, bytes: &[u8]) -> Result<(), Error> {
+    let file = app_file(name).ok_or(Error::NotFound)?;
+    match bytes.is_empty() {
+        false => write(&file, bytes, true),
+        true => match fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        },
+    }
+}
+
+fn write(file: &Path, bytes: &[u8], private: bool) -> Result<(), Error> {
     // The person may keep the file somewhere else, with a link here.
     let file = file.canonicalize().unwrap_or_else(|_| file.into());
     fs::create_dir_all(file.parent().ok_or(Error::NotFound)?)?;
     // Another file takes its place only when it is complete, so a crash never leaves half of it.
     let new = file.with_extension(format!("{}.tmp", std::process::id()));
-    let done = fs::write(&new, text).and_then(|()| fs::rename(&new, &file));
+    let mut options = File::options();
+    options.write(true).create(true).truncate(true);
+    // On Windows, the folder of the person already is only for them.
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // The permissions count only for a new file.
+        let _ = fs::remove_file(&new);
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let written = options.open(&new).and_then(|mut f| f.write_all(bytes));
+    let done = written.and_then(|()| fs::rename(&new, &file));
     if done.is_err() {
         let _ = fs::remove_file(&new);
     }
@@ -377,6 +412,13 @@ mod tests {
 
         #[cfg(unix)]
         {
+            use std::os::unix::fs::PermissionsExt as _;
+            let secret = dir.join("secret");
+            fs::write(&secret, "old").unwrap();
+            write(&secret, b"new", true).unwrap();
+            let mode = fs::metadata(&secret).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+
             let (link, real) = (dir.join("link.txt"), dir.join("real.txt"));
             fs::write(&real, "").unwrap();
             std::os::unix::fs::symlink(&real, &link).unwrap();

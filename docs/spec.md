@@ -444,15 +444,15 @@ What cannot be allowed (E4):
 
 A file that Git ignores, such as `.env`, can be allowed.
 
-Rules for drafts (E5) **[Proposed]**, decided on December 30, 2026, for phase 9 of the roadmap. Until then there were no drafts:
+Rules for drafts (E5), decided on December 30, 2026, for phase 9 of the roadmap. Until then there were no drafts:
 
 - GPUI does not let the app ask first in these two cases: macOS only says that the app is closing, and on Windows GPUI accepts the end of the session. It still lets the app work for a moment, which is when the session is saved.
 - In that moment, the core writes the text that was not saved in the folder of the app, next to the session, and never in the project. It is the only time that a draft is written: a crash or a power cut still loses the text.
-- A draft may have a secret, such as the one of a `.env`. Only the user of the system can read the file, and the core erases it as soon as the text is saved or discarded.
+- A draft may have a secret, such as the one of a `.env`. Only the user of the system can read the file, and the core erases it as soon as the text is saved or discarded. Until then it stays, as it was when the app closed.
 - A draft has the project, the path inside it, the text, and which version of the file it started from. The core checks the project and the path again when it reads them, with the rules of E4.
-- When the app opens again, the file of the draft opens allowed, with its text as not saved, even when the settings say to start empty: then only the projects with a draft open. The footer says that the text was recovered. Nothing is written until the person saves.
-- If the file changed meanwhile, or is not there anymore, the notices of E3 show. If it cannot be allowed anymore, the text shows without a way to save it, so that the person can copy it.
-- If the folder of the project is not available, the draft waits until it is. Removing that project asks before it discards the draft.
+- When the app opens again, the file of the draft opens allowed, with its text as not saved, even when the settings say to start empty: then only the projects with a draft open. The footer says that the text was recovered, until the person saves or discards it. Nothing is written until the person saves.
+- If the file changed meanwhile, or is not there anymore, the notices of E3 show. If it cannot be allowed anymore, the text shows with the reason, and saving is refused, so that the person can copy it.
+- If the folder of the project is not available, the draft waits until it is, and quitting does not ask about it. Removing that project asks before it discards the draft.
 - If the draft cannot be written, the text is lost, and nobody is there to be told.
 
 ### 4.11 Navigation

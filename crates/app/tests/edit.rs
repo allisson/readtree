@@ -8,7 +8,7 @@ mod common;
 mod driver;
 
 use common::{TempDir, snapshot};
-use driver::{APP, App, KEY, set_home};
+use driver::{APP, App, KEY, set_home, settings_file};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -364,6 +364,143 @@ fn closing_asks_first() {
         assert!(app.child.wait().unwrap().success());
         assert_eq!(fs::read_to_string(&a).unwrap(), "qpone\n");
     }
+}
+
+/// Closes the app without asking, as the system does.
+fn end(mut app: App) {
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+}
+
+#[track_caller]
+fn until_no_drafts(app: &mut App, drafts: &Path) {
+    for _ in 0..50 {
+        if !drafts.exists() {
+            return;
+        }
+        app.tell("wait 100");
+    }
+    panic!("the drafts are still there");
+}
+
+#[test]
+fn the_text_comes_back_after_the_system_closes_the_app() {
+    let (dir, home) = (
+        TempDir::new("edit-drafts"),
+        TempDir::new("edit-drafts-home"),
+    );
+    let project = dir.0.join("project");
+    fs::create_dir(&project).unwrap();
+    let [a, b, c] = ["a.txt", "b.txt", "c.md"].map(|name| project.join(name));
+    for file in [&a, &b, &c] {
+        fs::write(file, "one\n").unwrap();
+    }
+    let drafts = settings_file(&home.0).with_file_name("drafts");
+    let key = KEY;
+    let notice = "find id:notice";
+    let says = |name: &str| {
+        let text = format!("Recovered the text of {name}, not saved yet");
+        move |e: &Value| e["label"] == *text
+    };
+
+    let mut app = start(&[&project], &home);
+    for name in ["a.txt", "b.txt", "c.md"] {
+        allow(&mut app, name);
+        app.tell("key home");
+        app.tell("type 'my '");
+        until_tab(&mut app, &format!("{name}, Not saved"));
+    }
+    let before = snapshot(&project);
+    assert!(!drafts.exists());
+    end(app);
+    assert_eq!(snapshot(&project), before);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = fs::metadata(&drafts).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Even to start empty. Another program changed a file meanwhile, and deleted another.
+    fs::write(
+        settings_file(&home.0),
+        "language = en\nwhen-opened = empty\n",
+    )
+    .unwrap();
+    fs::write(&b, "two\n").unwrap();
+    fs::remove_file(&c).unwrap();
+    let mut app = start(&[], &home);
+    until_tab(&mut app, "a.txt, Not saved");
+    app.until(EDITOR, is("my one\n"));
+    app.until(notice, says("3 files"));
+    assert_eq!(fs::read_to_string(&a).unwrap(), "one\n");
+    if let Ok(picture) = std::env::var("EDIT_PICTURE") {
+        app.tell(&format!("screenshot '{picture}-recovered.png'"));
+    }
+    app.tell(&format!("key {key}-s"));
+    until_tab(&mut app, "a.txt, Editing");
+    until_disk(&mut app, &a, "my one\n");
+    app.until(notice, says("2 files"));
+    app.tell("key ctrl-tab");
+    app.until(EDITOR, is("my one\n"));
+    app.until("find role:group id:newer", |e| !e.is_null());
+    app.tell("click role:button label:Reload");
+    app.until(EDITOR, is("two\n"));
+    app.until(notice, says("c.md"));
+    app.tell("key ctrl-tab");
+    app.until(EDITOR, is("my one\n"));
+    app.tell(&format!("key {key}-s"));
+    app.tell("wait 500");
+    assert!(!c.exists());
+    until_tab(&mut app, "c.md, Not saved");
+    app.tell(&format!("key {key}-w"));
+    answer(&mut app, "Discard");
+    app.until(notice, Value::is_null);
+    until_no_drafts(&mut app, &drafts);
+
+    // Without the folder, the text waits for it, even after quitting again.
+    app.tell("click role:tab label:'a.txt, Editing'");
+    app.until(EDITOR, is("my one\n"));
+    app.tell(&format!("click {}", &EDITOR["find ".len()..]));
+    app.tell("key home x");
+    until_tab(&mut app, "a.txt, Not saved");
+    end(app);
+    let away = dir.0.join("away");
+    fs::rename(&project, &away).unwrap();
+    let missing = "find role:button label:'Try again'";
+    for _ in 0..2 {
+        let mut app = start(&[], &home);
+        app.until(missing, |e| !e.is_null());
+        app.until(notice, says("a.txt"));
+        if cfg!(target_os = "macos") {
+            use std::io::Write as _;
+            writeln!(app.stdin, "key cmd-q").unwrap();
+            assert!(app.child.wait().unwrap().success());
+        } else {
+            end(app);
+        }
+        assert!(drafts.exists());
+    }
+    let mut app = start(&[], &home);
+    app.until(missing, |e| !e.is_null());
+    // Removing the project asks first.
+    app.tell("click role:button label:'Remove from sidebar'");
+    answer(&mut app, "Cancel");
+    fs::rename(&away, &project).unwrap();
+    app.tell("click role:button label:'Try again'");
+    until_tab(&mut app, "a.txt, Not saved");
+    app.until(EDITOR, is("my one\nx"));
+    if cfg!(target_os = "macos") {
+        // What the person discards does not come back.
+        app.tell("key cmd-q");
+        app.until(TITLE, |e| !e.is_null());
+        app.tell("wait 300");
+        use std::io::Write as _;
+        writeln!(app.stdin, "click role:button label:Discard").unwrap();
+        assert!(app.child.wait().unwrap().success());
+        assert!(!drafts.exists());
+    }
+    assert_eq!(fs::read_to_string(&a).unwrap(), "my one\n");
 }
 
 #[cfg(unix)]

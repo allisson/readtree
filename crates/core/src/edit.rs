@@ -13,15 +13,15 @@ const UTF16_LE: &[u8] = b"\xFF\xFE";
 const UTF16_BE: &[u8] = b"\xFE\xFF";
 
 /// The permission to edit one file, which only [`crate::Core::allow`] gives.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Allowed {
     pub(crate) project: ProjectId,
     file: RelPath,
     /// What the disk must still have when the file is saved.
-    known: Vec<u8>,
+    pub(crate) known: Vec<u8>,
     mark: &'static [u8],
     /// Every line ended with CRLF, so the new ones do too.
-    crlf: bool,
+    pub(crate) crlf: bool,
 }
 
 pub(crate) fn allow(
@@ -38,18 +38,31 @@ pub(crate) fn allow(
     let text = read::decode(known.clone())?;
     // Says now that the file cannot be saved, and not after the person wrote.
     open(&real)?;
-    let mark = MARKS.into_iter().find(|m| known.starts_with(m));
-    let allowed = Allowed {
-        project,
-        file: file.clone(),
-        known,
-        mark: mark.unwrap_or_default(),
-        crlf: text.contains('\n') && text.matches('\n').count() == text.matches("\r\n").count(),
-    };
-    Ok((allowed, text))
+    let crlf = text.contains('\n') && text.matches('\n').count() == text.matches("\r\n").count();
+    Ok((Allowed::new(project, file.clone(), known, crlf), text))
 }
 
 impl Allowed {
+    pub(crate) fn new(project: ProjectId, file: RelPath, known: Vec<u8>, crlf: bool) -> Self {
+        let mark = MARKS.into_iter().find(|m| known.starts_with(m));
+        Self {
+            project,
+            file,
+            known,
+            mark: mark.unwrap_or_default(),
+            crlf,
+        }
+    }
+
+    pub fn path(&self) -> &RelPath {
+        &self.file
+    }
+
+    /// What the file had when it was read or saved last. A save that stopped in the middle may leave no text.
+    pub fn text(&self) -> Result<String, Error> {
+        read::decode(self.known.clone())
+    }
+
     /// Whether both came from the same bytes on the disk.
     pub fn is_same_version(&self, other: &Self) -> bool {
         self.known == other.known

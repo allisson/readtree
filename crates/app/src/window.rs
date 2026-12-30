@@ -83,12 +83,14 @@ pub struct Main {
     shared: Shared,
     /// Why the last change of the settings or of the session was not saved.
     not_saved: Option<Error>,
+    /// The person already chose what to do with the text that was not saved, and the app is about to close.
+    answered: bool,
     /// What the footer says after copying a path.
     copied: Option<SharedString>,
     /// Takes `copied` away.
     forgetting: Task<()>,
     focus: FocusHandle,
-    _subscriptions: [Subscription; 3 + FONTS.len()],
+    _subscriptions: [Subscription; 4 + FONTS.len()],
 }
 
 impl Main {
@@ -138,6 +140,10 @@ impl Main {
                 };
                 cx.subscribe_in(&typed_fonts[ix], window, typed)
             });
+            let closing = cx.on_app_quit(|this: &mut Self, cx| {
+                this.leave_drafts(cx);
+                async {}
+            });
             let this = cx.weak_entity();
             window.on_window_should_close(cx, {
                 let this = this.clone();
@@ -177,10 +183,11 @@ impl Main {
                 typed_fonts,
                 shared,
                 not_saved: None,
+                answered: false,
                 copied: None,
                 forgetting: Task::ready(()),
                 focus: cx.focus_handle(),
-                _subscriptions: [active, appearance, lost, code, document],
+                _subscriptions: [active, appearance, lost, closing, code, document],
             };
             main.focus.focus(window, cx);
             for project in session.projects {
@@ -334,7 +341,11 @@ impl Main {
             projects: self.projects.iter().map(|p| p.read(cx).opened()).collect(),
             current: self.active,
         };
-        if self.core.set_session(session) {
+        let done = self.core.keep_drafts(|id, path| {
+            let mut projects = self.projects.iter().map(|p| p.read(cx));
+            projects.any(|p| p.id() == id && p.is_unsaved(path))
+        });
+        if self.core.set_session(session) || done {
             self.save(cx);
         }
     }
@@ -476,13 +487,27 @@ impl Main {
     /// Closes the app. It asks first if some file has text that was not saved.
     ///
     /// shortcut: the Dock of macOS and the end of the session of the system close the app without asking, because
-    /// GPUI has no way to stop them. Ask there too when it has one.
+    /// GPUI has no way to stop them, and `leave_drafts` keeps the text. Ask there too when it has one.
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let files = Self::unsaved(&self.projects, cx);
+        let mut files = Self::unsaved(&self.projects, cx);
+        files.retain(|(project, path)| !project.read(cx).is_waiting(path));
         if files.is_empty() {
             return cx.quit();
         }
-        edit::ask(files, window, cx, |_, cx| cx.quit());
+        let this = cx.entity();
+        edit::ask(files, window, cx, move |_, cx| {
+            this.update(cx, |this, _| this.answered = true);
+            cx.quit()
+        });
+    }
+
+    /// Keeps the text that nobody could be asked about, right before the app ends.
+    fn leave_drafts(&self, cx: &App) {
+        let projects = self.projects.iter();
+        let drafts = projects.flat_map(|p| p.read(cx).drafts(self.answered, cx));
+        self.core.set_drafts(drafts.collect());
+        // Nobody is there to be told.
+        let _ = self.core.save();
     }
 
     /// It asks first if some file of the project has text that was not saved.
@@ -1252,9 +1277,12 @@ impl Render for Main {
             None => sheet(cx).child(self.welcome(window, cx)).into_any_element(),
         };
         let partial = self.shown().is_some_and(|p| p.read(cx).is_partial());
+        let recovered = self.core.draft_files().into_iter();
+        let recovered: Vec<_> = recovered.map(|(_, path)| path.name()).collect();
         let notice = match (&self.copied, &self.not_saved) {
             (Some(copied), _) => Some(copied.clone()),
             (None, Some(e)) => Some(format!("{} {}", text::not_saved(), text::error(e)).into()),
+            (None, None) if !recovered.is_empty() => Some(text::recovered(&recovered).into()),
             (None, None) => partial.then(|| SharedString::from(text::not_watched())),
         };
         let notice = notice.map(|text| {

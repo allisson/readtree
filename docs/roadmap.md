@@ -227,9 +227,9 @@ It removes limits that the README lists, and shows on the screen what only had a
 - [x] Find in the reading view (D5).
 - [x] Show the blame from before a commit (L4).
 - [ ] Find out how Git chooses the line before an ignored commit, and only then skip those commits (L5). If matching Git costs too much, remove L5 from the spec.
-- [ ] Keep the text when the app has to close without asking (E5), and change the rule of `AGENTS.md` about what the core writes.
+- [x] Keep the text when the app has to close without asking (E5), and change the rule of `AGENTS.md` about what the core writes.
 - [ ] Add to the project full of traps a `blame.ignoreRevsFile` that leaves the repository, and one that is a pipe.
-- [ ] Add a draft that names a file outside its project to the tests.
+- [x] Add a draft that names a file outside its project to the tests.
 - [ ] Add the new features to the session test.
 - [ ] Update `README.md`, which lists some of them as limits, and its pictures.
 

@@ -42,7 +42,8 @@ pub struct Session {
 
 impl Core {
     /// Reads the last session. It does not look for the folders, which may be gone or slow to answer:
-    /// [`Core::check`] does that. It depends on the settings: to start empty, what was open becomes recent.
+    /// [`Core::check`] does that. It depends on the settings: to start empty, what was open becomes recent,
+    /// and only the projects with a draft open.
     pub fn load_session(&self) -> Session {
         let text = app_file(FILE).and_then(|f| read_text(&f));
         self.parse_session(&text.unwrap_or_default());
@@ -50,7 +51,10 @@ impl Core {
         if !self.settings().resume {
             self.set_session(Session::default());
         }
-        self.session.lock().unwrap().0.clone()
+        let mut session = self.session.lock().unwrap().0.clone();
+        self.load_drafts(&mut session);
+        self.set_session(session.clone());
+        session
     }
 
     /// Changes it only in memory, and says if anything is different. [`Core::save`] writes it. A project

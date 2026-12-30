@@ -16,8 +16,9 @@ use std::sync::Arc;
 
 /// Of one tab, while the person may edit its file.
 pub struct Editing {
-    /// `None` while the app saves the file.
-    pub allowed: Option<Allowed>,
+    pub allowed: Allowed,
+    /// The app is saving the file now, with a copy of `allowed`.
+    pub saving: bool,
     /// The text of the last save. `None` after one that stopped in the middle: no text is the one of the disk.
     pub saved: Option<Rope>,
     pub unsaved: bool,
