@@ -457,16 +457,20 @@ fn a_file_shows_as_it_was_in_a_commit() {
         app.tell("wait 300");
     };
     open(&mut app, "main.rs, Added");
-    // The names show when there is room for them.
-    for (size, named) in [("1500 700", true), ("760 700", false), ("1000 700", false)] {
-        app.tell(&format!("resize {size}"));
+    // The names show when there is room for them, which comes from the side panel: the screen may
+    // be too small for a large window.
+    for (width, named) in [(1000, true), (760, false)] {
+        app.tell(&format!("resize {width} 700"));
+        // Hides the side panel, and then shows it again.
+        app.tell(&format!("key {KEY}-b"));
         for button in ["History of this file", "View version"] {
             app.until(&format!("find role:button label:'{button}'"), |e| {
-                (e["bounds"]["width"].as_f64().unwrap() > 40.) == named
+                (e["bounds"]["width"].as_f64().unwrap_or(0.) > 40.) == named
             });
         }
-        picture(&mut app, &format!("names-{}", size[..4].trim()));
+        picture(&mut app, &format!("names-{width}"));
     }
+    app.tell("resize 1000 700");
     picture(&mut app, "version-button");
     app.tell("click role:button label:'View version'");
     app.until(&tab(&format!("main.rs at {second}")), there);
