@@ -132,10 +132,10 @@ impl LineCommits {
             (Some(Ok(Some(blame))), _) if blame.runs.is_empty() => (text::no_lines().into(), None),
             _ => (text::no_line_commits().into(), None),
         };
-        let label = match &who {
-            Some(who) => format!("{what} · {who}"),
-            None => what.clone(),
-        };
+        let notice = blame.filter(|blame| blame.misses_ignored());
+        let notice = notice.map(|_| text::ignored_unread());
+        let parts = [Some(&*what), who.as_deref(), notice];
+        let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let open = blamed.flatten().and_then(|blamed| {
             let (path, from) = blamed.file.clone()?;
             let versions = Versions::Commit(blamed.commit.id);
@@ -184,6 +184,17 @@ impl LineCommits {
                     .children(who.map(|who| {
                         let who = div().flex_shrink_0().max_w(px(420.)).truncate().child(who);
                         who.text_size(px(12.)).text_color(theme.muted_foreground)
+                    }))
+                    .children(notice.map(|notice| {
+                        div()
+                            .id("ignored-unread")
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .child(notice)
+                            .tooltip(|window, cx| {
+                                Tooltip::new(text::ignored_unread_hint()).build(window, cx)
+                            })
                     })),
             )
             .children(open)

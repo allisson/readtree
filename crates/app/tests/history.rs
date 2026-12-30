@@ -681,6 +681,20 @@ fn each_line_shows_its_commit() {
     // The other tab still shows them, until the button hides them.
     app.tell("click role:tab label:new.txt");
     app.until(bar, starts("Rename and change · t · "));
+
+    // With that commit ignored, the line has the one before it.
+    let notice = "Could not read the commits to ignore";
+    let hash = git(&repo, &["rev-parse", &renamed]);
+    fs::write(repo.join(".git-blame-ignore-revs"), hash).unwrap();
+    app.until(bar, starts("Start · t · "));
+    let label = app.tell(bar)["elements"].to_string();
+    assert!(!label.contains(notice), "{label}");
+    git(&repo, &["config", "blame.ignoreRevsFile", "nothing"]);
+    app.until(bar, |e| {
+        e["label"].as_str().is_some_and(|l| l.ends_with(notice))
+    });
+    app.until(bar, starts("Start · t · "));
+    picture(&mut app, "blame-ignored");
     app.tell(&format!("click {button}"));
     app.until(bar, Value::is_null);
 }
