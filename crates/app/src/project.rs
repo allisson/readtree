@@ -42,8 +42,8 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
 };
 use readtree_core::{
-    ChangeKind, Changes, CommitId, Core, Entry, Error, Files, Group, Head, Kind, Line, Opened,
-    ProjectId, RelPath, Settings, Versions, Watch, conflict_lines,
+    ChangeKind, Changes, CommitId, Core, Draft, Entry, Error, Files, Group, Head, Kind, Line,
+    Opened, ProjectId, RelPath, Settings, Versions, Watch, conflict_lines,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -519,6 +519,9 @@ impl ProjectView {
             _theme: theme,
         };
         view.tabs_scroll.scroll_to_item(front);
+        for draft in view.core.drafts(id) {
+            view.recover(draft, window, cx);
+        }
         view.find_folder(false, window, cx);
         view
     }
@@ -565,6 +568,10 @@ impl ProjectView {
                         this.refresh_tree(cx);
                         // Once for a project that is not on the screen, for its number in the sidebar.
                         this.read_status(window, cx);
+                        // The text of a draft came before the file.
+                        for path in this.unsaved() {
+                            this.check_disk(&path, window, cx);
+                        }
                         if this.active {
                             this.start_watch(window, cx);
                             if was_missing && has_keyboard {
@@ -1126,7 +1133,7 @@ impl ProjectView {
         };
         tab.reading = Some(reading);
         if reading {
-            self.preview(window, cx);
+            self.preview(self.front, window, cx);
         }
         self.settle(window, cx);
         cx.notify();
@@ -1585,7 +1592,7 @@ impl ProjectView {
         tab.spot = Some(step.spot);
         self.bring(ix, window, cx);
         if in_document {
-            self.preview(window, cx);
+            self.preview(self.front, window, cx);
         }
         self.focus_content(window, cx);
     }
@@ -2033,6 +2040,53 @@ impl ProjectView {
         tabs.map(|t| t.path.clone()).collect()
     }
 
+    /// Its text comes from the last time that the app was open, and the folder is not there to save it.
+    /// Quitting leaves it for the next time.
+    pub fn is_waiting(&self, path: &RelPath) -> bool {
+        let is_this = |(id, file): &(ProjectId, RelPath)| *id == self.id && file == path;
+        self.is_missing() && self.core.draft_files().iter().any(is_this)
+    }
+
+    /// The text that was not saved, or only the one of the files that wait for the folder.
+    pub fn drafts(&self, only_waiting: bool, cx: &App) -> Vec<Draft> {
+        let wanted = |t: &&FileTab| t.is_unsaved() && (!only_waiting || self.is_waiting(&t.path));
+        let draft = |tab: &FileTab| match (&tab.shown, &tab.edit) {
+            (Shown::File(state, _), Some(edit)) => Some(Draft {
+                file: edit.allowed.clone(),
+                text: state.read(cx).text().to_string(),
+            }),
+            _ => None,
+        };
+        self.tabs.iter().filter(wanted).filter_map(draft).collect()
+    }
+
+    /// Opens the file of a draft with its text, as if the person had just typed it. The disk is only looked at
+    /// after the folder is found.
+    fn recover(&mut self, draft: Draft, window: &mut Window, cx: &mut Context<Self>) {
+        let path = draft.file.path().clone();
+        let ix = self.tab_of(path.clone(), Version::Disk, &None, true);
+        self.tabs[ix].unread = false;
+        let saved = draft.file.text();
+        let incomplete = saved.is_err();
+        let disk = OnDisk {
+            allowed: draft.file,
+            text: saved.unwrap_or_default(),
+            formatted: false,
+        };
+        let text = Ok(disk.text.clone());
+        self.put(&path, Version::Disk, text, false, window, cx);
+        self.start_editing(ix, disk, window, cx);
+        let tab = &mut self.tabs[ix];
+        if let (Shown::File(state, _), Some(edit)) = (&tab.shown, &mut tab.edit) {
+            if incomplete {
+                edit.saved = None;
+            }
+            state.update(cx, |state, cx| replace_text(state, draft.text, window, cx));
+        }
+        self.on_edit(&path, window, cx);
+        self.preview(ix, window, cx);
+    }
+
     /// Lets the person edit the file on the screen, or locks it again.
     pub fn toggle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.is_editing() {
@@ -2127,7 +2181,8 @@ impl ProjectView {
             }
         });
         tab.edit = Some(Editing {
-            allowed: Some(disk.allowed),
+            allowed: disk.allowed,
+            saving: false,
             saved: Some(state.read(cx).text().clone()),
             unsaved: false,
             newer: None,
@@ -2204,7 +2259,7 @@ impl ProjectView {
             return;
         };
         // Saving looks at the disk when it ends. Until then, the file may be half written.
-        if edit.allowed.is_none() {
+        if edit.saving {
             return;
         }
         edit.checking = cx.spawn_in(window, async move |this, cx| {
@@ -2238,8 +2293,7 @@ impl ProjectView {
                 *problem = Some(e);
             }
             Ok(disk) => {
-                let known = edit.allowed.as_ref();
-                if known.is_some_and(|known| known.is_same_version(&disk.allowed)) {
+                if edit.allowed.is_same_version(&disk.allowed) {
                     edit.newer = None;
                 } else if edit.unsaved {
                     edit.failed = None;
@@ -2254,7 +2308,7 @@ impl ProjectView {
     /// The text of the disk takes the place of the one on the screen.
     fn use_disk(&mut self, ix: usize, disk: OnDisk, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(edit) = &mut self.tabs[ix].edit {
-            edit.allowed = Some(disk.allowed);
+            edit.allowed = disk.allowed;
         }
         let path = self.tabs[ix].path.clone();
         self.put(
@@ -2277,7 +2331,7 @@ impl ProjectView {
             return;
         };
         // While it saves, the notice is about to change.
-        if edit.allowed.is_none() {
+        if edit.saving {
             return;
         }
         let Some(disk) = edit.newer.take() else {
@@ -2285,7 +2339,7 @@ impl ProjectView {
         };
         match over {
             true => {
-                edit.allowed = Some(disk.allowed);
+                edit.allowed = disk.allowed;
                 self.save_front(window, cx);
             }
             false => self.use_disk(front, disk, window, cx),
@@ -2321,12 +2375,13 @@ impl ProjectView {
                 if !edit.unsaved {
                     return None;
                 }
+                if std::mem::replace(&mut edit.saving, true) {
+                    return Some(None);
+                }
+                // What it read may be from before this.
+                edit.checking = Task::ready(());
                 let text = state.read(cx).text().clone();
-                Some(edit.allowed.take().map(|allowed| {
-                    // What it read may be from before this.
-                    edit.checking = Task::ready(());
-                    (this.core.clone(), allowed, text)
-                }))
+                Some(Some((this.core.clone(), edit.allowed.clone(), text)))
             });
             match start {
                 Ok(Some(Some(start))) => break start,
@@ -2345,7 +2400,8 @@ impl ProjectView {
             let Some(edit) = ix.and_then(|ix| this.tabs[ix].edit.as_mut()) else {
                 return;
             };
-            edit.allowed = Some(allowed);
+            edit.allowed = allowed;
+            edit.saving = false;
             edit.failed = saved.err();
             match &edit.failed {
                 None => {
@@ -2363,8 +2419,8 @@ impl ProjectView {
     }
 
     /// Shows in the reading view the text that was not saved.
-    fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(self.front).filter(|t| t.edit.is_some()) else {
+    fn preview(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix).filter(|t| t.edit.is_some()) else {
             return;
         };
         let Shown::File(state, _) = &tab.shown else {

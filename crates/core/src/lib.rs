@@ -8,6 +8,7 @@
 mod blame;
 mod conflict;
 mod diff;
+mod drafts;
 mod edit;
 mod find;
 mod git;
@@ -31,6 +32,7 @@ mod watch;
 pub use blame::{Blame, BlamedCommit, Run};
 pub use conflict::conflict_lines;
 pub use diff::{FileDiff, NotText, Versions};
+pub use drafts::Draft;
 pub use edit::Allowed;
 pub use find::Files;
 pub use git::{Branch, Head};
@@ -149,6 +151,10 @@ pub struct Core {
     session: Mutex<(Session, Vec<ProjectId>)>,
     /// The text in the file. Locked while it is written.
     saved_session: Mutex<String>,
+    /// Text that was not saved, from the last time that the app was open.
+    drafts: Mutex<Vec<Draft>>,
+    /// The bytes in the file. Locked while it is written.
+    saved_drafts: Mutex<Vec<u8>>,
     /// Says to other apps that this one is open. The system releases it when the app ends.
     lock: Mutex<Option<File>>,
 }
