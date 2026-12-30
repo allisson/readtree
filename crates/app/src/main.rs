@@ -7,6 +7,7 @@ mod colors;
 mod diff;
 mod document;
 mod edit;
+mod find;
 mod go_to;
 mod heading;
 mod history;

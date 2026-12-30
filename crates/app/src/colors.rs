@@ -122,6 +122,22 @@ mod tests {
             let found = [("found text", on_page(theme.warning.opacity(0.4)))];
             check("text".into(), 4.5, theme.foreground, &rows);
             check("text".into(), 4.5, theme.foreground, &found);
+            // The reading view finds in links and in code too, which has another background.
+            let in_code = theme.muted.blend(gray);
+            let found = [
+                ("found text", on_page(gray)),
+                ("found text in code", in_code),
+            ];
+            check("link".into(), 4.5, theme.link, &found);
+            // The first row of a table.
+            check("weak text".into(), 4.5, theme.muted_foreground, &found);
+            for color in (0..100).filter_map(|ix| code.style.syntax.style_for_index(ix)?.color) {
+                check(format!("code {color:?}"), 4.5, color, &found);
+            }
+            // The current one has the color of the text.
+            let current = in_code.blend(theme.selection);
+            let current = [("current found text in code", current)];
+            check("text".into(), 4.5, theme.foreground, &current);
             check("weak text".into(), 4.5, theme.muted_foreground, &rows);
             check("tab".into(), 4.5, theme.tab_foreground, &rows);
             check("link".into(), 4.5, theme.link, &rows);

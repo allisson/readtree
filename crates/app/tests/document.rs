@@ -1,4 +1,4 @@
-//! Reads Markdown in the real window (docs/spec.md, D1 to D4, C4, C8 and C9).
+//! Reads Markdown in the real window (docs/spec.md, D1 to D5, C4, C8 and C9).
 //!
 //! `cargo test --features driver --test document`.
 
@@ -105,20 +105,20 @@ fn a_document_shows_formatted_or_as_its_source() {
     app.tell(&format!("click {READING}"));
     until_page(&mut app, |now, _| now == place);
 
-    // Finding happens in the source, and so does a result of the project search.
-    app.tell(&format!("key {KEY}-f"));
-    app.until(EDITOR, |e| !e.is_null());
-    app.tell("wait 300");
-    app.tell("type 'of part 150'");
-    app.until("find role:label", |e| e["value"] == "1/1");
-    app.tell("key escape");
-    app.tell(&format!("click {READING}"));
-    until_page(&mut app, |now, _| now == place);
+    // A result of the project search shows in the source.
     app.tell(&format!("key {KEY}-shift-f"));
     app.tell("type '# Two'");
     app.until("find role:listitem", |e| e["label"] == "two.md:1 # Two");
     app.tell("key tab tab tab tab down enter");
     app.until(EDITOR, |e| e["value"] == "# Two\n");
+    // Its term goes to the bar of the file.
+    app.tell("key right");
+    app.tell(&format!("key {KEY}-f"));
+    app.until("find role:textinput label:'Find in file'", |e| {
+        e["value"] == "# Two"
+    });
+    app.until("find role:label", |e| e["value"] == "1/1");
+    app.tell("key escape");
     assert_eq!(before, snapshot(&dir.0));
 
     // The page stays in its place when the file changes, on the screen or not.
@@ -135,6 +135,149 @@ fn a_document_shows_formatted_or_as_its_source() {
     assert_eq!(app.tell(&format!("find {READING}"))["count"], 0);
     fs::write(&file, "# Small\n").unwrap();
     until_page(&mut app, |now, end| now == 0. && end == 0.);
+    app.tell("quit");
+    assert!(app.child.wait().unwrap().success());
+}
+
+#[test]
+fn a_document_finds_text() {
+    let dir = TempDir::new("find");
+    let home = TempDir::new("find-home");
+    let fill = |n: usize| (0..n).map(|n| format!("Line {n}.\n\n")).collect::<String>();
+    let text = |start: &str, last: &str| {
+        let (one, two) = (fill(100), fill(100));
+        format!(
+            "# {start}\n\nSome **bold** text and `a bold name`.\n\n{one}\
+             A [link](https://example.com/hidden) with Bold text.\n\n{two}\
+             ```rust\nlet bold = 1;\n```\n\n| Bold | b |\n| --- | --- |\n| embolden | {last} |\n"
+        )
+    };
+    let file = dir.0.join("one.md");
+    let old = text("One", "end");
+    fs::write(&file, &old).unwrap();
+
+    let mut command = Command::new(APP);
+    command.arg(&file);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 500");
+    app.tell("resize 1000 600");
+    app.until(DOCUMENT, |e| !e.is_null());
+    let count = |app: &mut App, label: &str| {
+        app.until("find role:label", |e| e["value"] == label);
+    };
+    let button = |name: &str| format!("role:button label:'{name}'");
+    let field = "find role:textinput label:'Find in file'";
+
+    // It finds the text as it shows, and not as the source has it.
+    let find = format!("key {KEY}-f");
+    app.tell(&find);
+    app.until(field, |e| e["focused"] == true);
+    assert_eq!(app.tell(EDITOR)["count"], 0);
+    app.tell("type hidden");
+    count(&mut app, "0/0");
+    app.tell(&format!("key {KEY}-a"));
+    app.tell("type '**bold'");
+    count(&mut app, "0/0");
+    app.tell(&format!("key {KEY}-a"));
+    app.tell("type 'bold text'");
+    count(&mut app, "1/2");
+    until_page(&mut app, |now, _| now == 0.);
+    app.tell("key enter");
+    count(&mut app, "2/2");
+    until_page(&mut app, |now, end| now > 1_000. && now < end - 1_000.);
+    app.tell("key enter");
+    count(&mut app, "1/2");
+    until_page(&mut app, |now, _| now < 100.);
+
+    // The options, the buttons and the way back.
+    app.tell(&format!("key {KEY}-a"));
+    app.tell("type bold");
+    count(&mut app, "1/6");
+    app.tell("key shift-enter");
+    count(&mut app, "6/6");
+    until_page(&mut app, |now, end| now > end - 500.);
+    app.tell(&format!("click {}", button("Previous match")));
+    count(&mut app, "5/6");
+    app.tell(&format!("click {}", button("Next match")));
+    count(&mut app, "6/6");
+    app.tell("scroll role:document 0 90000");
+    until_page(&mut app, |now, _| now == 0.);
+    app.tell("wait 200");
+    app.tell(&format!("click {}", button("Whole word")));
+    count(&mut app, "1/5");
+    app.tell(&format!("click {}", button("Match case")));
+    count(&mut app, "1/3");
+    if let Some(picture) = std::env::var_os("FIND_PICTURE") {
+        app.tell("wait 300");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+
+    // The search follows the file, and stays in its match.
+    app.tell(&format!("click {}", button("Next match")));
+    app.tell(&format!("click {}", button("Next match")));
+    count(&mut app, "3/3");
+    let (place, _) = until_page(&mut app, |now, end| now > end - 500.);
+    fs::write(&file, text("One", "bold")).unwrap();
+    count(&mut app, "3/4");
+    until_page(&mut app, |now, _| (now - place).abs() < 100.);
+    fs::write(&file, &old).unwrap();
+    count(&mut app, "3/3");
+
+    // Esc closes it from any part of it, and the document has the keyboard again.
+    app.tell("key escape");
+    app.until(field, Value::is_null);
+    app.tell("key home");
+    until_page(&mut app, |now, _| now == 0.);
+    app.tell("wait 200");
+    app.tell(&find);
+    app.until(field, |e| e["value"] == "bold" && e["focused"] == true);
+    count(&mut app, "3/3");
+
+    // The same bar looks in the other view, with the same options. The source has the same three.
+    app.tell(&format!("click {SOURCE}"));
+    app.until(EDITOR, |e| e["focused"] == true);
+    count(&mut app, "1/3");
+    app.tell(&find);
+    app.until(field, |e| e["focused"] == true);
+    app.tell("key enter enter");
+    count(&mut app, "3/3");
+    app.tell("key shift-enter");
+    count(&mut app, "2/3");
+    app.tell(&format!("click {}", button("Match case")));
+    count(&mut app, "1/5");
+    if let Some(picture) = std::env::var_os("FIND_SOURCE_PICTURE") {
+        app.tell("wait 300");
+        app.tell(&format!("screenshot '{}'", picture.display()));
+    }
+    app.tell(&find);
+    app.tell("type hidden");
+    count(&mut app, "1/1");
+    app.tell(&format!("click {READING}"));
+    count(&mut app, "0/0");
+    app.until(field, |e| e["value"] == "hidden");
+    // Closed in one, it is closed in the other, and still has the text.
+    app.tell(&find);
+    app.until(field, |e| e["focused"] == true);
+    app.tell("key escape");
+    app.until(field, Value::is_null);
+    app.tell(&format!("click {SOURCE}"));
+    app.until(EDITOR, |e| e["focused"] == true);
+    app.tell("wait 500");
+    assert_eq!(app.tell(field)["count"], 0);
+    app.tell(&find);
+    count(&mut app, "1/1");
+
+    // A document that comes to show only its source is searched there, and the bar keeps the keyboard.
+    app.tell(&format!("click {READING}"));
+    count(&mut app, "0/0");
+    app.tell(&find);
+    app.tell("type 'line 7.'");
+    count(&mut app, "1/2");
+    fs::write(&file, fill(200_000)).unwrap();
+    app.until(EDITOR, |e| !e.is_null());
+    count(&mut app, "1/1");
+    app.until(field, |e| e["focused"] == true);
     app.tell("quit");
     assert!(app.child.wait().unwrap().success());
 }

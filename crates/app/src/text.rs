@@ -205,6 +205,10 @@ texts! {
     whole_file: "Whole file", "Arquivo inteiro";
     shortcuts: "Shortcuts", "Atalhos";
     find_in_file: "Find in file", "Buscar no arquivo";
+    whole_word: "Whole word", "Palavra inteira";
+    previous_match: "Previous match", "Resultado anterior";
+    next_match: "Next match", "Próximo resultado";
+    close_find: "Close the search", "Fechar a busca";
     search_project: "Search in project", "Buscar no projeto";
     go_to_project: "Go to project", "Ir para projeto";
     /// Between the first shortcut and the last one.
