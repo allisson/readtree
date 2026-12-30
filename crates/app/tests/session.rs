@@ -123,6 +123,19 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let moved = ["commit-tree", "-p", "HEAD", "-m", "moved", "HEAD:src"];
     let moved = String::from_utf8(git(&project, &moved)).unwrap();
     git(&project, &["tag", "-a", "-m", "Two", "v2", moved.trim()]);
+    // Two more commits of a file, which ends as it was. The repository asks to ignore the last one, and to
+    // read a list in the other computer.
+    let oldest = git(&project, &["rev-parse", "--short=7", "HEAD"]);
+    let oldest = String::from_utf8(oldest).unwrap();
+    let last = "src/deep/er/last.txt";
+    for (text, message) in [("  last\n", "spaces"), ("last\n", "ignored")] {
+        fs::write(project.join(last), text).unwrap();
+        git(&project, &["commit", "-q", "-m", message, "--", last]);
+    }
+    let ignored = git(&project, &["rev-parse", "HEAD"]);
+    fs::write(project.join(".git-blame-ignore-revs"), ignored).unwrap();
+    let list = format!("//{}/share/commits", common::OTHER_COMPUTER);
+    git(&project, &["config", "blame.ignoreRevsFile", &list]);
     let logs = TempDir::new("session-log");
     let before = snapshot(&dir.0);
     let home = TempDir::new("session-home");
@@ -182,11 +195,12 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     // The commit of each line comes and goes, and the keyboard stays in the text.
     app.tell("click role:button label:Blame");
     let line = "find role:group id:line-commit";
-    app.until(line, |e| {
-        e["label"].as_str().is_some_and(|l| l.contains(" · "))
-    });
+    let starts = |text: &'static str| {
+        move |e: &Value| e["label"].as_str().is_some_and(|l| l.starts_with(text))
+    };
+    app.until(line, starts("first · t · "));
     app.tell("key down");
-    app.until(line, |e| e["label"] == "Not committed yet");
+    app.until(line, starts("Not committed yet"));
     app.tell("click role:button label:Blame");
     app.until(line, Value::is_null);
     // The buttons that go away from the file and come back, and the path, which goes to the clipboard.
@@ -289,6 +303,21 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:multilinetextinput", |e| {
         e["value"] == "last\n" && e["focused"] == true
     });
+    // Its line is not of the commit to ignore. The version from before is the one of the first commit.
+    app.tell("click role:button label:Blame");
+    app.until(line, |e| {
+        e["label"].as_str().is_some_and(|l| {
+            l.starts_with("spaces · t · ") && l.ends_with("Could not read the commits to ignore")
+        })
+    });
+    app.tell("click role:button label:'Blame before'");
+    let old = format!("find role:tab label:'last.txt at {}'", oldest.trim());
+    app.until(&old, |e| e["selected"] == true);
+    app.until(line, starts("first · t · "));
+    app.tell(&format!("key {BACK}"));
+    app.until("find role:tab label:last.txt", |e| e["selected"] == true);
+    app.tell("click role:button label:Blame");
+    app.until(line, Value::is_null);
     app.tell(&format!("key {key}-f"));
     app.tell("wait 200");
     app.tell("type 'AS'");
@@ -314,6 +343,25 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
             app.tell(&format!("screenshot '{picture}'"));
         }
     }
+
+    // Finding in a document looks in the text as it shows, without the marks of the source.
+    app.tell(&format!("key {key}-p"));
+    app.tell("wait 1000");
+    app.tell("type README.md");
+    app.tell("wait 200");
+    app.tell("key enter");
+    app.until("find id:document", |e| !e.is_null());
+    app.tell(&format!("key {key}-f"));
+    app.until("find role:textinput label:'Find in file'", |e| {
+        e["focused"] == true
+    });
+    app.tell("type '# Hello'");
+    app.until("find role:label", |e| e["value"] == "0/0");
+    app.tell(&format!("key {key}-a"));
+    app.tell("type HELLO");
+    app.until("find role:label", |e| e["value"] == "1/1");
+    app.tell("key escape");
+    app.until("find role:label", Value::is_null);
 
     // Search the project. The keyboard goes from the term to the results and stays there.
     app.tell(&format!("key {key}-shift-f"));
@@ -344,7 +392,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     // The changes of the repository, with its traps. `main.rs` changed after the commit.
     app.tell("click role:tab label:Changes");
     app.until("find role:listitem", |e| {
-        e["label"] == "Unstaged: .hidden, Untracked"
+        e["label"] == "Unstaged: .git-blame-ignore-revs, Untracked"
     });
     app.tell("key tab up enter");
     app.tell("wait 500");
@@ -453,14 +501,14 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     // Few lines come after it, because the old height of the text is what used to stop the page.
     // The only function has the only fold button. The result, 12 lines later, stops near the bottom.
     let lines = |n: usize| "const A: u8 = 1;\n".repeat(n);
-    let long = format!(
+    let long_text = format!(
         "{}fn f() {{\n    1;\n}}\n{}struct Result;\n{}",
         lines(300),
         lines(9),
         lines(8)
     );
-    fs::write(&main, &long).unwrap();
-    app.until(editor, |e| e["value"] == long.as_str());
+    fs::write(&main, &long_text).unwrap();
+    app.until(editor, |e| e["value"] == long_text.as_str());
     app.tell(&format!("key {key}-shift-f"));
     app.tell("key tab space shift-tab");
     app.tell(&format!("key {key}-a"));
@@ -504,6 +552,16 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let long = time_to_resize(&mut app);
     assert!(long < small * 3, "{long:?}, and {small:?} for a small file");
     let before = snapshot(&dir.0);
+    // The app closes without asking, with text that was not saved, which goes to its own folder.
+    app.double_click("role:treeitem label:main.rs");
+    app.until(editor, |e| e["value"] == long_text.as_str());
+    app.tell("wait 300");
+    app.tell(&format!("key {key}-e"));
+    app.until(editor, |e| e["focused"] == true);
+    app.tell("wait 200");
+    app.tell("type '/'");
+    let unsaved = "find role:tab label:'main.rs, Not saved'";
+    app.until(unsaved, |e| !e.is_null());
     // The app closes right after a change, and still saves it.
     app.tell("click role:button label:A+");
     app.tell("quit");
@@ -523,6 +581,28 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     with_home(&mut command);
     let mut app = App::start(command);
     app.until(&format!("find {second}"), |e| !e.is_null());
+    // The text that was not saved is back, and what the person discards leaves nothing behind.
+    app.until(unsaved, |e| !e.is_null());
+    app.until(editor, |e| {
+        e["value"].as_str().is_some_and(|v| v.contains('/'))
+    });
+    assert_eq!(before, snapshot(&dir.0));
+    let drafts = settings.with_file_name("drafts");
+    assert!(drafts.exists());
+    app.tell(&format!("key {key}-w"));
+    let discard = "find role:button label:Discard";
+    app.until(discard, |e| !e.is_null());
+    // It slides in.
+    app.tell("wait 300");
+    app.tell("click role:button label:Discard");
+    app.until(discard, Value::is_null);
+    app.until(unsaved, Value::is_null);
+    for _ in 0..50 {
+        if drafts.exists() {
+            app.tell("wait 100");
+        }
+    }
+    assert!(!drafts.exists());
     if cfg!(target_os = "macos") {
         // It closes before it answers.
         writeln!(app.stdin, "key cmd-q").unwrap();

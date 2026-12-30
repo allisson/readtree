@@ -230,7 +230,7 @@ It removes limits that the README lists, and shows on the screen what only had a
 - [x] Keep the text when the app has to close without asking (E5), and change the rule of `AGENTS.md` about what the core writes.
 - [x] Test a `blame.ignoreRevsFile` that leaves the repository, and one that is a pipe.
 - [x] Add a draft that names a file outside its project to the tests.
-- [ ] Add the new features to the session test.
+- [x] Add the new features to the session test.
 - [ ] Update `README.md`, which lists some of them as limits, and its pictures.
 
 **Exit when:** D5, L4, L5, E5 and N4 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
