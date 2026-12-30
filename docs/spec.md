@@ -307,7 +307,7 @@ Rules for finding a commit (H6):
 Rules for a file as it was in a commit (H7):
 
 - A diff of a commit or of a comparison has one more button next to View file, which still opens the file as it is now. The new one opens the version on the new side or, for a deleted file, the last one that was there.
-- The button is View version, only with an icon, and its hint has the hash. It opens a temporary tab, with the start of the hash after the name, as `main.rs at 1a2b3c4`, and the keyboard goes to it. The tab with the changes stays. For a deleted file, the hash is the one of the commit that still had it.
+- The button is View version, and its hint has the hash. It opens a temporary tab, with the start of the hash after the name, as `main.rs at 1a2b3c4`, and the keyboard goes to it. The tab with the changes stays. For a deleted file, the hash is the one of the commit that still had it.
 - It has colors, find in file and copying the path (N3), and does not follow the disk. It has no changed-line marks, and E1 does not apply (E4). Its blame is the one of that commit (L4). A line without a name in go to file is one of a file of the disk, so it finds nothing there, and the tab does not come back when the app opens again.
 - A Markdown document shows only its source, because its images and links would be the ones of now.
 - The limits of section 6 for large files, and the messages for binary files and unsupported encodings, are the same. A Git LFS file shows its pointer, because Git keeps only that. A symbolic link and a submodule do not have the button.
@@ -605,6 +605,8 @@ The prototype is the reference for behavior. Visuals and wording can still chang
 - **Footer:** diff summary, notices and "Read-only", which is the button to allow the editing of the file (E1).
 - **Themes:** light and dark. Follows the system by default.
 - **Notices in the main area:** folder not found, large file, binary file, file without permission, unsupported encoding and no open file each have a message. All of them offer a clear action, except the binary file and the unsupported encoding.
+- **Names of the buttons [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. History and View version, next to the path of a file, show their icon and their name. In a window without room for both, only the icons stay, with the name in the hint, before the path is cut.
+- **A button that is on [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. Blame, while it is on, has a border with a contrast of at least 3:1 with what is around it, in both themes. In version 0.12.0 only its background changes, with 1.23:1 in the light theme and 1.14:1 in the dark one, measured in the pictures of the README.
 - **No open file [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. The screen offers, as buttons with their shortcuts, going to a file and searching in the project, and showing the side panel when it is hidden. It speaks of the tree only when the tree is on the screen.
 - **Icon:** three folders, each inside the one before, in the accent color of the app. The source is `assets/icon.svg`. `assets/icon.icns` and `assets/icon.ico` are made from it and have to be made again when it changes.
 - **Languages:** English and Brazilian Portuguese. In the settings, each one has its own name, whatever the language on the screen. The terminal command, the installer of Windows and the messages that come from the system do not follow the choice.
