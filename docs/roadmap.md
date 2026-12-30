@@ -234,4 +234,4 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done, and waits for version 0.12.0. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

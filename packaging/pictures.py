@@ -247,8 +247,11 @@ def take(theme):
             tell("wait 700")
             tell("click role:tab label:History")
             until("role:listitem")
-            # The branches come first, then the commits, the message and the files.
-            tell("key tab tab tab down down down down")
+            # The commits come after the field that finds one, then the message and the files.
+            tell("click role:textinput label:'Find by message, author or hash'")
+            tell("type wave")
+            tell("wait 700")
+            tell("key tab down down")
             tell("wait 700")
             tell("key tab tab down enter")
             picture("history")
