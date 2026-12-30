@@ -64,7 +64,7 @@ The History panel lists the commits of a branch, with the message, the files and
 
 <picture>
   <source srcset="docs/images/history-dark.webp" media="(prefers-color-scheme: dark)">
-  <img src="docs/images/history-light.webp" alt="The list of commits, the message and the files of one of them, and the diff of a Rust file in that commit.">
+  <img src="docs/images/history-light.webp" alt="The commits found with the word wave, the message and the files of one of them, and the diff of a Rust file in that commit.">
 </picture>
 
 ### Know who wrote each line
