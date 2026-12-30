@@ -80,6 +80,7 @@ texts! {
     try_again: "Try again", "Tentar de novo";
     remove_project: "Remove from sidebar", "Remover da barra lateral";
     no_file: "No open file", "Nenhum arquivo aberto";
+    show_side: "Show side panel", "Mostrar o painel lateral";
     no_file_hint: "Choose a file in the tree.", "Escolha um arquivo na árvore.";
     open_anyway: "Open anyway", "Abrir mesmo assim";
     show_diff: "Show diff", "Mostrar o diff";

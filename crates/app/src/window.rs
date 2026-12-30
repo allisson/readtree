@@ -663,12 +663,36 @@ impl Main {
                 )
                 .child(div().min_w_0().truncate().child(text))
         });
-        let side = project.map(|_| {
+        let side = project.map(|project| {
+            let button = |id: &'static str, icon, name, action: &dyn Action, is_on: bool| {
+                let run = action.boxed_clone();
+                icon_button(id, icon, cx)
+                    .disabled(!is_on)
+                    .when(!is_on, |button| button.opacity(0.4))
+                    .tooltip_with_action(name, action, None)
+                    .on_click(move |_, window, cx| window.dispatch_action(run.boxed_clone(), cx))
+            };
+            let on = !self.in_settings;
+            let [back, forward] = [false, true].map(|forward| on && project.can_go(forward));
+            let (left, right) = (IconName::ArrowLeft, IconName::ArrowRight);
+            let side = IconName::PanelLeft;
             buttons("side-button").child(
-                icon_button("toggle-side", IconName::PanelLeft, cx)
-                    .disabled(self.in_settings)
-                    .tooltip_with_action(text::toggle_side(), &ToggleSide, None)
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSide), cx)),
+                h_flex()
+                    .child(button(
+                        "toggle-side",
+                        side,
+                        text::toggle_side(),
+                        &ToggleSide,
+                        on,
+                    ))
+                    .child(button("back", left, text::go_back(), &GoBack, back))
+                    .child(button(
+                        "forward",
+                        right,
+                        text::go_forward(),
+                        &GoForward,
+                        forward,
+                    )),
             )
         });
         let menu = project.map(|project| {
@@ -767,7 +791,7 @@ impl Main {
                     .on_click(cx.listener(|this, _, window, cx| this.switch_theme(window, cx))),
             );
         // With room, the field is in the middle. Without it, the branch needs the space.
-        let middle = window.viewport_size().width >= px(1000.);
+        let middle = window.viewport_size().width >= px(1130.);
         let right = h_flex()
             .flex_none()
             .when(middle, |right| right.flex_1())
@@ -1129,7 +1153,7 @@ impl Main {
 }
 
 /// The key of an action, drawn as in the rest of the app.
-fn shortcut(action: &dyn Action, window: &Window, cx: &App) -> Option<Kbd> {
+pub fn shortcut(action: &dyn Action, window: &Window, cx: &App) -> Option<Kbd> {
     Some(key_style(
         Kbd::global_binding_for_action(action, window)?,
         cx,

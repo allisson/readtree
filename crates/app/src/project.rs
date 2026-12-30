@@ -4,18 +4,24 @@ use crate::blame::LineCommits;
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::edit::{self, Editing, OnDisk};
-use crate::look::{icon_button, inner_ring, segments, sheet, text_button};
+use crate::look::{
+    icon_button, inner_ring, named_button, named_width, on_border, segments, sheet, sized,
+    text_button, text_width,
+};
 use crate::steps::{Spot, Step, Steps};
-use crate::window::{CloseProject, Main, NextChange, NextPanel, PreviousChange, PreviousPanel};
+use crate::window::{
+    CloseProject, CopyPath, GoToFile, Main, NextChange, NextPanel, PreviousChange, PreviousPanel,
+    SearchProject, ToggleSide, shortcut,
+};
 use crate::{
     changes::ChangesPanel, history::HistoryPanel, icons, language, outside, search::SearchPanel,
     settings, text,
 };
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, AsyncWindowContext, BackgroundExecutor, ClickEvent, Context, Entity,
-    FocusHandle, Focusable as _, HighlightStyle, KeyDownEvent, Pixels, Point, Role, ScrollHandle,
-    SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
+    Action, AnyElement, App, AsyncWindowContext, BackgroundExecutor, ClickEvent, Context, Entity,
+    FocusHandle, Focusable as _, FontWeight, HighlightStyle, KeyDownEvent, Pixels, Point, Role,
+    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
@@ -413,6 +419,8 @@ pub struct ProjectView {
     status_old: bool,
     side: Side,
     side_hidden: bool,
+    /// How wide the path above the file and the buttons with a name may be, all together.
+    bar_room: Pixels,
     shared: Shared,
     divider: FocusHandle,
     /// The project on the screen. Only this one watches the disk.
@@ -498,6 +506,7 @@ impl ProjectView {
             status_old: false,
             side: Side::Files,
             side_hidden: false,
+            bar_room: px(0.),
             shared,
             divider: cx.focus_handle().tab_stop(true),
             active: false,
@@ -1482,6 +1491,11 @@ impl ProjectView {
     fn is_front(&self, path: &RelPath, version: Version) -> bool {
         let front = self.tabs.get(self.front);
         front.is_some_and(|t| t.path == *path && t.version == version)
+    }
+
+    /// There is somewhere to go back or forward to.
+    pub fn can_go(&self, forward: bool) -> bool {
+        !self.is_missing() && self.steps.has(forward)
     }
 
     /// Goes back to the last place that the person left, or forward again.
@@ -2533,10 +2547,51 @@ impl ProjectView {
         message(title, body, cx).child(buttons)
     }
 
+    /// What to do without an open file.
+    fn no_file(&self, window: &Window, cx: &Context<Self>) -> gpui::Div {
+        let offer = |id: &'static str, name: &'static str, action: &dyn Action| {
+            let run = action.boxed_clone();
+            Button::new(id)
+                .ghost()
+                .w(px(300.))
+                .h(px(40.))
+                .px_3()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(cx.theme().border)
+                .accessibility_label(name)
+                .on_click(move |_, window, cx| window.dispatch_action(run.boxed_clone(), cx))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .text_size(px(13.5))
+                        .child(name)
+                        .children(shortcut(action, window, cx)),
+                )
+        };
+        let has_tree = self.side == Side::Files && !self.side_hidden;
+        let hint = if has_tree { text::no_file_hint() } else { "" };
+        message(text::no_file(), hint, cx).child(
+            v_flex()
+                .pt_3()
+                .gap_2()
+                .child(offer("offer-file", text::go_to_file(), &GoToFile))
+                .child(offer(
+                    "offer-search",
+                    text::search_project(),
+                    &SearchProject,
+                ))
+                .when(self.side_hidden, |offers| {
+                    offers.child(offer("offer-side", text::show_side(), &ToggleSide))
+                }),
+        )
+    }
+
     /// `roomy` when there is room for more than the text.
-    fn content(&self, roomy: bool, cx: &Context<Self>) -> gpui::Div {
+    fn content(&self, roomy: bool, window: &Window, cx: &Context<Self>) -> gpui::Div {
         let Some(tab) = self.tabs.get(self.front) else {
-            return message(text::no_file(), text::no_file_hint(), cx);
+            return self.no_file(window, cx);
         };
         let (name, settings) = (tab.path.name(), self.core.settings());
         let view = cx.weak_entity();
@@ -2781,6 +2836,7 @@ pub fn message(
     body: impl Into<SharedString>,
     cx: &App,
 ) -> gpui::Div {
+    let body = body.into();
     v_flex()
         .size_full()
         .items_center()
@@ -2789,11 +2845,9 @@ pub fn message(
         .px_6()
         .text_center()
         .child(div().text_lg().child(title.into()))
-        .child(
-            div()
-                .text_color(cx.theme().muted_foreground)
-                .child(body.into()),
-        )
+        .when(!body.is_empty(), |message| {
+            message.child(div().text_color(cx.theme().muted_foreground).child(body))
+        })
 }
 
 fn tab_size(settings: &Settings) -> TabSize {
@@ -3038,8 +3092,39 @@ impl Render for ProjectView {
             let folder = full.strip_suffix(&name).unwrap_or("");
             let folder = folder.trim_end_matches('/').to_string();
             let muted = cx.theme().muted_foreground;
+            let commit = self.diff().and_then(DiffView::commit);
+            // The names of the buttons go away before the path is cut.
+            let mut path_width =
+                text_width(&name, px(13.5), FontWeight::SEMIBOLD, window) + px(16.);
+            if roomy && !folder.is_empty() {
+                path_width +=
+                    text_width(&folder, px(13.5), FontWeight::NORMAL, window) + px(13. + 2. * 6.);
+            }
+            let history_width = named_width(text::history(), window);
+            let version_width = named_width(text::view_version(), window);
+            let mut wanted = path_width + px(6.) + history_width;
+            if commit.is_some() {
+                wanted += version_width;
+            }
+            let named = roomy && wanted <= self.bar_room;
+            let version_now = match (commit, named) {
+                (None, _) => px(0.),
+                (Some(_), true) => version_width,
+                (Some(_), false) => px(32.),
+            };
+            let this = view.clone();
+            let measure = sized(move |size, window, cx| {
+                let room = size.width + version_now;
+                if this.read(cx).bar_room != room {
+                    window.on_next_frame(move |_, cx| {
+                        this.update(cx, |this, cx| {
+                            this.bar_room = room;
+                            cx.notify();
+                        })
+                    });
+                }
+            });
             let path = h_flex()
-                .flex_1()
                 .min_w_0()
                 .gap_1p5()
                 .when(roomy && !folder.is_empty(), |path| {
@@ -3051,22 +3136,41 @@ impl Render for ProjectView {
                                 .text_color(muted),
                         )
                 })
-                .child(div().min_w_0().truncate().font_semibold().child(name))
+                .child(div().min_w_0().truncate().font_semibold().child(name));
+            let copy = Button::new("copy-path")
+                .ghost()
+                .flex_shrink(1.)
+                .min_w_0()
+                .h(px(32.))
+                .px_2()
+                .rounded(px(9.))
+                .accessibility_label(full.clone())
+                .tooltip_with_action(text::copy_path(), &CopyPath, None)
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(CopyPath), cx))
+                .child(path);
+            let path = h_flex()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .gap_1p5()
+                .child(measure)
+                .child(copy)
                 // Without Git there are no commits.
                 .children(self.head.is_some().then(|| {
                     let file = tab.path.clone();
                     let show = cx.listener(move |this, _, window, cx| {
                         this.show_history(file.clone(), window, cx)
                     });
-                    icon_button("file-history", icons::IconName::FileClock, cx)
-                        .flex_none()
+                    let icon = icons::IconName::FileClock;
+                    let width = named.then_some(history_width);
+                    named_button("file-history", icon, text::history(), width, cx)
                         .accessibility_label(text::file_history())
                         .tooltip(text::file_history())
                         .on_click(show)
                 }));
             h_flex()
                 .flex_none()
-                .pl_5()
+                .pl_3()
                 .pr_3()
                 .h(px(52.))
                 .gap(px(10.))
@@ -3135,14 +3239,14 @@ impl Render for ProjectView {
                     });
                     text_button("view-file", text::view_file(), cx).on_click(open)
                 }))
-                .children(self.diff().and_then(DiffView::commit).map(|commit| {
+                .children(commit.map(|commit| {
                     let path = tab.path.clone();
                     let open = cx.listener(move |this, _, window, cx| {
                         this.open_at(path.clone(), commit, window, cx)
                     });
-                    // With a text, there would be no room for the name of the file.
-                    icon_button("view-version", icons::IconName::GitCommitHorizontal, cx)
-                        .flex_none()
+                    let icon = icons::IconName::GitCommitHorizontal;
+                    let width = named.then_some(version_width);
+                    named_button("view-version", icon, text::view_version(), width, cx)
                         .accessibility_label(text::view_version())
                         .tooltip(text::view_version_hint(commit))
                         .on_click(open)
@@ -3157,7 +3261,9 @@ impl Render for ProjectView {
                     });
                     let button = text_button("blame", text::blame(), cx).toggled(is_on);
                     let behind = cx.theme().muted;
-                    let button = button.when(is_on, |b| b.bg(behind)).on_click(toggle);
+                    let around = on_border(cx.theme());
+                    let button = button.when(is_on, |b| b.bg(behind).border_color(around));
+                    let button = button.on_click(toggle);
                     bar.child(button.disabled(tab.is_unsaved()))
                 })
                 .when_some(
@@ -3202,7 +3308,7 @@ impl Render for ProjectView {
                     .mb_1p5()
                     .border_1()
                     .border_color(file_ring)
-                    .child(self.content(roomy, cx)),
+                    .child(self.content(roomy, window, cx)),
             );
         let content = sheet(cx).child(content);
         let side = match self.side {

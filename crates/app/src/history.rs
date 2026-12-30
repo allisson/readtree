@@ -3,11 +3,11 @@
 
 use crate::changes::{change_row, is_focused, row};
 use crate::icons::{self, IconName};
-use crate::look::{icon_button, inner_ring};
+use crate::look::{icon_button, inner_ring, sized};
 use crate::{project::ProjectView, text};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Role, ScrollHandle,
+    App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Role, ScrollHandle,
     ScrollStrategy, SharedString, Subscription, Task, WeakEntity, Window, div, point, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
@@ -49,6 +49,8 @@ pub struct HistoryPanel {
     /// The selected row.
     shown: Option<Row>,
     details: Option<Result<CommitDetails, Error>>,
+    /// Of the part below the commits, which takes its room from them.
+    details_height: Pixels,
     files: Entity<ListState<Files>>,
     message: FocusHandle,
     message_scroll: ScrollHandle,
@@ -221,6 +223,7 @@ impl HistoryPanel {
             commits,
             shown: None,
             details: None,
+            details_height: px(0.),
             files,
             message: cx.focus_handle().tab_stop(true),
             message_scroll: ScrollHandle::new(),
@@ -461,6 +464,7 @@ impl HistoryPanel {
         self.message_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
         let Some(row) = self.shown.clone() else {
+            self.details_height = px(0.);
             return;
         };
         let (core, project) = (self.core.clone(), self.id);
@@ -514,6 +518,13 @@ impl HistoryPanel {
             list.set_selected_index(at, window, cx);
             list.scroll_to_selected_item(window, cx);
         });
+    }
+
+    /// The commits have another height, and the selected one may be out of it.
+    fn set_details_height(&mut self, height: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        self.details_height = height;
+        self.commits
+            .update(cx, |list, cx| list.scroll_to_selected_item(window, cx));
     }
 
     /// The message may be longer than its place.
@@ -890,7 +901,18 @@ impl Render for HistoryPanel {
             )
             .children(below.map(|text| notice("older", text)))
             .children(self.shown.as_ref().map(|row| {
+                let panel = cx.entity();
                 self.details(row, window, cx)
+                    .relative()
+                    .child(sized(move |size, window, cx| {
+                        if panel.read(cx).details_height != size.height {
+                            window.on_next_frame(move |window, cx| {
+                                panel.update(cx, |panel, cx| {
+                                    panel.set_details_height(size.height, window, cx)
+                                })
+                            });
+                        }
+                    }))
                     .flex_none()
                     .h(relative(0.5))
                     .mt_2()

@@ -218,12 +218,12 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 It removes limits that the README lists, and shows on the screen what only had a shortcut. The behavior is in the spec: section 4.3 for the reading view, 4.6 and 4.8 for the history and the blame, 4.10 for the drafts, 4.11 for the navigation, and 8 for the screen without a file and the buttons.
 
 - [x] Write the behavior in the spec.
-- [ ] Add the buttons to go back and forward (N4).
-- [ ] Copy the path with a click in it (N3).
-- [ ] Keep the selected commit on the screen when its message opens.
-- [ ] Show what to do when no file is open.
-- [ ] Show the names of the History and View version buttons when there is room.
-- [ ] Mark the Blame button better while it is on, and add its border to the test of `colors.rs`.
+- [x] Add the buttons to go back and forward (N4).
+- [x] Copy the path with a click in it (N3).
+- [x] Keep the selected commit on the screen when its message opens.
+- [x] Show what to do when no file is open.
+- [x] Show the names of the History and View version buttons when there is room.
+- [x] Mark the Blame button better while it is on, and add its border to the test of `colors.rs`.
 - [ ] Find in the reading view (D5).
 - [ ] Show the blame from before a commit (L4).
 - [ ] Find out how Git chooses the line before an ignored commit, and only then skip those commits (L5). If matching Git costs too much, remove L5 from the spec.
@@ -257,4 +257,4 @@ It removes limits that the README lists, and shows on the screen what only had a
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 has its behavior in the spec, and nothing built yet. Phase 10 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 has its behavior in the spec, and what was hard to find on the screen is built. Phase 10 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

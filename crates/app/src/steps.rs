@@ -51,6 +51,14 @@ impl Steps {
         push(self.side(!forward), here);
     }
 
+    /// The place may not be there anymore, and then it is skipped.
+    pub fn has(&self, forward: bool) -> bool {
+        match forward {
+            true => !self.forward.is_empty(),
+            false => !self.back.is_empty(),
+        }
+    }
+
     fn side(&mut self, forward: bool) -> &mut Vec<Step> {
         match forward {
             true => &mut self.forward,
@@ -81,12 +89,14 @@ mod tests {
             },
         };
         let mut steps = Steps::default();
+        assert!(!steps.has(false) && !steps.has(true));
         for line in 0..=MAX_STEPS as u32 {
             steps.leave(step(line));
         }
         let last = steps.take(false).unwrap();
         assert!(last == step(100));
         steps.pass(false, step(200));
+        assert!(steps.has(false) && steps.has(true));
         assert!(steps.take(true).unwrap() == step(200));
         steps.pass(true, last);
         assert_eq!(steps.back.len(), MAX_STEPS);
