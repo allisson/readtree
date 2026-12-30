@@ -129,6 +129,10 @@ impl Document {
         self.state.read(cx).focus_handle().clone()
     }
 
+    pub fn state(&self) -> &Entity<TextViewState> {
+        &self.state
+    }
+
     /// Puts the new text without moving the page.
     pub fn set_text(&mut self, text: &str, cx: &mut App) {
         let now = self.state.read(cx).list_state().logical_scroll_top();

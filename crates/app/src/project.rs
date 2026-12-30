@@ -4,6 +4,7 @@ use crate::blame::LineCommits;
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::edit::{self, Editing, OnDisk};
+use crate::find::FindBar;
 use crate::look::{
     icon_button, inner_ring, named_button, named_width, on_border, segments, sheet, sized,
     text_button, text_width,
@@ -144,6 +145,8 @@ struct FileTab {
     document: Option<Document>,
     /// What the person chose in this tab. Without a choice, it follows the settings.
     reading: Option<bool>,
+    /// Since the first time that the person looked for something in the file.
+    find: Option<Entity<FindBar>>,
     /// Where to go when the file is on the screen.
     place: Option<Place>,
     /// The last one that the side panel asked for. Asking for it again keeps the tab.
@@ -196,6 +199,7 @@ impl FileTab {
             shown: Shown::Nothing,
             document: None,
             reading: None,
+            find: None,
             place: None,
             asked: None,
             spot: None,
@@ -969,11 +973,26 @@ impl ProjectView {
         self.files = Some(files);
     }
 
-    /// The reading view has no search, so this goes to the source.
     pub fn find_in_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_reading(false, window, cx);
-        if let Some(state) = self.text() {
-            state.update(cx, |state, cx| state.open_search(false, cx));
+        let Some(tab) = self.tabs.get_mut(self.front) else {
+            return;
+        };
+        let Shown::File(state, _) = &tab.shown else {
+            return;
+        };
+        let new = || cx.new(|cx| FindBar::new(state.clone(), window, cx));
+        let find = tab.find.get_or_insert_with(new).clone();
+        self.settle_find(window, cx);
+        find.update(cx, |find, cx| find.open(window, cx));
+        cx.notify();
+    }
+
+    /// Tells the search which view of the file is on the screen.
+    fn settle_find(&self, window: &mut Window, cx: &mut App) {
+        let find = self.tabs.get(self.front).and_then(|tab| tab.find.as_ref());
+        if let Some(find) = find {
+            let document = self.document().map(|document| document.state().clone());
+            find.update(cx, |find, cx| find.set_document(document, window, cx));
         }
     }
 
@@ -1379,6 +1398,7 @@ impl ProjectView {
             self.read_tab(self.front, None, false, window, cx);
         }
         self.use_settings(window, cx);
+        self.settle_find(window, cx);
         self.settle_spot(window, cx);
         if let Some(state) = self.text().cloned()
             && let Some(place) = self.tabs[self.front].place.take()
@@ -1931,7 +1951,6 @@ impl ProjectView {
                         .line_number(settings.line_numbers)
                         .soft_wrap(wrap)
                         .tab_size(tab_size(settings))
-                        .searchable(true)
                         // Only for when the person edits the file.
                         .replaceable(false)
                         .auto_close(false)
@@ -3291,6 +3310,11 @@ impl Render for ProjectView {
             .track_focus(&self.content)
             .when(!self.tabs.is_empty(), |c| c.child(self.tab_bar(cx)))
             .children(bar)
+            .children(
+                (self.tabs.get(self.front))
+                    .and_then(|tab| tab.find.clone())
+                    .filter(|find| find.read(cx).is_open()),
+            )
             .child(
                 div()
                     // In both, but Tab stays in the text that the person may edit.
