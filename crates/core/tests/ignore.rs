@@ -2,6 +2,9 @@
 //! One test in its own process, because it changes the environment.
 
 #[allow(dead_code)]
+#[path = "common/blame.rs"]
+mod blame;
+#[allow(dead_code)]
 mod common;
 
 use common::{TempDir, git, link, snapshot};
@@ -224,4 +227,23 @@ fn marks_what_git_ignores() {
     write(&plain, ".gitignore", "*.log\n");
     write(&plain, "a.log", "x\n");
     assert_eq!(marked(&plain)[1], BTreeSet::new());
+
+    // The person may keep the commits that the blame ignores outside the repository.
+    let dir = repository(&base.0, "blamed", &["--object-format=sha256"]);
+    for text in ["one two\n", "    one two\n"] {
+        write(&dir, "blamed.txt", text);
+        git(&dir, &["add", "blamed.txt"]);
+        git(&dir, &["commit", "-q", "-m", "One"]);
+    }
+    let last = String::from_utf8(git(&dir, &["rev-parse", "HEAD"])).unwrap();
+    write(&home, "commits", &last);
+    let core = Core::default();
+    let id = core.open_picked(&dir).unwrap();
+    let file = RelPath::root().follow("blamed.txt").unwrap().0;
+    let plain = blame::ours(&core, id, &file).unwrap().unwrap();
+    assert!(last.starts_with(&plain[0][..7]));
+    write(&home, "more.txt", "[blame]\nignoreRevsFile = ~/commits\n");
+    let ours = blame::ours(&core, id, &file).unwrap().unwrap();
+    assert_ne!(ours, plain);
+    assert_eq!(ours, blame::theirs(&dir, "blamed.txt"));
 }

@@ -4,8 +4,9 @@
 //! came from it, and one that no parent has is of the commit.
 
 use crate::Error;
+use crate::alike::Older;
 use crate::diff::{hunks, on_disk};
-use crate::git::{bytes_of, hash_kind, head_commit, read};
+use crate::git::{Ignored, bytes_of, hash_kind, head_commit, ignored_commits, local_config, read};
 use crate::history::{Commit, CommitId, Parsed, Stored, cuts, renamed_from};
 use crate::objects::Objects;
 use crate::path::RelPath;
@@ -65,6 +66,11 @@ pub struct Run {
 }
 
 impl Blame {
+    /// Whether a file with the commits to ignore could not be used, so some of them may be here.
+    pub fn misses_ignored(&self) -> bool {
+        self.source.ignored.is_partial
+    }
+
     /// How many lines the file has. The empty one after the last end of line does not count.
     pub fn lines(&self) -> usize {
         self.runs.last().map_or(0, |run| run.lines.end)
@@ -95,6 +101,7 @@ struct Source {
     tips: Vec<ObjectId>,
     content: ObjectId,
     file: RelPath,
+    ignored: Ignored,
 }
 
 /// Lines that may have come from a version of the file.
@@ -240,6 +247,7 @@ pub(crate) fn blame(
         tips,
         content,
         file: file.clone(),
+        ignored: ignored_commits(repo, &loaded.rules.opened.config),
     };
     if let Some(last) = last.filter(|last| last.source == source) {
         return Ok(Some(last));
@@ -278,7 +286,7 @@ pub(crate) fn blame(
         let changes = renames::changes(objects, deleted.collect(), vec![added]);
         Ok(changes.into_iter().find_map(|(_, _, from)| from))
     };
-    let (none, passed, _) = pass(&mut known, &version, all, &source.tips, old_name)?;
+    let (none, passed, _) = pass(&mut known, &version, all, &source.tips, None, old_name)?;
     let prefix = loaded.prefix.as_bstr();
     follow(known, prefix, none, passed, source, wanted).map(Some)
 }
@@ -306,6 +314,7 @@ pub(crate) fn at(
         tips: vec![commit.0],
         content: version.id,
         file: file.clone(),
+        ignored: ignored_commits(&stored.repo, &local_config(&stored.repo)?),
     };
     if let Some(last) = last.filter(|last| last.source == source) {
         return Ok(Some(last));
@@ -337,6 +346,9 @@ fn follow(
     wanted: &Weak<()>,
 ) -> Result<Arc<Blame>, Error> {
     let objects = known.objects;
+    // Git skips the ones that are not here, and so does this.
+    let ignored = source.ignored.ids.iter();
+    let ignored: HashSet<_> = ignored.filter_map(|id| objects.tagged(*id).ok()).collect();
     let mut found: Vec<_> = none.into_iter().map(|own| (own, None)).collect();
     let mut commits = vec![];
     // The newest one comes first, so that most commits get all their lines before their turn.
@@ -364,7 +376,9 @@ fn follow(
         let commit = known.commit(id)?;
         for (version, parts) in waiting.remove(&id).unwrap_or_default() {
             let old_name = |tree| renamed_from(objects, tree, commit.tree, version.path.as_bstr());
-            let (own, passed, old) = pass(&mut known, &version, parts, &commit.parents, old_name)?;
+            let ignored = ignored.contains(&id).then_some(wanted);
+            let parents = &commit.parents;
+            let (own, passed, old) = pass(&mut known, &version, parts, parents, ignored, old_name)?;
             todo.extend(passed);
             if own.is_empty() {
                 continue;
@@ -427,12 +441,14 @@ type Passed = Vec<(ObjectId, Version, Vec<Part>)>;
 
 /// Gives to each parent the lines that it also has. Returns the ones that no parent has, the others, and the
 /// name of the file in the first parent if it was there. `old_name` looks for the file in the folder of a
-/// parent that does not have it with the same name.
+/// parent that does not have it with the same name. For a commit to ignore, `ignored` says if someone still
+/// waits, and its own lines go to the ones that they are most alike.
 fn pass(
     known: &mut Known,
     version: &Version,
     mut parts: Vec<Part>,
     parents: &[ObjectId],
+    ignored: Option<&Weak<()>>,
     old_name: impl Fn(ObjectId) -> Result<Option<BString>, Error>,
 ) -> Result<(Own, Passed, Option<BString>), Error> {
     let trees = parents.iter().map(|id| Ok(known.commit(*id)?.tree));
@@ -464,7 +480,7 @@ fn pass(
             }
         }
     }
-    let mut passed = vec![];
+    let (mut passed, mut all_changes) = (vec![], vec![]);
     let (mut changes, mut last) = (vec![], usize::MAX);
     for (parent, old) in parents.iter().zip(found) {
         let Some(old) = old.filter(|_| !parts.is_empty()) else {
@@ -476,11 +492,22 @@ fn pass(
         let new_changes = hunks(&old_text, &new_text);
         (parts, went) = split(&parts, &new_changes);
         if first.as_ref().is_some_and(|(_, id)| *id == old.id) {
-            changes = new_changes;
+            changes = new_changes.clone();
             last = (old_text.lines_with_terminator().count()).saturating_sub(1);
         }
-        if !went.is_empty() {
-            passed.push((*parent, old, went));
+        passed.push((*parent, old, went));
+        all_changes.push(new_changes);
+    }
+    // Only after every parent had the lines that it also has.
+    if let Some(wanted) = ignored {
+        for ((_, old, went), changes) in passed.iter_mut().zip(&all_changes) {
+            if parts.is_empty() {
+                break;
+            }
+            let (new_text, old_text) = (known.text(version.id)?, known.text(old.id)?);
+            let more;
+            (parts, more) = guess(&parts, changes, &old_text, &new_text, wanted)?;
+            went.extend(more);
         }
     }
     let own = parts.into_iter().map(|part| {
@@ -533,6 +560,50 @@ fn split(parts: &[Part], changes: &[(Range<usize>, Range<usize>)]) -> (Vec<Part>
         }
     }
     (stay, went)
+}
+
+/// The lines that no older one became, and the other ones with their place in the old version. All of them are
+/// inside the changes.
+fn guess(
+    parts: &[Part],
+    changes: &[(Range<usize>, Range<usize>)],
+    old_text: &[u8],
+    new_text: &[u8],
+    wanted: &Weak<()>,
+) -> Result<(Vec<Part>, Vec<Part>), Error> {
+    let lines: Vec<_> = new_text.lines_with_terminator().collect();
+    let mut older = Older::new(old_text.lines_with_terminator());
+    let end = parts.iter().map(|part| part.here + part.count).max();
+    let needed = changes.iter().filter(|(_, new)| Some(new.start) < end);
+    let mut places = HashMap::new();
+    for (old, new) in needed {
+        let found = older.of_change(old.clone(), new.start, &lines[new.clone()], wanted)?;
+        places.extend(new.clone().zip(found));
+    }
+    let (mut stay, mut went) = (vec![], vec![]);
+    for part in parts {
+        for done in 0..part.count {
+            let (start, new) = (part.start + done, part.here + done);
+            let old = places.get(&new).copied().flatten();
+            let (list, here) = match old {
+                Some(old) => (&mut went, old),
+                None => (&mut stay, new),
+            };
+            match list.last_mut() {
+                Some(Part {
+                    start: s,
+                    here: h,
+                    count,
+                }) if (*s + *count, *h + *count) == (start, here) => *count += 1,
+                _ => list.push(Part {
+                    start,
+                    here,
+                    count: 1,
+                }),
+            }
+        }
+    }
+    Ok((stay, went))
 }
 
 #[cfg(test)]

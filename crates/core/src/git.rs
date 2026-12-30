@@ -12,7 +12,7 @@ use gix::config::{File, Source, file::Metadata, file::includes, file::init};
 use gix::glob::pattern::Case;
 use gix::ignore::{Search, search::Ignore};
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -540,6 +540,11 @@ pub(crate) fn file_of_person(
     if value.is_empty() {
         return Ok(None);
     }
+    place_of(repo, value, from_project).map(Some)
+}
+
+/// The path that a value of the configuration names. A relative one starts at the folder of the repository.
+fn place_of(repo: &Repo, value: gix::config::Path, from_project: bool) -> Result<PathBuf, Error> {
     let home = gix::path::env::home_dir();
     let file = value
         .interpolate(gix::config::path::interpolate::Context {
@@ -550,7 +555,92 @@ pub(crate) fn file_of_person(
     if from_project && is_remote(&file) {
         return Err(Error::Outside);
     }
-    Ok(Some(repo.workdir.join(file)))
+    Ok(repo.workdir.join(file))
+}
+
+/// The commits that `git blame` skips (docs/spec.md, L5).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ignored {
+    /// One may be a tag, which stands for its commit.
+    pub ids: HashSet<ObjectId>,
+    /// Some file with them could not be used.
+    pub is_partial: bool,
+}
+
+/// Reads the files that `blame.ignoreRevsFile` names, and the one that Git reads without it.
+pub(crate) fn ignored_commits(repo: &Repo, local_config: &File) -> Ignored {
+    const KEY: &str = "blame.ignoreRevsFile";
+    let mut ignored = Ignored::default();
+    let global = global_config(repo).unwrap_or_else(|_| {
+        ignored.is_partial = true;
+        File::default()
+    });
+    let mut files = vec![];
+    // Since version 2.98. Like Git, it does not follow a link here.
+    let first = repo.workdir.join(".git-blame-ignore-revs");
+    if fs::symlink_metadata(&first).is_ok_and(|m| m.is_file()) {
+        files.push((Ok(first), true, false));
+    }
+    for (config, from_project) in [(&global, false), (local_config, true)] {
+        for value in config.strings(KEY).unwrap_or_default() {
+            let value = gix::config::Path::from(value);
+            if value.is_empty() {
+                files.clear();
+                continue;
+            }
+            let is_optional = value.is_optional;
+            files.push((
+                place_of(repo, value, from_project),
+                from_project,
+                is_optional,
+            ));
+        }
+    }
+    let kind = hash_kind(local_config);
+    for (file, from_project, is_optional) in files {
+        match file.and_then(|file| ids_in(repo, &file, from_project, kind)) {
+            Ok(Some(ids)) => ignored.ids.extend(ids),
+            Ok(None) if is_optional => {}
+            _ => ignored.is_partial = true,
+        }
+    }
+    ignored
+}
+
+/// `None` when the file does not exist.
+fn ids_in(
+    repo: &Repo,
+    file: &Path,
+    from_project: bool,
+    kind: gix::hash::Kind,
+) -> Result<Option<Vec<ObjectId>>, Error> {
+    /// Some 25,000 commits.
+    const MAX_BYTES: usize = 1024 * 1024;
+    // The person may name any file, but one in the repository, as with a relative path, comes from the project.
+    if from_project || file.starts_with(&repo.workdir) {
+        let real = match local(file) {
+            Err(Error::NotFound | Error::NotAFolder) => return Ok(None),
+            real => real?,
+        };
+        if !real.starts_with(local(&repo.workdir)?) {
+            return Err(Error::Outside);
+        }
+    }
+    let Some(bytes) = read(file)? else {
+        return Ok(None);
+    };
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::TooLarge(bytes.len() as u64));
+    }
+    let lines = bytes.lines().map(|line| {
+        let end = line.find_byte(b'#').unwrap_or(line.len());
+        line[..end].trim()
+    });
+    let ids = lines.filter(|line| !line.is_empty()).map(|line| {
+        let id = ObjectId::from_hex(line).ok().filter(|id| id.kind() == kind);
+        id.ok_or_else(|| Error::Other("a line is not the hash of a commit".into()))
+    });
+    ids.collect::<Result<_, _>>().map(Some)
 }
 
 /// Where the installed Git keeps the system configuration, found from the place of its program. `gix` may

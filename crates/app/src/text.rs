@@ -183,6 +183,8 @@ texts! {
     view_commit: "View commit", "Ver commit";
     blame_before: "Blame before", "Autoria anterior";
     blame_before_hint: "Open the file as it was before this commit, with its blame", "Abrir o arquivo como era antes deste commit, com a autoria";
+    ignored_unread: "Could not read the commits to ignore", "Não foi possível ler a lista de commits a ignorar";
+    ignored_unread_hint: "A file that blame.ignoreRevsFile names, or .git-blame-ignore-revs, is missing, is outside the repository, is over 1 MB or has a line that is not a full hash", "Um arquivo indicado em blame.ignoreRevsFile, ou o .git-blame-ignore-revs, não existe, está fora do repositório, passa de 1 MB ou tem uma linha que não é um hash completo";
     not_committed: "Not committed yet", "Ainda sem commit";
     finding_commits: "Finding the commit of each line…", "Procurando o commit de cada linha…";
     no_lines: "The file is empty.", "O arquivo está vazio.";
