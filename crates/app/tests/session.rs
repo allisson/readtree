@@ -9,7 +9,7 @@
 mod common;
 mod driver;
 
-use common::{TempDir, build, snapshot};
+use common::{TempDir, build, git, snapshot};
 use driver::{APP, App, BACK, FORWARD, KEY, set_home, settings_file};
 use serde_json::Value;
 use std::fs::{self, File};
@@ -118,6 +118,11 @@ fn time_to_resize(app: &mut App) -> Duration {
 fn a_session_changes_nothing_and_connects_to_nothing() {
     let dir = TempDir::new("session");
     let project = build(&dir.0);
+    // Two tags to compare. The second one is of a commit that no branch has, which moves `main.rs`.
+    git(&project, &["tag", "v1"]);
+    let moved = ["commit-tree", "-p", "HEAD", "-m", "moved", "HEAD:src"];
+    let moved = String::from_utf8(git(&project, &moved)).unwrap();
+    git(&project, &["tag", "-a", "-m", "Two", "v2", moved.trim()]);
     let logs = TempDir::new("session-log");
     let before = snapshot(&dir.0);
     let home = TempDir::new("session-home");
@@ -364,6 +369,25 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     });
     app.tell("click role:button label:'Show all the commits'");
     app.until("find role:group id:history-file", Value::is_null);
+    // What one tag has that the other one does not.
+    app.tell("click role:tab label:History");
+    for tag in ["v2", "v1"] {
+        app.tell("key tab enter");
+        app.until(&format!("find role:listitem label:'{tag} (tag)'"), |e| {
+            !e.is_null()
+        });
+        app.tell(&format!("type {tag}"));
+        app.tell("wait 300");
+        app.tell("key enter");
+        app.tell("wait 300");
+    }
+    let deleted = "role:listitem label:'README.md, Deleted'";
+    app.until(&format!("find {deleted}"), |e| !e.is_null());
+    app.tell(&format!("click {deleted}"));
+    let readme = fs::read_to_string(project.join("README.md")).unwrap();
+    let lines = readme.lines().count();
+    let changed = format!("find role:group label:'0 lines added, {lines} removed'");
+    app.until(&changed, |e| !e.is_null());
     app.tell("click role:tab label:Files");
     app.until("find role:treeitem label:main.rs", |e| !e.is_null());
 
