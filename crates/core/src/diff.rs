@@ -54,6 +54,9 @@ pub struct FileDiff {
     pub not_text: Option<NotText>,
     /// The name of the old version, when it is another one.
     pub from: Option<RelPath>,
+    /// The commit that has the new version or, for a deleted file, the last one. [`text_at`] reads it.
+    /// `None` for a local change, a symbolic link and a submodule.
+    pub commit: Option<CommitId>,
 }
 
 /// A version that changed cannot be shown as text.
@@ -83,6 +86,11 @@ impl Side {
             size,
             content,
         }
+    }
+
+    /// Not a symbolic link, nor a submodule.
+    fn is_file(&self) -> bool {
+        self.mode != Mode::SYMLINK && self.mode != Mode::COMMIT
     }
 
     /// A large binary file has no content to compare.
@@ -119,6 +127,13 @@ pub(crate) fn diff(
     }
     let mode = |side: &Option<Side>| side.as_ref().map(|side| side.mode.bits());
     let (old_mode, new_mode) = (mode(&old), mode(&new));
+    let commit = match which {
+        _ if !new.as_ref().or(old.as_ref()).is_some_and(Side::is_file) => None,
+        Versions::Local(_) => None,
+        Versions::Commit(commit) if new.is_some() => Some(commit),
+        Versions::Commit(commit) => stored(root)?.parent_of(commit)?,
+        Versions::Between(from, to) => Some(if new.is_some() { to } else { from }),
+    };
     let size = |side: &Option<Side>| side.as_ref().map(|side| side.size);
     let (old_size, new_size) = (size(&old), size(&new));
     let is_same = matches!((&old, &new), (Some(old), Some(new)) if old.is_same(new));
@@ -151,7 +166,28 @@ pub(crate) fn diff(
         new_mode,
         not_text,
         from: from.cloned(),
+        commit,
     })
+}
+
+/// The text of a file as a commit has it, as `git show commit:file` writes it.
+pub(crate) fn text_at(
+    root: &Path,
+    commit: CommitId,
+    file: &RelPath,
+    large: bool,
+) -> Result<String, Error> {
+    let tree = |stored: &Stored| Ok((None, stored.objects.tree_of(&commit.0)?));
+    let (_, side) = in_trees(root, tree, file, limit(large))?;
+    let side = side.ok_or(Error::NotFound)?;
+    match side.is_file() {
+        true => decode(side.content),
+        false => Err(Error::NotAFile),
+    }
+}
+
+fn stored(root: &Path) -> Result<Stored, Error> {
+    Stored::of(root)?.ok_or(Error::NotFound)
 }
 
 /// The lines of the file on the disk, from zero, that are not in the index. An empty range is the place
@@ -163,7 +199,7 @@ pub(crate) fn changed_lines(
 ) -> Result<Vec<Range<usize>>, Error> {
     let (old, new) = versions(root, Group::Unstaged, file, limit(large))?;
     // The text on the screen is not the one of the link.
-    let Some(new) = new.filter(|new| new.mode != Mode::SYMLINK && new.mode != Mode::COMMIT) else {
+    let Some(new) = new.filter(Side::is_file) else {
         return Ok(vec![]);
     };
     let old = decode(old.map_or(vec![], |old| old.content))?;
@@ -180,7 +216,7 @@ fn in_trees(
     file: &RelPath,
     limit: u64,
 ) -> Result<(Option<Side>, Option<Side>), Error> {
-    let stored = Stored::of(root)?.ok_or(Error::NotFound)?;
+    let stored = stored(root)?;
     let mut path = stored.prefix.clone();
     path.extend_from_slice(&bytes_of(file.as_path())?);
     let (old, new) = trees(&stored)?;

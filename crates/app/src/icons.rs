@@ -18,6 +18,7 @@ icon_assets!(
         GitBranch,
         GitCompare,
         FileClock,
+        GitCommitHorizontal,
         Keyboard,
         Lock,
         Pencil,

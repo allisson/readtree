@@ -1,8 +1,8 @@
 //! Every text of the interface, in one place, in English and in Brazilian Portuguese (docs/spec.md, S3).
 
 use readtree_core::{
-    Branch, ChangeKind, Error, Group, Head, History, Language, MAX_EDITED_BYTES, MAX_FILE_BYTES,
-    MAX_HITS, NotText, Progress, RelPath, Status, Versions,
+    Branch, ChangeKind, CommitId, Error, Group, Head, History, Language, MAX_EDITED_BYTES,
+    MAX_FILE_BYTES, MAX_HITS, NotText, Progress, RelPath, Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -175,6 +175,7 @@ texts! {
     unified: "Unified", "Unificado";
     side_by_side: "Side by side", "Lado a lado";
     view_file: "View file", "Ver arquivo";
+    view_version: "View version", "Ver versão";
     view_changes: "View changes", "Ver alterações";
     /// The name of the command of Git that does the same.
     blame: "Blame", "Autoria";
@@ -578,6 +579,18 @@ pub fn changes_of(name: &str, versions: Versions) -> String {
         }
         _ => pick(format!("{name} (changes)"), format!("{name} (alterações)")),
     }
+}
+
+/// The name of a tab with the file as it was in a commit.
+pub fn at_commit(name: &str, id: CommitId) -> String {
+    pick(format!("{name} at {id}"), format!("{name} em {id}"))
+}
+
+pub fn view_version_hint(id: CommitId) -> String {
+    pick(
+        format!("View the file as it was in {id}"),
+        format!("Ver o arquivo como era em {id}"),
+    )
 }
 
 pub fn changed_lines(added: usize, removed: usize) -> String {
