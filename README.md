@@ -215,7 +215,7 @@ Editing beyond a small fix, a terminal, plugins, a language server and any Git c
 **The app**
 
 - Quitting from the Dock of macOS, or ending the session of the system, does not ask about text that you did not save, and loses it.
-- Tabs with a diff and the branches that you compare do not come back when the app opens again.
+- Tabs with a diff or with a file as it was in a commit, and the branches or tags that you compare, do not come back when the app opens again.
 - Only the project on the screen follows the disk. The others update when you go to them.
 - It does not tell you when there is a new version.
 - Shortcuts cannot be changed.
