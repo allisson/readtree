@@ -271,6 +271,17 @@ impl Core {
         diff::diff(&self.roots(id).0, which, file, from, large)
     }
 
+    /// Reads a file as a commit has it, as text. `large` says that the person agreed to open a large one.
+    pub fn read_at(
+        &self,
+        id: ProjectId,
+        commit: CommitId,
+        file: &RelPath,
+        large: bool,
+    ) -> Result<String, Error> {
+        diff::text_at(&self.roots(id).0, commit, file, large)
+    }
+
     /// The lines of a file, from zero, that are not in the index. An empty range is the place where lines
     /// went away. `large` says that the person agreed to open a large file.
     pub fn changed_lines(

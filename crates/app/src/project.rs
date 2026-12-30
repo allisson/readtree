@@ -36,8 +36,8 @@ use gpui_kit::component::{
     h_flex, v_flex,
 };
 use readtree_core::{
-    ChangeKind, Changes, Core, Entry, Error, Files, Group, Head, Kind, Line, Opened, ProjectId,
-    RelPath, Settings, Versions, Watch, conflict_lines,
+    ChangeKind, Changes, CommitId, Core, Entry, Error, Files, Group, Head, Kind, Line, Opened,
+    ProjectId, RelPath, Settings, Versions, Watch, conflict_lines,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -111,10 +111,20 @@ enum Shown {
     Problem(Error),
 }
 
+/// What a tab has of its file.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Version {
+    /// The file, as it is now.
+    Disk,
+    /// The file as it was in a commit.
+    At(CommitId),
+    /// The changes between two versions, and not the file.
+    Changes(Versions),
+}
+
 struct FileTab {
     path: RelPath,
-    /// The tab shows the changes between them, and not the file.
-    versions: Option<Versions>,
+    version: Version,
     /// The old name of the file, as the list of changes says.
     from: Option<RelPath>,
     /// The next file of the side panel takes its place. There is one at most.
@@ -169,10 +179,10 @@ struct FileTab {
 }
 
 impl FileTab {
-    fn new(path: RelPath, versions: Option<Versions>, settings: Settings) -> Self {
+    fn new(path: RelPath, version: Version, settings: Settings) -> Self {
         Self {
             path,
-            versions,
+            version,
             from: None,
             temporary: false,
             unread: true,
@@ -273,8 +283,8 @@ impl FileTab {
     /// What a commit has does not follow the disk.
     fn is_of_commit(&self) -> bool {
         matches!(
-            self.versions,
-            Some(Versions::Commit(_) | Versions::Between(..))
+            self.version,
+            Version::At(_) | Version::Changes(Versions::Commit(_) | Versions::Between(..))
         )
     }
 
@@ -455,7 +465,7 @@ impl ProjectView {
         let settings = core.settings();
         let tab = |(ix, path)| FileTab {
             temporary: temporary == Some(ix),
-            ..FileTab::new(path, None, settings.clone())
+            ..FileTab::new(path, Version::Disk, settings.clone())
         };
         let mut view = Self {
             core,
@@ -503,9 +513,9 @@ impl ProjectView {
 
     /// What to keep for the next time the app opens.
     ///
-    /// shortcut: without the tabs with changes, which may not exist by then. Keep them if someone misses them.
+    /// shortcut: without the tabs with changes or of a commit, which may not exist by then. Keep them if someone misses them.
     pub fn opened(&self) -> Opened {
-        let is_file = |t: &&FileTab| t.versions.is_none();
+        let is_file = |t: &&FileTab| t.version == Version::Disk;
         let files = self.tabs.iter().filter(is_file);
         let tabs: Vec<_> = files.clone().map(|t| t.path.clone()).collect();
         let before = self.tabs.iter().take(self.front).filter(is_file).count();
@@ -684,8 +694,8 @@ impl ProjectView {
                     let all = status.into_iter().flat_map(|s| &s.changes);
                     // One that is not in the list anymore keeps what it had.
                     for change in all.clone() {
-                        let versions = Some(Versions::Local(change.group));
-                        if let Some(ix) = this.find_tab(&change.path, versions) {
+                        let version = Version::Changes(Versions::Local(change.group));
+                        if let Some(ix) = this.find_tab(&change.path, version) {
                             this.tabs[ix].from = change.from.clone();
                         }
                     }
@@ -739,11 +749,13 @@ impl ProjectView {
         let Some(tab) = front.filter(|_| self.active) else {
             return;
         };
-        if let Some(versions) = tab.versions {
-            if tab.is_of_commit() && matches!(tab.shown, Shown::Diff(_)) {
+        match tab.version {
+            Version::Disk => {}
+            Version::At(_) => return,
+            Version::Changes(_) if tab.is_of_commit() && matches!(tab.shown, Shown::Diff(_)) => {
                 return;
             }
-            return self.compare_versions(versions, window, cx);
+            Version::Changes(versions) => return self.compare_versions(versions, window, cx),
         }
         // The disk does not have these lines. Saving compares them.
         if tab.is_unsaved() {
@@ -765,7 +777,7 @@ impl ProjectView {
             // View changes says what went wrong.
             let lines = lines.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
-                if let Some(ix) = this.find_tab(&path, None) {
+                if let Some(ix) = this.find_tab(&path, Version::Disk) {
                     this.tabs[ix].changed_lines = lines;
                     this.tabs[ix].mark_changes(cx);
                 }
@@ -801,7 +813,7 @@ impl ProjectView {
         blame.reading = cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, _| {
-                    let ix = this.find_tab(&path, None)?;
+                    let ix = this.find_tab(&path, Version::Disk)?;
                     let tab = &mut this.tabs[ix];
                     Some((tab.blame.as_mut()?.next()?, tab.large))
                 });
@@ -814,7 +826,7 @@ impl ProjectView {
                 let read = cx.background_spawn(async move { next.read(&core, id, &file, large) });
                 let read = read.await;
                 let _ = this.update(cx, |this, cx| {
-                    let ix = this.find_tab(&path, None);
+                    let ix = this.find_tab(&path, Version::Disk);
                     if let Some(blame) = ix.and_then(|ix| this.tabs[ix].blame.as_mut()) {
                         blame.set(read);
                         cx.notify();
@@ -878,7 +890,7 @@ impl ProjectView {
                     let tabs = after
                         .iter()
                         .chain(before)
-                        .filter(|t| !t.unread && t.versions.is_none());
+                        .filter(|t| !t.unread && t.version == Version::Disk);
                     let files: Vec<_> = tabs.map(|t| (t.path.clone(), t.large)).collect();
                     (folders, files)
                 }) else {
@@ -915,7 +927,7 @@ impl ProjectView {
                     let Some(read) = read.await else { continue };
                     let formatted = can_show(&file, &read, &background).await;
                     let updated = this.update_in(cx, |this, window, cx| {
-                        this.show(&file, read, formatted, window, cx)
+                        this.show(&file, Version::Disk, read, formatted, window, cx)
                     });
                     if updated.is_err() {
                         return;
@@ -1022,11 +1034,11 @@ impl ProjectView {
         }
     }
 
-    /// The file on the screen, also when it shows as a document.
+    /// The file on the screen, also when it shows as a document. Not one as it was in a commit.
     pub fn file(&self) -> Option<&RelPath> {
         let tab = self.tabs.get(self.front)?;
         let here = self.active && !self.is_missing() && matches!(tab.shown, Shown::File(..));
-        here.then_some(&tab.path)
+        (here && tab.version == Version::Disk).then_some(&tab.path)
     }
 
     /// The path of the tab on the screen, as go to file accepts it. The line is the one of the cursor, or the
@@ -1454,7 +1466,7 @@ impl ProjectView {
         };
         Some(Step {
             path: tab.path.clone(),
-            versions: tab.versions,
+            version: tab.version,
             spot,
         })
     }
@@ -1467,9 +1479,9 @@ impl ProjectView {
         self.going_back = Task::ready(());
     }
 
-    fn is_front(&self, path: &RelPath, versions: Option<Versions>) -> bool {
+    fn is_front(&self, path: &RelPath, version: Version) -> bool {
         let front = self.tabs.get(self.front);
-        front.is_some_and(|t| t.path == *path && t.versions == versions)
+        front.is_some_and(|t| t.path == *path && t.version == version)
     }
 
     /// Goes back to the last place that the person left, or forward again.
@@ -1485,11 +1497,11 @@ impl ProjectView {
             if self.here(cx).as_ref() == Some(&step) {
                 continue;
             }
-            if self.find_tab(&step.path, step.versions).is_some() {
+            if self.find_tab(&step.path, step.version).is_some() {
                 return self.go_to_step(forward, step, window, cx);
             }
-            // The two versions may not exist anymore.
-            if step.versions.is_some() {
+            // The versions may not exist anymore.
+            if step.version != Version::Disk {
                 continue;
             }
             let (core, id, path) = (self.core.clone(), self.id, step.path.clone());
@@ -1517,9 +1529,9 @@ impl ProjectView {
             self.steps.pass(forward, here);
         }
         self.keep_scroll(cx);
-        let ix = match self.find_tab(&step.path, step.versions) {
+        let ix = match self.find_tab(&step.path, step.version) {
             Some(ix) => ix,
-            None => self.tab_of(step.path, step.versions, &None, false),
+            None => self.tab_of(step.path, step.version, &None, false),
         };
         let tab = &mut self.tabs[ix];
         let in_document = matches!(step.spot, Spot::Document(_));
@@ -1586,7 +1598,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let jumps = match self.is_front(&path, None) {
+        let jumps = match self.is_front(&path, Version::Disk) {
             // A second click may come while the file opens.
             true => {
                 let tab = &self.tabs[self.front];
@@ -1597,7 +1609,7 @@ impl ProjectView {
         if jumps {
             self.leave_place(cx);
         }
-        let ix = self.tab_of(path, None, &place, focus);
+        let ix = self.tab_of(path, Version::Disk, &place, focus);
         // Or bringing it would read it too.
         self.tabs[ix].unread = false;
         if place.is_some() {
@@ -1609,16 +1621,15 @@ impl ProjectView {
         self.read_tab(ix, place, focus, window, cx);
     }
 
-    /// The tab of a file, or of its changes between two versions. It may be a new one: in the place of the temporary
-    /// one, or at the end.
+    /// The tab of a version of a file. It may be a new one: in the place of the temporary one, or at the end.
     fn tab_of(
         &mut self,
         path: RelPath,
-        versions: Option<Versions>,
+        version: Version,
         place: &Option<Place>,
         keep: bool,
     ) -> usize {
-        if let Some(ix) = self.find_tab(&path, versions) {
+        if let Some(ix) = self.find_tab(&path, version) {
             let tab = &mut self.tabs[ix];
             // The second click of a double one, or Enter again.
             let again = self.front == ix && tab.asked == *place;
@@ -1626,7 +1637,7 @@ impl ProjectView {
             tab.asked = place.clone();
             return ix;
         }
-        let mut tab = FileTab::new(path, versions, self.core.settings());
+        let mut tab = FileTab::new(path, version, self.core.settings());
         tab.in_conflict = !tab.is_of_commit() && self.conflicts.contains(&tab.path);
         tab.temporary = !keep;
         tab.asked = place.clone();
@@ -1642,9 +1653,9 @@ impl ProjectView {
         }
     }
 
-    fn find_tab(&self, path: &RelPath, versions: Option<Versions>) -> Option<usize> {
+    fn find_tab(&self, path: &RelPath, version: Version) -> Option<usize> {
         let mut tabs = self.tabs.iter();
-        tabs.position(|t| t.path == *path && t.versions == versions)
+        tabs.position(|t| t.path == *path && t.version == version)
     }
 
     /// Shows what changed in a file, which was `from` before if it has another name now. If its tab is already
@@ -1658,10 +1669,11 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_front(&path, Some(versions)) {
+        let version = Version::Changes(versions);
+        if !self.is_front(&path, version) {
             self.leave_place(cx);
         }
-        let ix = self.tab_of(path, Some(versions), &None, focus);
+        let ix = self.tab_of(path, version, &None, focus);
         self.tabs[ix].from = from;
         self.tabs[ix].unread = false;
         // This compares it too.
@@ -1669,6 +1681,23 @@ impl ProjectView {
         if focus {
             self.focus_content(window, cx);
         }
+    }
+
+    /// Shows a file as it was in a commit, from the changes on the screen. Their tab stays, and the keyboard goes
+    /// to the file.
+    fn open_at(
+        &mut self,
+        path: RelPath,
+        commit: CommitId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_place(cx);
+        self.tabs[self.front].temporary = false;
+        let ix = self.tab_of(path, Version::At(commit), &None, false);
+        // This reads it too.
+        self.bring(ix, window, cx);
+        self.focus_content(window, cx);
     }
 
     /// Compares the versions of the file on the screen. While it does, another call only makes it compare
@@ -1689,7 +1718,7 @@ impl ProjectView {
             let background = cx.background_executor().clone();
             loop {
                 let next = this.update(cx, |this, _| {
-                    let ix = this.find_tab(&path, Some(versions))?;
+                    let ix = this.find_tab(&path, Version::Changes(versions))?;
                     let tab = &mut this.tabs[ix];
                     std::mem::take(&mut tab.diff_old).then(|| (tab.from.clone(), tab.large))
                 });
@@ -1714,7 +1743,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.find_tab(path, Some(versions)) else {
+        let Some(ix) = self.find_tab(path, Version::Changes(versions)) else {
             return;
         };
         let lines = self.diff().and_then(|diff| diff.focus_handle(cx));
@@ -1782,20 +1811,25 @@ impl ProjectView {
     ) {
         self.tabs[ix].unread = false;
         let (core, project, large) = (self.core.clone(), self.id, self.tabs[ix].large);
-        let path = self.tabs[ix].path.clone();
+        let (path, version) = (self.tabs[ix].path.clone(), self.tabs[ix].version);
         let file = path.clone();
-        let read = cx
-            .background_executor()
-            .spawn(async move { core.read(project, &file, large) });
+        let read = cx.background_spawn(async move {
+            match version {
+                Version::At(commit) => core.read_at(project, commit, &file, large),
+                _ => core.read(project, &file, large),
+            }
+        });
         self.tabs[ix].opening = cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
-            let formatted = can_show(&path, &read, cx.background_executor()).await;
+            // The images and the links of a document would be the ones of now.
+            let formatted =
+                version == Version::Disk && can_show(&path, &read, cx.background_executor()).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some(ix) = this.find_tab(&path, None) else {
+                let Some(ix) = this.find_tab(&path, version) else {
                     return;
                 };
                 this.tabs[ix].place = place;
-                this.show(&path, read, formatted, window, cx);
+                this.show(&path, version, read, formatted, window, cx);
                 this.after_reading(ix, focus, window, cx);
             });
         });
@@ -1805,30 +1839,32 @@ impl ProjectView {
         let tab = &mut self.tabs[self.front];
         tab.large = true;
         let (path, place) = (tab.path.clone(), tab.place.take());
-        match tab.versions {
-            Some(versions) => {
+        match tab.version {
+            Version::Changes(versions) => {
                 let from = tab.from.clone();
                 self.open_diff(path, from, versions, true, window, cx)
             }
-            None => self.open_file(path, place, true, window, cx),
+            Version::Disk => self.open_file(path, place, true, window, cx),
+            Version::At(_) => self.read_tab(self.front, None, true, window, cx),
         }
     }
 
     fn show(
         &mut self,
         path: &RelPath,
+        version: Version,
         read: Result<String, Error>,
         formatted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ix = self.find_tab(path, None);
+        let ix = self.find_tab(path, version);
         if ix.is_some_and(|ix| self.tabs[ix].edit.is_some()) {
             // What to do depends on the bytes, and the person may have text that is not saved.
             self.check_disk(path, window, cx);
             return self.settle(window, cx);
         }
-        self.put(path, read, formatted, window, cx);
+        self.put(path, version, read, formatted, window, cx);
     }
 
     /// A file that already shows keeps its place and, after an error, its last content. `formatted` when
@@ -1836,13 +1872,14 @@ impl ProjectView {
     fn put(
         &mut self,
         path: &RelPath,
+        version: Version,
         read: Result<String, Error>,
         formatted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // The tab may have closed.
-        let Some(ix) = self.find_tab(path, None) else {
+        let Some(ix) = self.find_tab(path, version) else {
             return;
         };
         cx.notify();
@@ -1919,11 +1956,12 @@ impl ProjectView {
     /// Whether the person may edit the file on the screen. `None` when what shows is not a file.
     pub fn is_editing(&self) -> Option<bool> {
         let tab = self.tabs.get(self.front).filter(|_| !self.is_missing())?;
-        matches!(tab.shown, Shown::File(..)).then_some(tab.edit.is_some())
+        let is_file = tab.version == Version::Disk && matches!(tab.shown, Shown::File(..));
+        is_file.then_some(tab.edit.is_some())
     }
 
     pub fn is_unsaved(&self, path: &RelPath) -> bool {
-        let ix = self.find_tab(path, None);
+        let ix = self.find_tab(path, Version::Disk);
         ix.is_some_and(|ix| self.tabs[ix].is_unsaved())
     }
 
@@ -1962,7 +2000,7 @@ impl ProjectView {
             cx,
             move |window, cx| {
                 view.update(cx, |this, cx| {
-                    if let Some(ix) = this.find_tab(&path, None) {
+                    if let Some(ix) = this.find_tab(&path, Version::Disk) {
                         then(this, ix, window, cx);
                     }
                 })
@@ -1979,7 +2017,7 @@ impl ProjectView {
             let background = cx.background_executor().clone();
             let disk = edit::read(core, id, &path, &background).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some(ix) = this.find_tab(&path, None) else {
+                let Some(ix) = this.find_tab(&path, Version::Disk) else {
                     return;
                 };
                 match disk {
@@ -2009,7 +2047,14 @@ impl ProjectView {
         let hard_tabs = disk.text.lines().any(|line| line.starts_with('\t'));
         let path = self.tabs[ix].path.clone();
         // The screen may have an older version.
-        self.put(&path, Ok(disk.text), disk.formatted, window, cx);
+        self.put(
+            &path,
+            Version::Disk,
+            Ok(disk.text),
+            disk.formatted,
+            window,
+            cx,
+        );
         let tab = &mut self.tabs[ix];
         let Shown::File(state, _) = &tab.shown else {
             return;
@@ -2061,7 +2106,7 @@ impl ProjectView {
 
     /// After each change that the person makes, and after saving.
     fn on_edit(&mut self, path: &RelPath, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.find_tab(path, None) else {
+        let Some(ix) = self.find_tab(path, Version::Disk) else {
             return;
         };
         let tab = &mut self.tabs[ix];
@@ -2090,7 +2135,7 @@ impl ProjectView {
     /// Looks again at a file that the person may edit.
     fn check_disk(&mut self, path: &RelPath, window: &mut Window, cx: &mut Context<Self>) {
         let (core, id, file) = (self.core.clone(), self.id, path.clone());
-        let Some(ix) = self.find_tab(path, None) else {
+        let Some(ix) = self.find_tab(path, Version::Disk) else {
             return;
         };
         let Some(edit) = &mut self.tabs[ix].edit else {
@@ -2116,7 +2161,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.find_tab(path, None) else {
+        let Some(ix) = self.find_tab(path, Version::Disk) else {
             return;
         };
         let tab = &mut self.tabs[ix];
@@ -2150,7 +2195,14 @@ impl ProjectView {
             edit.allowed = Some(disk.allowed);
         }
         let path = self.tabs[ix].path.clone();
-        self.put(&path, Ok(disk.text), disk.formatted, window, cx);
+        self.put(
+            &path,
+            Version::Disk,
+            Ok(disk.text),
+            disk.formatted,
+            window,
+            cx,
+        );
         if ix == self.front {
             self.compare_front(window, cx);
         }
@@ -2199,7 +2251,7 @@ impl ProjectView {
         let background = cx.background_executor().clone();
         let (core, mut allowed, text) = loop {
             let start = this.update(cx, |this, cx| {
-                let ix = this.find_tab(path, None)?;
+                let ix = this.find_tab(path, Version::Disk)?;
                 let tab = &mut this.tabs[ix];
                 let (Shown::File(state, _), Some(edit)) = (&tab.shown, &mut tab.edit) else {
                     return None;
@@ -2227,7 +2279,7 @@ impl ProjectView {
         });
         let (allowed, text, saved) = saving.await;
         let _ = this.update_in(cx, |this, window, cx| {
-            let ix = this.find_tab(path, None);
+            let ix = this.find_tab(path, Version::Disk);
             let Some(edit) = ix.and_then(|ix| this.tabs[ix].edit.as_mut()) else {
                 return;
             };
@@ -2261,7 +2313,7 @@ impl ProjectView {
             let background = cx.background_executor().clone();
             let formatted = document::can_show(&path, &text, &background).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Some(ix) = this.find_tab(&path, None)
+                if let Some(ix) = this.find_tab(&path, Version::Disk)
                     && this.tabs[ix].edit.is_some()
                 {
                     this.set_document(ix, &text, formatted, cx);
@@ -2353,9 +2405,10 @@ impl ProjectView {
                 Some(folder) => text::file_in(name, folder),
                 None => name.clone(),
             };
-            let label = match tab.versions {
-                Some(versions) => text::changes_of(&label, versions),
-                None => label,
+            let label = match tab.version {
+                Version::Disk => label,
+                Version::At(commit) => text::at_commit(&label, commit),
+                Version::Changes(versions) => text::changes_of(&label, versions),
             };
             let (front, temporary) = (self.front == ix, tab.temporary);
             // Ctrl+W is the one for the keyboard, so Tab does not stop at each of these.
@@ -2491,7 +2544,7 @@ impl ProjectView {
             let _ = view.update(cx, |view, cx| view.follow(address, window, cx));
         };
         match &tab.shown {
-            _ if tab.in_conflict && tab.versions.is_some() => {
+            _ if tab.in_conflict && matches!(tab.version, Version::Changes(_)) => {
                 let path = tab.path.clone();
                 let open = cx.listener(move |this, _, window, cx| {
                     this.open_file(path.clone(), None, true, window, cx)
@@ -2556,7 +2609,9 @@ impl ProjectView {
                         ),
                     None => file
                         .when(
-                            tab.document.is_none() && document::is_markdown(&name),
+                            tab.version == Version::Disk
+                                && tab.document.is_none()
+                                && document::is_markdown(&name),
                             |file| {
                                 file.child(banner(
                                     Alert::info("only-source", text::only_source()),
@@ -2977,6 +3032,8 @@ impl Render for ProjectView {
         };
         let roomy = window.viewport_size().width - side >= px(700.);
         let bar = self.tabs.get(self.front).map(|tab| {
+            let is_file = tab.version == Version::Disk;
+            let has_blame = is_file && self.head.is_some() && self.text().is_some();
             let (name, full) = (tab.path.name(), tab.path.to_string());
             let folder = full.strip_suffix(&name).unwrap_or("");
             let folder = folder.trim_end_matches('/').to_string();
@@ -3078,8 +3135,20 @@ impl Render for ProjectView {
                     });
                     text_button("view-file", text::view_file(), cx).on_click(open)
                 }))
+                .children(self.diff().and_then(DiffView::commit).map(|commit| {
+                    let path = tab.path.clone();
+                    let open = cx.listener(move |this, _, window, cx| {
+                        this.open_at(path.clone(), commit, window, cx)
+                    });
+                    // With a text, there would be no room for the name of the file.
+                    icon_button("view-version", icons::IconName::GitCommitHorizontal, cx)
+                        .flex_none()
+                        .accessibility_label(text::view_version())
+                        .tooltip(text::view_version_hint(commit))
+                        .on_click(open)
+                }))
                 // The document has no lines, and without Git nobody knows who wrote them.
-                .when(self.head.is_some() && self.text().is_some(), |bar| {
+                .when(has_blame, |bar| {
                     let is_on = tab.blame.is_some();
                     let toggle = cx.listener(|this, _, window, cx| {
                         this.toggle_blame(cx);
@@ -3092,7 +3161,7 @@ impl Render for ProjectView {
                     bar.child(button.disabled(tab.is_unsaved()))
                 })
                 .when_some(
-                    (self.unstaged.get(&tab.path)).filter(|_| tab.versions.is_none()),
+                    (self.unstaged.get(&tab.path)).filter(|_| is_file),
                     |bar, from| {
                         let (path, from) = (tab.path.clone(), from.clone());
                         let open = cx.listener(move |this, _, window, cx| {

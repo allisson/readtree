@@ -1,10 +1,10 @@
 //! The places that the person left, to go back to them (docs/spec.md, N2).
 
-use crate::project::{Place, Top};
+use crate::project::{Place, Top, Version};
 use gpui::ListOffset;
 use gpui_kit::component::diff::DiffLinePosition;
 use gpui_kit::component::input::Position;
-use readtree_core::{RelPath, Versions};
+use readtree_core::RelPath;
 
 const MAX_STEPS: usize = 100;
 
@@ -12,7 +12,7 @@ const MAX_STEPS: usize = 100;
 #[derive(Clone, PartialEq)]
 pub struct Step {
     pub path: RelPath,
-    pub versions: Option<Versions>,
+    pub version: Version,
     pub spot: Spot,
 }
 
@@ -74,7 +74,7 @@ mod tests {
     fn keeps_the_last_places_and_forgets_the_ones_forward() {
         let step = |line| Step {
             path: RelPath::root(),
-            versions: None,
+            version: Version::Disk,
             spot: Spot::Text {
                 cursor: Position::new(line, 0),
                 top: Top::default(),

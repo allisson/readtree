@@ -370,6 +370,88 @@ fn a_file_has_its_own_history() {
 }
 
 #[test]
+fn a_file_shows_as_it_was_in_a_commit() {
+    let dir = TempDir::new("version");
+    let home = TempDir::new("version-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let commit = |message: &str| {
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", message]);
+        let hash = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+        String::from_utf8(hash).unwrap().trim().to_string()
+    };
+    fs::write(repo.join("gone.txt"), "gone\n").unwrap();
+    let first = commit("First");
+    fs::remove_file(repo.join("gone.txt")).unwrap();
+    fs::write(repo.join("main.rs"), "fn old() {}\n").unwrap();
+    fs::write(repo.join("note.md"), "# Old\n").unwrap();
+    let second = commit("Second");
+    fs::write(repo.join("main.rs"), "fn now() {}\n").unwrap();
+    let before = snapshot(&dir.0);
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 700");
+    let there = |e: &Value| !e.is_null();
+    let tab = |name: &str| format!("find role:tab label:'{name}'");
+    let editor = "find role:multilinetextinput";
+    app.tell("click role:tab label:History");
+    app.until("find role:listitem", there);
+    app.tell("click role:listitem nth=0");
+    let open = |app: &mut App, row: &str| {
+        let row = format!("role:listitem label:'{row}'");
+        app.until(&format!("find {row}"), there);
+        app.tell(&format!("click {row}"));
+        app.until("find role:button label:'View version'", there);
+        app.tell("wait 300");
+    };
+    open(&mut app, "main.rs, Added");
+    picture(&mut app, "version-button");
+    app.tell("click role:button label:'View version'");
+    app.until(&tab(&format!("main.rs at {second}")), there);
+    app.until(editor, |e| {
+        e["value"] == "fn old() {}\n" && e["focused"] == true
+    });
+    picture(&mut app, "version");
+    // It is only to read, and Git has nothing more to say about it.
+    app.tell(&format!("key {KEY}-e"));
+    app.tell("wait 500");
+    app.tell("type x");
+    app.tell("wait 300");
+    app.until(editor, |e| e["value"] == "fn old() {}\n");
+    for button in ["Blame", "View changes", "Read-only"] {
+        let found = app.tell(&format!("find role:button label:'{button}'"));
+        assert_eq!(found["count"], 0, "{button}");
+    }
+    // The changes that it came from are still there, and the next version takes its tab.
+    let changes = tab(&format!("main.rs ({second})"));
+    app.until(&changes, there);
+    // A document would have the images and the links of now.
+    open(&mut app, "note.md, Added");
+    app.tell("click role:button label:'View version'");
+    app.until(&tab(&format!("note.md at {second}")), there);
+    app.until(editor, |e| e["value"] == "# Old\n");
+    assert_eq!(app.tell("find role:tab label:Reading")["count"], 0);
+    // The last version of a deleted file is the one of the commit before.
+    open(&mut app, "gone.txt, Deleted");
+    assert_eq!(app.tell("find role:button label:'View file'")["count"], 0);
+    app.tell("click role:button label:'View version'");
+    app.until(&tab(&format!("gone.txt at {first}")), there);
+    app.until(editor, |e| e["value"] == "gone\n");
+    assert_eq!(before, snapshot(&dir.0));
+    // It does not follow the disk.
+    fs::write(repo.join("gone.txt"), "back\n").unwrap();
+    app.tell("wait 1500");
+    app.until(editor, |e| e["value"] == "gone\n");
+}
+
+#[test]
 fn a_folder_without_git_has_no_history() {
     let dir = TempDir::new("no-history");
     let home = TempDir::new("no-history-home");

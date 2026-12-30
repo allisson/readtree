@@ -203,9 +203,9 @@ The behavior is in the spec: section 4.11 for the navigation, and sections 4.6 a
 - [x] Choose a tag in a comparison (B5).
 - [x] Find a commit by its message, its author or its hash (H6).
 - [x] Show the history of a file (H5).
-- [ ] Show a file as it was in a commit (H7).
+- [x] Show a file as it was in a commit (H7).
 - [x] Add a file renamed on only one side of a merge, and the tags, to the test repositories.
-- [ ] Add the four to the session test. H5 and H6 are there.
+- [ ] Add the four to the session test. H5, H6 and H7 are there.
 - [x] Measure H6 in a repository with 100,000 commits.
 - [x] Measure H5 in a repository with 100,000 commits.
 - [ ] Update `README.md`, which says that some of them are missing.

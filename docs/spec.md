@@ -305,7 +305,8 @@ Rules for finding a commit (H6):
 Rules for a file as it was in a commit (H7):
 
 - A diff of a commit or of a comparison has one more button next to View file, which still opens the file as it is now. The new one opens the version on the new side or, for a deleted file, the last one that was there.
-- It opens in a temporary tab, with the start of the hash after the name. It has colors, find in file and copying the path (N3), and does not follow the disk. It has no blame and no changed-line marks, and E1 does not apply (E4).
+- The button is View version, only with an icon, and its hint has the hash. It opens a temporary tab, with the start of the hash after the name, as `main.rs at 1a2b3c4`, and the keyboard goes to it. The tab with the changes stays. For a deleted file, the hash is the one of the commit that still had it.
+- It has colors, find in file and copying the path (N3), and does not follow the disk. It has no blame and no changed-line marks, and E1 does not apply (E4). A line without a name in go to file is one of a file of the disk, so it finds nothing there, and the tab does not come back when the app opens again.
 - A Markdown document shows only its source, because its images and links would be the ones of now.
 - The limits of section 6 for large files, and the messages for binary files and unsupported encodings, are the same. A Git LFS file shows its pointer, because Git keeps only that. A symbolic link and a submodule do not have the button.
 
@@ -446,7 +447,7 @@ Rules for going back and forward (N2):
 - A place is the tab, with its cursor and its scroll position, and the view of a Markdown document. If the file changed meanwhile, it goes to the same line, or to the last one.
 - Each project has its own places, up to 100, and they do not come back when the app opens again. Going to another project is not a step, because Ctrl+1 to Ctrl+9 already do it.
 - Going to a new place after going back forgets the ones forward.
-- If the tab of a file was closed, the file opens again in the temporary tab, locked. A Changes tab that was closed, and a file that is not there anymore, are skipped.
+- If the tab of a file was closed, the file opens again in the temporary tab, locked. A Changes tab or a file as it was in a commit (H7) that was closed, and a file that is not there anymore, are skipped.
 - Going back never closes a tab, locks a file or touches text that was not saved (E3). With nowhere to go, the shortcut does nothing.
 
 Rules for copying the path (N3):

@@ -11,8 +11,8 @@ mod repos;
 
 use common::{TempDir, git, snapshot};
 use readtree_core::{
-    Change, ChangeKind, ChangedFile, Core, Error, Group, Head, Kind, NotText, ProjectId, Query,
-    RelPath, Versions,
+    Change, ChangeKind, ChangedFile, Core, Error, FileDiff, Group, Head, Kind, NotText, ProjectId,
+    Query, RelPath, Versions,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -256,6 +256,7 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
             }
             let ours = ours.unwrap();
             assert_eq!(ours.from, *from, "{name}");
+            check_version(core, id, repo, path, &ours);
             if ours.not_text.is_some() {
                 assert!(["not-text", "renames"].contains(&repo.name), "{name}");
                 continue;
@@ -277,6 +278,23 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
         }
     }
     commits.len()
+}
+
+/// Compares the version that opens from a diff with the one of `git show`.
+fn check_version(core: &Core, id: ProjectId, repo: &repos::Repo, path: &RelPath, diff: &FileDiff) {
+    let name = format!("{}: {path}", repo.name);
+    let is_file = |mode: u32| mode >> 12 == 0o10;
+    let Some(commit) = diff.commit else {
+        assert!(!is_file(diff.new_mode.or(diff.old_mode).unwrap()), "{name}");
+        return;
+    };
+    let theirs = git(&repo.folder, &["show", &format!("{commit}:./{path}")]);
+    let ours = core.read_at(id, commit, path, false);
+    match String::from_utf8(theirs) {
+        Ok(text) if !text.contains('\0') => assert_eq!(ours, Ok(text), "{name}"),
+        Ok(_) => assert_eq!(ours, Err(Error::Binary), "{name}"),
+        Err(_) => assert_eq!(ours, Err(Error::UnsupportedEncoding), "{name}"),
+    }
 }
 
 /// Compares the commits of every file that the repository ever had with the real Git. Returns how many had one.
@@ -497,6 +515,7 @@ fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
             for ChangedFile { path, from, .. } in files {
                 let versions = Versions::Between(fork.from, fork.to);
                 let ours = core.diff(id, versions, path, from.as_ref(), false).unwrap();
+                check_version(core, id, repo, path, &ours);
                 let path = path.to_string();
                 let inside = format!(":(exclude){path}/*");
                 let from = from.as_ref().map(|from| from.to_string());

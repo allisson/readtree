@@ -351,7 +351,18 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| !e.is_null());
     app.tell("key down");
     app.until("find role:group id:message", |e| e["label"] == "first");
-    app.tell("key shift-tab shift-tab enter");
+    // One of its commits has the file as it was.
+    app.until("find role:listitem label:'src/main.rs, Added'", |e| {
+        !e.is_null()
+    });
+    app.tell("click role:listitem label:'src/main.rs, Added'");
+    app.until("find role:button label:'View version'", |e| !e.is_null());
+    app.tell("click role:button label:'View version'");
+    app.until(editor, |e| {
+        let text = e["value"].as_str().unwrap_or_default();
+        text.starts_with("fn main") && !text.contains("changed")
+    });
+    app.tell("click role:button label:'Show all the commits'");
     app.until("find role:group id:history-file", Value::is_null);
     app.tell("click role:tab label:Files");
     app.until("find role:treeitem label:main.rs", |e| !e.is_null());

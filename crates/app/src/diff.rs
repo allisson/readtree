@@ -10,7 +10,7 @@ use gpui_kit::component::diff::{
     DiffState,
 };
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use readtree_core::{Core, Error, NotText, ProjectId, RelPath, Settings, Versions};
+use readtree_core::{CommitId, Core, Error, NotText, ProjectId, RelPath, Settings, Versions};
 use std::sync::Arc;
 
 /// The mode that Git gives to a submodule.
@@ -23,6 +23,7 @@ pub struct Compared {
     new_mode: Option<u32>,
     not_text: Option<NotText>,
     from: Option<RelPath>,
+    commit: Option<CommitId>,
     /// It does not wrap, like a file with such a line.
     long_line: bool,
     /// How many lines come before the first change.
@@ -73,6 +74,7 @@ pub async fn compare(
             new_mode: diff.new_mode,
             not_text: diff.not_text,
             from: diff.from,
+            commit: diff.commit,
             long_line: project::has_long_line(&diff.patch),
         })
     };
@@ -141,6 +143,11 @@ impl DiffView {
     /// The file is still there, and can open.
     pub fn has_file(&self) -> bool {
         self.now.new_mode.is_some_and(|mode| mode != SUBMODULE)
+    }
+
+    /// The commit that has the version to open, which may be the last one of a deleted file.
+    pub fn commit(&self) -> Option<CommitId> {
+        self.now.commit
     }
 
     pub fn is_split(&self, cx: &App) -> bool {

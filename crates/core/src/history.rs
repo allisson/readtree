@@ -230,6 +230,12 @@ impl Stored {
         Ok((old.transpose()?, commit.tree))
     }
 
+    /// The first one. The first commit has none, and neither does one where a shallow clone was cut.
+    pub fn parent_of(&self, commit: CommitId) -> Result<Option<CommitId>, Error> {
+        let commit = Parsed::of(&self.objects, &commit.0, &cuts(&self.repo)?)?;
+        Ok(commit.parents.first().copied().map(CommitId))
+    }
+
     pub fn trees_between(
         &self,
         from: CommitId,
