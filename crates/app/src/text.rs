@@ -181,6 +181,8 @@ texts! {
     /// The name of the command of Git that does the same.
     blame: "Blame", "Autoria";
     view_commit: "View commit", "Ver commit";
+    blame_before: "Blame before", "Autoria anterior";
+    blame_before_hint: "Open the file as it was before this commit, with its blame", "Abrir o arquivo como era antes deste commit, com a autoria";
     not_committed: "Not committed yet", "Ainda sem commit";
     finding_commits: "Finding the commit of each line…", "Procurando o commit de cada linha…";
     no_lines: "The file is empty.", "O arquivo está vazio.";

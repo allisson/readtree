@@ -366,10 +366,10 @@ The rules below are **[Proposed]**:
 
 Rules for the blame from before a commit (L4) **[Proposed]**, decided on December 30, 2026, for phase 9 of the roadmap:
 
-- The bar has one more button, next to View commit. It opens the file as it was in the first parent of that commit, in a tab as the one of H7, with the blame on. The cursor goes to the line that was in the same place, or to the closest one.
+- The bar has one more button, Blame before, next to View commit. It opens the file as it was in the first parent of that commit, in a tab as the one of H7, with the blame on. The cursor goes to the line that was in the same place, or to the closest one. The tab on the screen stays, also when it was a temporary one.
 - The same button is there too, so the person can go further back. Going back (N2) returns to the line where they were.
 - It follows a renamed file, with the name that the parent had.
-- The button is disabled when there is nothing before: the commit added the file, the file was outside the opened folder, or the line was not committed yet. In a shallow or partial clone, a parent that is missing locally says so, and nothing is downloaded.
+- The button is disabled when there is nothing before: the commit added the file, the file was outside the opened folder in the parent, or the line was not committed yet. In a shallow clone, the lines from before the cut have the button, because the commit still names its parent, and the tab says that it is missing locally. Nothing is downloaded.
 - Every tab of H7 has the Blame button, off at first, except the ones opened from here. The commit of the tab does not change, so this blame does not follow the disk.
 
 Rules for the commits to ignore (L5) **[Proposed]**, decided on December 30, 2026, for phase 9 of the roadmap:

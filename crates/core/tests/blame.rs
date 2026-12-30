@@ -137,6 +137,7 @@ fn a_long_history_is_the_one_of_git() {
             commits.sort();
             commits.dedup();
             assert!(commits.len() > 5, "only {commits:?}");
+            assert!(blame::check_before(&core, id, &folder, &file) > 5);
         }
     }
     assert_eq!(before, snapshot(&dir));
@@ -146,5 +147,54 @@ fn a_long_history_is_the_one_of_git() {
     let id = core.open_picked(&dir).unwrap();
     let file = RelPath::root().follow("src/last.txt").unwrap().0;
     let wanted = Arc::downgrade(&Arc::new(()));
-    assert!(core.blame(id, &file, false, None, &wanted).is_err());
+    assert!(core.blame(id, &file, None, false, None, &wanted).is_err());
+}
+
+#[test]
+fn a_line_has_a_place_before_its_commit() {
+    let base = TempDir::new("before");
+    let dir = &base.0;
+    git(dir, &["init", "-q", "-b", "main"]);
+    git(dir, &["config", "core.autocrlf", "false"]);
+    let file = |name: &str| RelPath::root().follow(name).unwrap().0;
+    let write = |name: &str, text: &str, date| {
+        // Long lines, so that most of the renamed file is still the same.
+        let text: String = (text.lines())
+            .map(|line| format!("{}\n", line.repeat(if line.len() == 1 { 40 } else { 1 })))
+            .collect();
+        fs::write(dir.join(name), text).unwrap();
+        git(dir, &["add", "-A"]);
+        commit(dir, date, &["commit", "-q", "-m", "One"]);
+    };
+    write("old.txt", "a\nb\nc\nd\ne\nf\ng\nh\n", 0);
+    git(dir, &["mv", "old.txt", "new.txt"]);
+    // Two lines take the place of one, one of two, and others are only new, also after the last one.
+    write("new.txt", "a\nB1\nB2\nc\nDE\nf\nnew\ng\nh\nend\nend\n", 10);
+    let core = Core::default();
+    let id = core.open_picked(dir).unwrap();
+    let blame = blame::read(&core, id, &file("new.txt"), None);
+    let blame = blame.unwrap().unwrap();
+    let places = (0..11).map(|line| {
+        let (_, name, line) = blame.before(line)?;
+        assert_eq!(*name, file("old.txt"));
+        Some(line)
+    });
+    let new = |line| Some(line);
+    assert_eq!(
+        Vec::from_iter(places),
+        [
+            None,
+            new(1),
+            new(1),
+            None,
+            new(3),
+            None,
+            new(6),
+            None,
+            None,
+            new(7),
+            new(7)
+        ]
+    );
+    assert_eq!(blame.before(11), None);
 }

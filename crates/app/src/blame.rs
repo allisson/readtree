@@ -1,8 +1,8 @@
 //! Who wrote each line of the file on the screen, next to the lines, and the commit of the line with the cursor
 //! (docs/spec.md, section 4.8).
 
-use crate::look::text_button;
-use crate::project::ProjectView;
+use crate::look::{text_button, text_button_if};
+use crate::project::{Place, ProjectView};
 use crate::text;
 use gpui::prelude::*;
 use gpui::{
@@ -13,7 +13,9 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::input::{EditorState, RopeExt as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex};
-use readtree_core::{Blame, BlamedCommit, Commit, Core, Error, ProjectId, RelPath, Versions};
+use readtree_core::{
+    Blame, BlamedCommit, Commit, CommitId, Core, Error, Line, ProjectId, RelPath, Versions,
+};
 use std::sync::{Arc, Weak};
 
 const WIDTH: Pixels = px(220.);
@@ -142,6 +144,22 @@ impl LineCommits {
             });
             Some(text_button("view-commit", text::view_commit(), cx).on_click(open))
         });
+        // The empty line at the end goes with the one before here too.
+        let before = blame.and_then(|blame| {
+            let last = blame.lines().checked_sub(1)?;
+            let (commit, path, line) = blame.before(line.min(last))?;
+            Some((commit, path.clone(), line as u32))
+        });
+        let has_before = before.is_some();
+        let go_before = cx.listener(move |this, _, window, cx| {
+            if let Some((commit, path, line)) = before.clone() {
+                let place = Place::Line(Line { line, column: 0 });
+                this.open_before(path, commit, place, window, cx)
+            }
+        });
+        let go_before = text_button_if(has_before, "blame-before", text::blame_before(), cx)
+            .tooltip(text::blame_before_hint())
+            .on_click(go_before);
         let theme = cx.theme();
         h_flex()
             .id("line-commit")
@@ -149,7 +167,7 @@ impl LineCommits {
             .role(Role::Group)
             .aria_label(label)
             .flex_none()
-            // The same with and without the button, so that the text does not move.
+            // The same with and without View commit, so that the text does not move.
             .h(px(46.))
             .pl_5()
             .pr_3()
@@ -169,6 +187,7 @@ impl LineCommits {
                     })),
             )
             .children(open)
+            .child(go_before)
     }
 }
 
@@ -184,8 +203,15 @@ pub struct Next {
 
 impl Next {
     /// It takes time in a long history.
-    pub fn read(self, core: &Core, id: ProjectId, file: &RelPath, large: bool) -> Read {
-        core.blame(id, file, large, self.last, &self.wanted)
+    pub fn read(
+        self,
+        core: &Core,
+        id: ProjectId,
+        file: &RelPath,
+        at: Option<CommitId>,
+        large: bool,
+    ) -> Read {
+        core.blame(id, file, at, large, self.last, &self.wanted)
     }
 }
 

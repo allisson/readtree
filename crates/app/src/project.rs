@@ -7,7 +7,7 @@ use crate::edit::{self, Editing, OnDisk};
 use crate::find::FindBar;
 use crate::look::{
     icon_button, inner_ring, named_button, named_width, on_border, segments, sheet, sized,
-    text_button, text_width,
+    text_button, text_button_if, text_width,
 };
 use crate::steps::{Spot, Step, Steps};
 use crate::window::{
@@ -39,8 +39,7 @@ use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_pane
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, Theme,
-    h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
 };
 use readtree_core::{
     ChangeKind, Changes, CommitId, Core, Entry, Error, Files, Group, Head, Kind, Line, Opened,
@@ -764,7 +763,8 @@ impl ProjectView {
         };
         match tab.version {
             Version::Disk => {}
-            Version::At(_) => return,
+            // Only the first time does this take long.
+            Version::At(_) => return self.read_blame(cx),
             Version::Changes(_) if tab.is_of_commit() && matches!(tab.shown, Shown::Diff(_)) => {
                 return;
             }
@@ -823,10 +823,15 @@ impl ProjectView {
             return;
         }
         let (core, id, path) = (self.core.clone(), self.id, tab.path.clone());
+        let version = tab.version;
+        let at = match version {
+            Version::At(commit) => Some(commit),
+            _ => None,
+        };
         blame.reading = cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, _| {
-                    let ix = this.find_tab(&path, Version::Disk)?;
+                    let ix = this.find_tab(&path, version)?;
                     let tab = &mut this.tabs[ix];
                     Some((tab.blame.as_mut()?.next()?, tab.large))
                 });
@@ -836,10 +841,11 @@ impl ProjectView {
                     return;
                 };
                 let (core, file) = (core.clone(), path.clone());
-                let read = cx.background_spawn(async move { next.read(&core, id, &file, large) });
+                let read =
+                    cx.background_spawn(async move { next.read(&core, id, &file, at, large) });
                 let read = read.await;
                 let _ = this.update(cx, |this, cx| {
-                    let ix = this.find_tab(&path, Version::Disk);
+                    let ix = this.find_tab(&path, version);
                     if let Some(blame) = ix.and_then(|ix| this.tabs[ix].blame.as_mut()) {
                         blame.set(read);
                         cx.notify();
@@ -1734,6 +1740,29 @@ impl ProjectView {
         self.focus_content(window, cx);
     }
 
+    /// Shows a file as it was before the commit of a line, with who wrote each line by then. The tab on the screen
+    /// stays, so that the person can go back to it.
+    pub fn open_before(
+        &mut self,
+        path: RelPath,
+        commit: CommitId,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_place(cx);
+        self.tabs[self.front].temporary = false;
+        let place = Some(place);
+        let ix = self.tab_of(path, Version::At(commit), &place, false);
+        let tab = &mut self.tabs[ix];
+        tab.blame.get_or_insert_with(LineCommits::new);
+        tab.spot = None;
+        // Or bringing it would read it too.
+        tab.unread = false;
+        self.bring(ix, window, cx);
+        self.read_tab(ix, place, true, window, cx);
+    }
+
     /// Compares the versions of the file on the screen. While it does, another call only makes it compare
     /// them again, or a program that writes all the time would never let it finish.
     fn compare_versions(
@@ -1879,7 +1908,7 @@ impl ProjectView {
                 self.open_diff(path, from, versions, true, window, cx)
             }
             Version::Disk => self.open_file(path, place, true, window, cx),
-            Version::At(_) => self.read_tab(self.front, None, true, window, cx),
+            Version::At(_) => self.read_tab(self.front, place, true, window, cx),
         }
     }
 
@@ -3106,7 +3135,7 @@ impl Render for ProjectView {
         let roomy = window.viewport_size().width - side >= px(700.);
         let bar = self.tabs.get(self.front).map(|tab| {
             let is_file = tab.version == Version::Disk;
-            let has_blame = is_file && self.head.is_some() && self.text().is_some();
+            let has_blame = self.head.is_some() && self.text().is_some();
             let (name, full) = (tab.path.name(), tab.path.to_string());
             let folder = full.strip_suffix(&name).unwrap_or("");
             let folder = folder.trim_end_matches('/').to_string();
@@ -3278,12 +3307,13 @@ impl Render for ProjectView {
                         // The arrows go through the lines.
                         this.focus_content(window, cx);
                     });
-                    let button = text_button("blame", text::blame(), cx).toggled(is_on);
+                    let can = !tab.is_unsaved();
+                    let button = text_button_if(can, "blame", text::blame(), cx).toggled(is_on);
                     let behind = cx.theme().muted;
                     let around = on_border(cx.theme());
                     let button = button.when(is_on, |b| b.bg(behind).border_color(around));
                     let button = button.on_click(toggle);
-                    bar.child(button.disabled(tab.is_unsaved()))
+                    bar.child(button)
                 })
                 .when_some(
                     (self.unstaged.get(&tab.path)).filter(|_| is_file),

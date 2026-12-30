@@ -203,7 +203,7 @@ impl History {
 
 /// What Git keeps of the repository of a project.
 pub(crate) struct Stored {
-    repo: Repo,
+    pub repo: Repo,
     pub objects: Objects,
     /// Where the project is in the repository. Empty, or ends with `/`.
     pub prefix: BString,
