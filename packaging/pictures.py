@@ -232,12 +232,14 @@ def take(theme):
             picture("search")
             tell("click role:button label:Blame")
             until("id:line-commit")
+            # The first commit has nothing before it, so its Blame before button is off.
+            tell("key up")
             picture("blame")
             tell("click role:button label:Blame")
             # A new line above the last field of the struct. Closing the tab discards it.
             tell("key cmd-e")
             until("role:button label:Editing")
-            tell("key up up up up up end enter")
+            tell("key up up up up end enter")
             tell("type '/// In degrees.'")
             picture("edit")
             tell("key cmd-w")

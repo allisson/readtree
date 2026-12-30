@@ -28,9 +28,31 @@ Look at the [known limits](README.md#limits) first.
 - **A fix or a better text:** send the pull request.
 - **A new feature, a new dependency or a change in how something works:** open an issue first, so you do not write code that will be declined.
 
+## Build it
+
+It needs Rust 1.100.1 or later. On Linux, also the packages listed in [ci.yml](.github/workflows/ci.yml).
+
+```sh
+cargo build --release
+target/release/readtree path/to/folder
+```
+
+`readtree` starts `readtree-app`, so the two executables have to stay in the same folder. `cargo run --release -- path/to/folder` runs the app itself, without the `readtree` command.
+
+## Where things are
+
+| Folder | What it has |
+| --- | --- |
+| `crates/core` | Everything that reads the disk. No interface, and it writes only the app's own files and the file that you allow |
+| `crates/app` | The interface, with GPUI. A test fails if it uses the disk, the network or other programs. The terminal command is in `command` |
+| `assets` | The icon |
+| `packaging` | The scripts that make the installers and the pictures of the README, and the one that measures the app |
+| `docs` | Specification, roadmap, measurements, prototype and the pictures of the README |
+| `spikes` | Throwaway code from phase 0 |
+
 ## Make the change
 
-1. Build the app, as in the [README](README.md#build-it).
+1. [Build the app](#build-it).
 2. Read the part of the [specification](docs/spec.md) about your change. If the code and the specification disagree, ask in an issue.
 3. Read [AGENTS.md](AGENTS.md). It is written for coding agents, but its rules are the rules for everyone: what the app can never do, where texts and colors go, and where to add a test.
 4. Work in a branch, and add a test that fails without your change.
@@ -42,7 +64,7 @@ Look at the [known limits](README.md#limits) first.
    cargo test --workspace --all-features --locked
    ```
 
-   The last one opens real windows for a few minutes, so do not use the keyboard while it runs. For a change only in `crates/core`, `cargo test -p readtree-core` opens none.
+   The last one opens real windows for a few minutes, so do not use the keyboard while it runs. For a change only in `crates/core`, `cargo test -p readtree-core` opens none. On Linux, the tests need `strace`.
 
 Every text of the app is in English and in Brazilian Portuguese. If you do not speak one of them, repeat the text in the other language and say so in the pull request.
 
@@ -54,3 +76,20 @@ Every text of the app is in English and in Brazilian Portuguese. If you do not s
 - The tests have to pass on macOS, Windows and Linux. Sometimes GitHub has no macOS machine free and cancels that job. That is not your fault, and it only has to run again.
 
 Pull requests are merged with squash, under the [MIT license](LICENSE) of the project.
+
+## Make the packages
+
+Each script runs on its own system and leaves the result in `target/packages`:
+
+- `packaging/macos.sh`, after `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- `packaging/windows.sh`, in Git Bash, with Inno Setup 6 and Python.
+- `packaging/linux.sh`, on Ubuntu 24.04, with `rpm` and `dpkg-dev`.
+
+## Release a version
+
+1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge it.
+2. Push the tag `v<version>`. The `packages` workflow builds and tests everything, and leaves a draft release.
+3. Review the draft and publish it. The addresses in the next steps work only after that.
+4. Download `channels` from the run. `packaging/channels.sh` made it.
+5. Copy `Casks/readtree.rb` to the `Casks` folder of the `allisson/homebrew-tap` repository.
+6. Send the `winget` folder, which the workflow already checked with `winget validate`, to [winget-pkgs](https://github.com/microsoft/winget-pkgs), in `manifests/a/Allisson/Readtree/<version>`.

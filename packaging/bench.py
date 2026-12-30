@@ -1,4 +1,4 @@
-"""Measures the real app for the table of the README. It opens windows on the screen.
+"""Measures the real app for `docs/benchmarks.md`. It opens windows on the screen.
 
     cargo build --release -p readtree --features gpui-kit/driver-in-release
     python3 packaging/bench.py path/to/rust
