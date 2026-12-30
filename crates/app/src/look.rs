@@ -2,13 +2,13 @@
 
 use gpui::prelude::*;
 use gpui::{
-    App, Background, BoxShadow, ElementId, FontWeight, Hsla, Pixels, SharedString, Window, div,
-    linear_color_stop, linear_gradient, point, px,
+    App, Background, BoxShadow, ElementId, FontWeight, Hsla, Pixels, SharedString, Size, Window,
+    canvas, div, linear_color_stop, linear_gradient, point, px,
 };
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, Theme, h_flex};
 use std::rc::Rc;
 
 /// Between the regular and the semibold.
@@ -146,6 +146,76 @@ pub fn text_button(id: impl Into<ElementId>, name: &'static str, cx: &App) -> Bu
                 .text_color(cx.theme().foreground)
                 .child(name),
         )
+}
+
+/// How wide `named_button` is.
+pub fn named_width(name: &str, window: &Window) -> Pixels {
+    text_width(name, px(13.), MEDIUM, window) + px(17. + 6. + 2. * 11.)
+}
+
+/// An icon and its name, or only the icon without room for `width`. The name still needs a label.
+pub fn named_button(
+    id: impl Into<ElementId>,
+    icon: impl Into<Icon>,
+    name: &'static str,
+    width: Option<Pixels>,
+    cx: &App,
+) -> Button {
+    let Some(width) = width else {
+        return icon_button(id, icon, cx).flex_none();
+    };
+    let theme = cx.theme();
+    Button::new(id)
+        .ghost()
+        .flex_none()
+        .w(width)
+        .h(px(34.))
+        .px_0()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme.border)
+        .child(
+            h_flex()
+                .gap_1p5()
+                .text_size(px(13.))
+                .font_weight(MEDIUM)
+                .text_color(theme.foreground)
+                .child(
+                    icon.into()
+                        .size(px(17.))
+                        .flex_none()
+                        .text_color(theme.muted_foreground),
+                )
+                .child(name),
+        )
+}
+
+/// Around a button that is on. Its background alone is almost the one of the page.
+pub fn on_border(theme: &Theme) -> Hsla {
+    theme.muted_foreground
+}
+
+/// In one line, without cutting it.
+pub fn text_width(text: &str, size: Pixels, weight: FontWeight, window: &Window) -> Pixels {
+    let mut style = window.text_style();
+    style.font_weight = weight;
+    // The name of a file may have a line break, which GPUI does not accept here.
+    let text = text.replace(['\n', '\r'], " ");
+    let run = style.to_run(text.len());
+    let line = window
+        .text_system()
+        .shape_line(text.into(), size, &[run], None);
+    line.width().ceil()
+}
+
+/// Tells the size of the element that it is in, which has to be `relative`, each time it is drawn.
+pub fn sized(f: impl FnOnce(Size<Pixels>, &mut Window, &mut App) + 'static) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| f(bounds.size, window, cx),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The drawing of a key.

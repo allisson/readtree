@@ -262,6 +262,18 @@ fn going_back_returns_to_the_same_place() {
     // With nowhere to go, nothing happens.
     press(&mut app, BACK);
     assert!(names(&mut app).is_empty());
+    let (to_back, to_forward) = (
+        "role:button label:'Go back'",
+        "role:button label:'Go forward'",
+    );
+    let can = |app: &mut App, back: bool, forward: bool| {
+        for (button, can) in [(to_back, back), (to_forward, forward)] {
+            app.until(&format!("find {button}"), |e| {
+                (e["disabled"] == true) != can
+            });
+        }
+    };
+    can(&mut app, false, false);
     // Only the line of the cursor shows its fold button, so it says where the cursor and the page are.
     let fold = "find role:button label:Fold";
     go_to(&mut app, "long.rs:301");
@@ -275,9 +287,17 @@ fn going_back_returns_to_the_same_place() {
     app.until(fold, Value::is_null);
     press(&mut app, BACK);
     app.until(fold, same);
+    // The buttons do the same.
+    can(&mut app, false, true);
+    app.tell(&format!("click {to_forward}"));
+    app.until(fold, Value::is_null);
+    can(&mut app, true, false);
+    app.tell(&format!("click {to_back}"));
+    app.until(fold, same);
     // Another file, and then there is nothing forward.
     go_to(&mut app, "one.txt");
     app.until(editor, is("one"));
+    can(&mut app, true, false);
     press(&mut app, FORWARD);
     app.until(editor, is("one"));
     press(&mut app, BACK);
@@ -409,6 +429,11 @@ fn copying_the_path_gives_what_go_to_file_accepts() {
     paste(&mut app, "src/main.rs:2");
     copy(&mut app, &with_line, "Copied: src/main.rs:2");
     copy(&mut app, &path, "Copied: src/main.rs");
+    // A click in the path does the same, and the keyboard stays in the text.
+    copy(&mut app, &with_line, "Copied: src/main.rs:2");
+    app.tell("click role:button label:src/main.rs");
+    app.until(notice, |e| e["label"] == "Copied: src/main.rs");
+    copy(&mut app, &with_line, "Copied: src/main.rs:2");
     // A diff and a document have no line.
     app.tell("click role:button label:'View changes'");
     app.until("find role:multilinetextinput", Value::is_null);
@@ -432,4 +457,47 @@ fn copying_the_path_gives_what_go_to_file_accepts() {
     // The footer says it only for a while.
     app.tell("wait 5500");
     app.until(notice, Value::is_null);
+}
+
+#[test]
+fn without_a_file_the_screen_says_what_to_do() {
+    let dir = TempDir::new("no-file");
+    let home = TempDir::new("no-file-home");
+    let project = build(&dir.0);
+    let mut command = Command::new(APP);
+    command.arg(&project);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 500");
+    let field = "find role:textinput";
+    let picture = |app: &mut App, name: &str| {
+        if let Ok(folder) = std::env::var("TABS_PICTURES") {
+            app.tell("wait 300");
+            app.tell(&format!("screenshot {folder}/{name}.png"));
+        }
+    };
+    picture(&mut app, "no-file");
+    let side = "find role:button label:'Show side panel'";
+    app.until(side, Value::is_null);
+    // The other one is in the top bar.
+    app.tell("click role:button label:'Go to file' nth=1");
+    app.until(field, |e| e["focused"] == true);
+    app.tell("key escape");
+    app.until(field, Value::is_null);
+    app.tell(&format!("key {KEY}-b"));
+    app.until("find role:tree", Value::is_null);
+    app.until(side, |e| !e.is_null());
+    picture(&mut app, "no-file-no-side");
+    // From the keyboard, and the shortcuts still work after the button goes away.
+    app.tell("key tab tab tab enter");
+    app.until("find role:tree", |e| !e.is_null());
+    app.until(side, Value::is_null);
+    app.tell(&format!("key {KEY}-p"));
+    app.until(field, |e| e["focused"] == true);
+    app.tell("key escape");
+    app.until(field, Value::is_null);
+    app.tell("wait 300");
+    app.tell("click role:button label:'Search in project'");
+    app.until(field, |e| e["focused"] == true);
 }

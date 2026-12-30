@@ -71,7 +71,7 @@ fn a_document_shows_formatted_or_as_its_source() {
     let (_, end) = until_page(&mut app, |now, end| now == 0. && end > 5_000.);
 
     // From the tree, the row of tabs, the two choices and "Load images" come before the document.
-    app.tell("key tab tab tab tab pagedown");
+    app.tell("key tab tab tab tab tab pagedown");
     let (one_page, _) = until_page(&mut app, |now, _| now > 100.);
     app.tell("key space");
     until_page(&mut app, |now, _| (now - one_page * 2.).abs() < 2.);

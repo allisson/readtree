@@ -25,7 +25,7 @@ pub fn install(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{changes, icons, window};
+    use crate::{changes, icons, look, window};
     use gpui::{Hsla, Rgba, rgb};
     use gpui_kit::component::highlighter::HighlightTheme;
     use readtree_core::ChangeKind;
@@ -170,6 +170,8 @@ mod tests {
             let tiles = window::COLORS.map(|color| ("project", rgb(color).into()));
             check("letter".into(), 4.5, gpui::white(), &tiles);
             // Not a text, so WCAG asks for less.
+            let around = [("page", page), ("button that is on", theme.muted)];
+            check("on".into(), 3., look::on_border(&theme), &around);
             check("focus".into(), 3., theme.ring, &rows);
             check(
                 "focus".into(),

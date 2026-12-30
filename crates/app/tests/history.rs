@@ -155,6 +155,51 @@ fn a_commit_opens_the_diff_of_each_file() {
 }
 
 #[test]
+fn the_selected_commit_stays_on_the_screen() {
+    let dir = TempDir::new("selected");
+    let home = TempDir::new("selected-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for n in 0..20 {
+        let message = format!("Number {n}");
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", &message]);
+    }
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 700");
+    app.tell("click role:tab label:History");
+    app.until("find role:listitem nth=7", |e| !e.is_null());
+    let is = |e: &Value| {
+        e["label"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Number 12, ")
+    };
+    app.until("find role:listitem nth=7", is);
+    app.tell("click role:listitem nth=7");
+    let message = "find role:group id:message";
+    app.until(message, |e| e["label"] == "Number 12");
+    // The message takes half of the panel, and then less.
+    for size in ["1000 700", "1000 500", "1000 800"] {
+        app.tell(&format!("resize {size}"));
+        app.tell("wait 500");
+        let below = app.tell(message)["elements"][0]["bounds"]["y"].as_f64();
+        let field = &app.tell("find role:textinput")["elements"][0]["bounds"];
+        let above = field["y"].as_f64().unwrap() + field["height"].as_f64().unwrap();
+        let rows = app.tell("find role:listitem");
+        let rows = rows["elements"].as_array().unwrap();
+        let row = &rows.iter().find(|e| is(e)).expect(size)["bounds"];
+        let (y, height) = (row["y"].as_f64().unwrap(), row["height"].as_f64().unwrap());
+        assert!(y >= above && y + height <= below.unwrap(), "{size}: {row}");
+    }
+    picture(&mut app, "selected");
+}
+
+#[test]
 fn two_branches_are_compared() {
     let dir = TempDir::new("branches");
     let home = TempDir::new("branches-home");
@@ -412,6 +457,16 @@ fn a_file_shows_as_it_was_in_a_commit() {
         app.tell("wait 300");
     };
     open(&mut app, "main.rs, Added");
+    // The names show when there is room for them.
+    for (size, named) in [("1500 700", true), ("760 700", false), ("1000 700", false)] {
+        app.tell(&format!("resize {size}"));
+        for button in ["History of this file", "View version"] {
+            app.until(&format!("find role:button label:'{button}'"), |e| {
+                (e["bounds"]["width"].as_f64().unwrap() > 40.) == named
+            });
+        }
+        picture(&mut app, &format!("names-{}", size[..4].trim()));
+    }
     picture(&mut app, "version-button");
     app.tell("click role:button label:'View version'");
     app.until(&tab(&format!("main.rs at {second}")), there);
