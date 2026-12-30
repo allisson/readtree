@@ -309,9 +309,7 @@ fn the_commits_to_ignore_come_from_the_files_of_git() {
         (&["good"], true),
         (&["other", "good"], true),
         (&["good", "other"], true),
-        (&["good", ""], false),
         (&["", "good"], true),
-        (&["short", "", "good"], true),
         (&["tag"], true),
         (&["other"], false),
     ] {
@@ -319,6 +317,9 @@ fn the_commits_to_ignore_come_from_the_files_of_git() {
         let ours = blame::ours(&core, project, &file).unwrap().unwrap();
         assert_eq!(ours, blame::theirs(&folder, "a.txt"), "{values:?}");
     }
+    // Old versions of Git, such as 2.56, sort the values, so an empty one forgets nothing there.
+    assert_eq!(see(&["good", ""]), (false, false));
+    assert_eq!(see(&["short", "", "good"]), (true, false));
     // Old versions of Git do not know this one.
     assert_eq!(see(&[":(optional)nothing"]), (false, false));
     assert_eq!(see(&[":(optional)good"]), (true, false));
