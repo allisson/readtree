@@ -57,6 +57,8 @@ pub struct FileDiff {
     /// The commit that has the new version or, for a deleted file, the last one. [`text_at`] reads it.
     /// `None` for a local change, a symbolic link and a submodule.
     pub commit: Option<CommitId>,
+    /// The patch has only the lines around each change, because of the size of the file.
+    pub is_part: bool,
 }
 
 /// A version that changed cannot be shown as text.
@@ -155,7 +157,9 @@ pub(crate) fn diff(
         },
     };
     let max_changes = if large { u32::MAX } else { MAX_CHANGED_LINES };
+    let is_part = !is_whole(old.as_deref(), new.as_deref());
     Ok(FileDiff {
+        is_part,
         patch: patch(
             &file.to_string(),
             old.as_deref(),
@@ -405,6 +409,10 @@ fn compare<T: AsRef<[u8]>>(input: &InternedInput<T>) -> Diff {
     diff
 }
 
+fn is_whole(old: Option<&str>, new: Option<&str>) -> bool {
+    old.map_or(0, str::len) + new.map_or(0, str::len) <= MAX_WHOLE_BYTES
+}
+
 /// `None` for a version that does not exist.
 fn patch(
     name: &str,
@@ -418,8 +426,9 @@ fn patch(
         None => format!("{sign} /dev/null\n"),
     };
     let mut patch = header("---", old, "a") + &header("+++", new, "b");
+    let whole = is_whole(old, new);
     let (old, new) = (old.unwrap_or(""), new.unwrap_or(""));
-    let context = match old.len() + new.len() <= MAX_WHOLE_BYTES {
+    let context = match whole {
         true => u32::MAX,
         false => CONTEXT,
     };

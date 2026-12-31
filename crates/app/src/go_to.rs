@@ -1,8 +1,11 @@
-//! Go to a file of any open project by its name, and to a line of it (docs/spec.md, C5 and N1).
+//! Go to a file of any open project by its name, to a line of it, and to a symbol of the one on the screen
+//! (docs/spec.md, C5, N1 and N5).
 
 use crate::look::{key, tile};
+use crate::project::{ProjectView, after_drawing};
+use crate::symbols::{self, Symbol};
 use crate::window::{self, Main};
-use crate::{icons, project::ProjectView, text};
+use crate::{icons, text};
 use gpui::prelude::*;
 use gpui::{
     Context, Entity, FontWeight, HighlightStyle, SharedString, StyledText, Subscription, Task,
@@ -32,12 +35,25 @@ pub struct GoTo {
     /// What the person typed, without the line and in lower case.
     query: String,
     line: Option<Line>,
+    symbols: Symbols,
+    /// The ones that show, by their place in `symbols`. `None` while the text is about files.
+    found_symbols: Option<Vec<usize>>,
     /// The row that Enter opens.
     chosen: IndexPath,
     /// Reading a list stops without it.
     wanted: Arc<()>,
     reading: Task<()>,
+    reading_symbols: Task<()>,
     _typed: Subscription,
+}
+
+/// Of the file on the screen.
+enum Symbols {
+    /// Nobody asked for them since the list opened.
+    Unread,
+    Reading,
+    /// `None` when the app does not know them.
+    Read(Option<Arc<[Symbol]>>),
 }
 
 struct Group {
@@ -75,9 +91,12 @@ impl GoTo {
             name,
             query: String::new(),
             line: None,
+            symbols: Symbols::Unread,
+            found_symbols: None,
             chosen: IndexPath::default(),
             wanted: Arc::new(()),
             reading: Task::ready(()),
+            reading_symbols: Task::ready(()),
             _typed: typed,
         }
     }
@@ -89,9 +108,10 @@ impl GoTo {
         cx: &mut Context<Self>,
     ) {
         self.stop();
+        self.symbols = Symbols::Unread;
         self.projects = projects.iter().map(Entity::downgrade).collect();
         self.name.update(cx, |name, cx| {
-            name.set_placeholder(text::go_to_file(), window, cx);
+            name.set_placeholder(text::go_to_hint(), window, cx);
             name.set_value("", window, cx);
         });
         self.refresh(window, cx);
@@ -128,6 +148,7 @@ impl GoTo {
     /// The lists that were not read yet wait for the next time.
     pub fn stop(&mut self) {
         self.reading = Task::ready(());
+        self.reading_symbols = Task::ready(());
         self.wanted = Arc::new(());
     }
 
@@ -135,8 +156,15 @@ impl GoTo {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.name.read(cx).value();
         self.find(&query, window, cx);
+        self.say_loading(window, cx);
+    }
+
+    fn say_loading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut projects = self.projects.iter().filter_map(WeakEntity::upgrade);
-        let loading = projects.any(|p| p.read(cx).files.is_none());
+        let loading = match self.found_symbols {
+            Some(_) => matches!(self.symbols, Symbols::Reading),
+            None => projects.any(|p| p.read(cx).files.is_none()),
+        };
         self.state
             .update(cx, |state, cx| state.set_loading(loading, window, cx));
     }
@@ -146,6 +174,16 @@ impl GoTo {
     fn find(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.found.clear();
         let query = query.trim();
+        let was_symbols = self.found_symbols.take().is_some();
+        if let Some(name) = query.strip_prefix('@') {
+            self.find_symbols(name, window, cx);
+        }
+        if was_symbols != self.found_symbols.is_some() {
+            self.say_loading(window, cx);
+        }
+        if self.found_symbols.is_some() {
+            return;
+        }
         // A name can also end like a line.
         let is_name = |p: &WeakEntity<ProjectView>| {
             let project = p.upgrade();
@@ -177,12 +215,65 @@ impl GoTo {
                 files,
             });
         }
-        self.chosen = IndexPath::new(self.heading_rows());
-        let first = self.chosen;
+        self.select(IndexPath::new(self.heading_rows()), window, cx);
+    }
+
+    fn select(&mut self, first: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
+        self.chosen = first;
         self.state.update(cx, |state, cx| {
             state.set_selected_index(Some(first), window, cx)
         });
         cx.notify();
+        // GPUI Kit refuses a row that is not drawn yet, such as when the list was empty.
+        let this = cx.weak_entity();
+        after_drawing(window, move |window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                let first = this.chosen;
+                this.state.update(cx, |state, cx| {
+                    if state.selected_index().is_none() {
+                        state.set_selected_index(Some(first), window, cx);
+                    }
+                })
+            });
+        });
+    }
+
+    fn find_symbols(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Symbols::Unread = self.symbols {
+            self.read_symbols(window, cx);
+        }
+        self.query = query.trim().to_lowercase();
+        let words: Vec<_> = self.query.split_whitespace().collect();
+        let is_wanted = |symbol: &Symbol| {
+            let name = symbol.name.to_lowercase();
+            words.iter().all(|word| name.contains(word))
+        };
+        let all = match &self.symbols {
+            Symbols::Read(Some(all)) => &all[..],
+            _ => &[],
+        };
+        let found = all.iter().enumerate().filter(|(_, s)| is_wanted(s));
+        self.found_symbols = Some(found.map(|(ix, _)| ix).collect());
+        self.select(IndexPath::default(), window, cx);
+    }
+
+    /// Once for each time that the list opens, because the file does not change under it.
+    fn read_symbols(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project = self.projects.first().and_then(WeakEntity::upgrade);
+        let source = project.and_then(|p| p.read(cx).symbol_source(cx));
+        let Some((language, source)) = source else {
+            self.symbols = Symbols::Read(None);
+            return;
+        };
+        self.symbols = Symbols::Reading;
+        let read = cx.background_spawn(async move { symbols::of(language, &source.to_string()) });
+        self.reading_symbols = cx.spawn_in(window, async move |this, cx| {
+            let read = read.await.map(Arc::from);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.symbols = Symbols::Read(read);
+                this.refresh(window, cx);
+            });
+        });
     }
 
     /// The name of the project is a row that nobody chooses, because GPUI Kit draws only text in the ones
@@ -192,6 +283,19 @@ impl GoTo {
     }
 
     fn choose(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(found) = &self.found_symbols {
+            let Symbols::Read(Some(all)) = &self.symbols else {
+                return;
+            };
+            let (all, ix) = (all.clone(), found.get(at.row).copied());
+            if let Some(symbol) = ix.and_then(|ix| all.get(ix)) {
+                window.close_dialog(cx);
+                let _ = self
+                    .main
+                    .update(cx, |main, cx| main.go_to_symbol(symbol, window, cx));
+            }
+            return;
+        }
         let Some(group) = self.found.get(at.section) else {
             return;
         };
@@ -256,6 +360,22 @@ impl Render for GoTo {
                     .when(chosen, |row| row.child(key(text::ENTER, cx)))
             })
         };
+        let empty = match (&self.found_symbols, &self.symbols) {
+            (None, _) => text::no_file_found(),
+            (Some(_), Symbols::Read(None)) => text::no_symbols_here(),
+            (Some(_), Symbols::Read(Some(_))) => text::no_symbol_found(),
+            (Some(_), _) => text::finding_symbols(),
+        };
+        let symbols = self.found_symbols.as_ref().map(|found| {
+            let all = match &self.symbols {
+                Symbols::Read(Some(all)) => &all[..],
+                _ => &[],
+            };
+            let rows = found.iter().filter_map(|&ix| all.get(ix)).enumerate();
+            CommandGroup::new().items(
+                rows.map(|(row, symbol)| symbol_item(symbol, self.chosen == IndexPath::new(row))),
+            )
+        });
         let headings = self.heading_rows();
         let groups = self.found.iter().enumerate().map(|(section, found)| {
             let mut group = CommandGroup::new();
@@ -332,7 +452,7 @@ impl Render for GoTo {
                     .child(one(text::UP_DOWN, text::choose()))
                     .child(one(text::ENTER, text::open()))
             })
-            .empty(|_, _, _| div().p_4().child(text::no_file_found()))
+            .empty(move |_, _, _| div().p_4().child(empty))
             .on_select(move |at, _, cx| {
                 let _ = this.update(cx, |this, cx| {
                     this.chosen = at;
@@ -342,6 +462,47 @@ impl Render for GoTo {
             .on_confirm(move |at, window, cx| {
                 let _ = that.update(cx, |this, cx| this.choose(at, window, cx));
             });
-        groups.fold(command, Command::group)
+        match symbols {
+            Some(symbols) => command.group(symbols),
+            None => groups.fold(command, Command::group),
+        }
     }
+}
+
+fn symbol_item(symbol: &Symbol, chosen: bool) -> CommandItem {
+    let name = SharedString::from(symbol.name.clone());
+    let (kind, line) = ((symbol.kind)(), symbol.line.line + 1);
+    let label = format!("{name}, {kind}, {line}");
+    CommandItem::new().label(label).child(move |_, cx| {
+        let muted = cx.theme().muted_foreground;
+        h_flex()
+            .w_full()
+            .h(px(30.))
+            .px_1()
+            .gap(px(10.))
+            .text_size(px(14.))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(chosen, |name| name.font_semibold())
+                    .child(name.clone()),
+            )
+            .child(
+                div()
+                    .flex_grow(1.)
+                    .flex_shrink(0.)
+                    .text_size(px(12.5))
+                    .text_color(muted)
+                    .child(kind),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(12.5))
+                    .text_color(muted)
+                    .child(line.to_string()),
+            )
+            .when(chosen, |row| row.child(key(text::ENTER, cx)))
+    })
 }

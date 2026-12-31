@@ -7,7 +7,7 @@ use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
 use gix::objs::{CommitRefIter, Find as _, FindHeader as _, Kind, TagRefIter, TreeRefIter};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -143,6 +143,22 @@ impl Objects {
             }
         }
         Err(Error::NotACommit)
+    }
+
+    /// The commits whose hash starts with `start`, by hash. More than a few are only in a repository made for that,
+    /// or with too few characters to tell them apart.
+    pub fn commits_like(&self, start: &str) -> Result<Vec<ObjectId>, Error> {
+        const MAX: usize = 20;
+        let Ok(start) = gix::hash::Prefix::from_hex(start) else {
+            return Ok(vec![]);
+        };
+        let mut all = HashSet::new();
+        let found = self.store.lookup_prefix(start, Some(&mut all));
+        found.map_err(|e| Error::Other(e.to_string()))?;
+        let mut all = Vec::from_iter(all);
+        all.sort();
+        let is_commit = |id: &ObjectId| self.header(id).is_ok_and(|h| h.kind == Kind::Commit);
+        Ok(all.into_iter().filter(is_commit).take(MAX).collect())
     }
 
     /// The folder that a commit recorded.

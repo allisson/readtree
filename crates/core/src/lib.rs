@@ -45,7 +45,7 @@ pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
 pub use read::{Entry, Kind};
 pub use remote::RemoteImage;
-pub use search::{Found, Hit, MAX_HITS, Progress, Query, Search};
+pub use search::{Found, Hit, MAX_HITS, MAX_MATCHES, Matches, Progress, Query, Search};
 pub use session::{Opened, Session};
 pub use settings::{Language, LineHeight, Settings, TEXT_SIZES, Theme};
 pub use status::{Change, ChangeKind, Group, Status};
@@ -223,6 +223,11 @@ impl Core {
     /// The branches and the tags of the repository that has the project. None without Git.
     pub fn branches(&self, id: ProjectId) -> Result<Vec<Branch>, Error> {
         git::branches(&self.roots(id).0)
+    }
+
+    /// The commits whose hash starts with `text`, to use in place of a branch. None with fewer than four characters.
+    pub fn commits_like(&self, id: ProjectId, text: &str) -> Result<Vec<(Branch, Commit)>, Error> {
+        history::commits_like(&self.roots(id).0, text)
     }
 
     /// Where the commits of a branch start, or the ones of the current one. With `base`, only the ones that

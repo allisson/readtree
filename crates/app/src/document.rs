@@ -6,9 +6,9 @@ use crate::{heading, language, settings, text};
 use gpui::FutureExt as _;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, BackgroundExecutor, ClickEvent, ElementId, Entity, FocusHandle,
-    HighlightStyle, ImageSource, KeyDownEvent, ListOffset, MouseButton, Role, ScrollEvent,
-    SharedString, StyleRefinement, Window, canvas, div, px, relative, rems,
+    AnyElement, App, BackgroundExecutor, ClickEvent, Entity, FocusHandle, HighlightStyle,
+    ImageSource, KeyDownEvent, ListOffset, MouseButton, Role, SharedString, StyleRefinement,
+    Window, canvas, div, px, relative, rems,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::text::{
@@ -28,9 +28,6 @@ const MAX_BYTES: usize = 1024 * 1024;
 
 /// One that takes longer to check shows only its source.
 const CHECK_TIME: Duration = Duration::from_secs(5);
-
-/// Longer lines of text are harder to read.
-const MAX_WIDTH: f32 = 728.;
 
 /// A document is easier to read a little larger than the code.
 const LARGER_TEXT: f32 = 1.5;
@@ -225,18 +222,6 @@ impl Document {
         cx: &App,
     ) -> AnyElement {
         let list = self.state.read(cx).list_state().clone();
-        let margin = |id: &'static str| {
-            let (list, state) = (list.clone(), self.state.clone());
-            let wheel = move |event: &ScrollEvent, window: &mut Window, cx: &mut App| {
-                list.scroll_by(-event.delta.pixel_delta(window.line_height()).y);
-                state.update(cx, |_, cx| cx.notify());
-            };
-            div()
-                .id(ElementId::from(id))
-                .flex_1()
-                .h_full()
-                .on_scroll(wheel)
-        };
         let text = TextView::new(&self.state)
             // GPUI Kit reads the text again to use it, so the others go without.
             .when(self.yaml, |view| view.markdown_extensions(YAML.clone()))
@@ -339,9 +324,7 @@ impl Document {
             .items_stretch()
             .on_key_down(on_key)
             .child(keep)
-            .child(margin("left-margin"))
-            .child(div().w(px(MAX_WIDTH)).min_w_0().h_full().child(text))
-            .child(margin("right-margin"))
+            .child(div().flex_1().min_w_0().h_full().child(text))
             .into_any_element()
     }
 }

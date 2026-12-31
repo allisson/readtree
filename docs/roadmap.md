@@ -235,7 +235,25 @@ It removes limits that the README lists, and shows on the screen what only had a
 
 **Exit when:** D5, L4, L5, E5 and N4 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
 
-## Phase 10: stable version (1.0)
+## Phase 10: inside a file and a diff (0.14)
+
+It finds the way inside what is on the screen, and changes two things about the window. The behavior is in the spec: section 4.1 for the order of the projects, 4.2 for the regular expression in find in file, 4.3 for the reading view, 4.4 for finding in a diff, 4.7 for the comparison, and 4.11 for the symbols. The suggested order is the one below, and the comparison is the first to leave if the phase grows.
+
+- [x] Write the behavior in the spec.
+- [x] Use the whole width in the reading view (D1).
+- [x] Change the order of the projects (P8).
+- [x] Decide if `tree-sitter`, which GPUI Kit already brings, becomes a direct dependency: it does.
+- [x] Go to a symbol of the file (N5).
+- [x] Find in a diff (G8).
+- [x] Use a regular expression in find in file (C10).
+- [x] Compare any two commits (B6).
+- [x] Add the new features to the session test, except P8, which needs more than one project and has a test of its own.
+- [x] Measure a document close to 1 MB again, now that its lines are wider.
+- [x] Update `README.md`, which lists some of them as limits, and its pictures.
+
+**Exit when:** P8, C10, G8, B6 and N5 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
+
+## Phase 11: stable version (1.0)
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
@@ -257,4 +275,4 @@ It removes limits that the README lists, and shows on the screen what only had a
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is built, for version 0.14.0, and waits for the tests on Windows and Linux. Phase 11 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

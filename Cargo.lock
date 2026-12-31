@@ -6962,6 +6962,7 @@ dependencies = [
  "readtree-core",
  "serde_json",
  "sys-locale",
+ "tree-sitter",
 ]
 
 [[package]]

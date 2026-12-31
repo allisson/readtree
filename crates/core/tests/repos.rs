@@ -472,6 +472,32 @@ fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
         assert_eq!(core.history(id, Some(&tag), None), Err(Error::NotACommit));
         assert_eq!(core.history(id, None, Some(&tag)), Err(Error::NotACommit));
     }
+    // Any commit takes the place of a branch, here the first one of the current branch and the last one.
+    if let Ok(Some(mut history)) = core.history(id, None, None) {
+        let mut commits = vec![];
+        while !history.is_done() {
+            commits.extend(core.commits(id, &mut history).unwrap());
+        }
+        for commit in [commits.first(), commits.last()].into_iter().flatten() {
+            let whole = text(&["rev-parse", &commit.id.to_string()]);
+            let whole = whole.trim();
+            let found = core.commits_like(id, &whole.to_uppercase()).unwrap();
+            assert_eq!(
+                found,
+                [(found[0].0.clone(), commit.clone())],
+                "{}",
+                repo.name
+            );
+            assert!(found[0].0.is_commit() && !found[0].0.is_tag());
+            assert_eq!(found[0].0.to_string(), whole[..7]);
+            if !names.iter().any(|name| name == whole) {
+                branches.push(found[0].0.clone());
+                names.push(whole.into());
+            }
+        }
+        assert_eq!(core.commits_like(id, "abc").unwrap(), []);
+        assert_eq!(core.commits_like(id, "main").unwrap(), []);
+    }
     let ours = names;
 
     // The commits without a parent.

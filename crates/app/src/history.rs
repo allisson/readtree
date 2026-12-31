@@ -4,16 +4,18 @@
 use crate::changes::{change_row, is_focused, row};
 use crate::icons::{self, IconName};
 use crate::look::{icon_button, inner_ring, sized};
-use crate::{project::ProjectView, text};
+use crate::project::{ProjectView, after_drawing};
+use crate::text;
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Role, ScrollHandle,
     ScrollStrategy, SharedString, Subscription, Task, WeakEntity, Window, div, point, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::base::actions::SelectDown;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
-use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::select::{Select, SelectDelegate, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, StyledExt as _, h_flex, v_flex};
 use readtree_core::{
@@ -61,13 +63,15 @@ pub struct HistoryPanel {
     _events: [Subscription; 5],
 }
 
-type BranchField = SelectState<SearchableVec<Choice>>;
+type BranchField = SelectState<Choices>;
 
 #[derive(Clone)]
 struct Choice {
     branch: Option<Branch>,
     /// What it means without a branch.
     none: text::Text,
+    /// The first paragraph of the message of a commit, until the person chooses it.
+    subject: Option<String>,
 }
 
 impl SelectItem for Choice {
@@ -75,6 +79,10 @@ impl SelectItem for Choice {
 
     fn title(&self) -> SharedString {
         match &self.branch {
+            Some(commit) if commit.is_commit() => match &self.subject {
+                Some(subject) => format!("{commit} {subject}").into(),
+                None => commit.to_string().into(),
+            },
             Some(tag) if tag.is_tag() => text::tag(tag).into(),
             Some(branch) => branch.to_string().into(),
             None => (self.none)().into(),
@@ -86,13 +94,112 @@ impl SelectItem for Choice {
     }
 }
 
-fn choices(branches: &[Branch], none: text::Text) -> SearchableVec<Choice> {
-    let branches = branches.iter().cloned().map(Some);
-    let all = std::iter::once(None).chain(branches);
-    SearchableVec::new(
-        all.map(|branch| Choice { branch, none })
-            .collect::<Vec<_>>(),
-    )
+/// What one of the two fields offers: the branches and the tags, and a commit when the text is the start of its hash.
+#[derive(Clone)]
+struct Choices {
+    core: Arc<Core>,
+    id: ProjectId,
+    field: WeakEntity<BranchField>,
+    /// Everything besides the commits, and the commit that the person chose.
+    all: Vec<Choice>,
+    shown: Vec<Choice>,
+    chosen: Option<Branch>,
+}
+
+impl Choices {
+    fn new(
+        (core, id): (Arc<Core>, ProjectId),
+        branches: &[Branch],
+        none: text::Text,
+        chosen: &Option<Branch>,
+        cx: &Context<BranchField>,
+    ) -> Self {
+        let commit = chosen.iter().filter(|branch| branch.is_commit());
+        let branches = branches.iter().chain(commit).cloned().map(Some);
+        let choice = |branch| Choice {
+            branch,
+            none,
+            subject: None,
+        };
+        let all: Vec<_> = std::iter::once(None).chain(branches).map(choice).collect();
+        Self {
+            core,
+            id,
+            field: cx.weak_entity(),
+            shown: all.clone(),
+            all,
+            chosen: chosen.clone(),
+        }
+    }
+}
+
+impl SelectDelegate for Choices {
+    type Item = Choice;
+
+    fn items_count(&self, _: usize) -> usize {
+        self.shown.len()
+    }
+
+    fn item(&self, at: IndexPath) -> Option<&Choice> {
+        self.shown.get(at.row)
+    }
+
+    fn position<V>(&self, value: &V) -> Option<IndexPath>
+    where
+        Choice: SelectItem<Value = V>,
+        V: PartialEq,
+    {
+        let at = self.shown.iter().position(|choice| choice.value() == value);
+        at.map(IndexPath::new)
+    }
+
+    fn perform_search(&mut self, text: &str, window: &mut Window, cx: &mut App) -> Task<()> {
+        let text = text.trim().to_string();
+        let matching = self.all.iter().filter(|choice| choice.matches(&text));
+        self.shown = matching.cloned().collect();
+        let (core, id, mut with_commits) = (self.core.clone(), self.id, self.clone());
+        let find = cx.background_spawn(async move { core.commits_like(id, &text) });
+        // The next letter drops this.
+        window.spawn(cx, async move |cx| {
+            // What is wrong with the repository shows in place of the commits.
+            let mut found = find.await.unwrap_or_default();
+            found.retain(|(id, _)| {
+                let mut shown = with_commits.shown.iter();
+                !shown.any(|choice| choice.branch.as_ref() == Some(id))
+            });
+            let (is_first, Some(none)) = (
+                with_commits.shown.is_empty(),
+                with_commits.all.first().map(|choice| choice.none),
+            ) else {
+                return;
+            };
+            if found.is_empty() {
+                return;
+            }
+            let commits = found.into_iter().map(|(id, commit)| Choice {
+                branch: Some(id),
+                none,
+                subject: Some(commit.subject),
+            });
+            with_commits.shown.extend(commits);
+            // Or the field would forget it, also when the person chooses nothing.
+            if with_commits.position(&with_commits.chosen).is_none() {
+                let mut all = with_commits.all.iter();
+                let chosen = all.find(|choice| choice.branch == with_commits.chosen);
+                with_commits.shown.extend(chosen.cloned());
+            }
+            let field = with_commits.field.clone();
+            let _ = field.update_in(cx, |field, window, cx| {
+                field.set_items(with_commits, window, cx);
+                if is_first {
+                    // GPUI Kit goes to the first row only when the text changes, and Enter needs one.
+                    after_drawing(window, |window, cx| {
+                        window.dispatch_action(Box::new(SelectDown), cx)
+                    });
+                }
+            });
+        })
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -180,7 +287,10 @@ impl HistoryPanel {
         });
         let mut field = |none: text::Text| {
             let first = Some(IndexPath::default());
-            cx.new(|cx| SelectState::new(choices(&[], none), first, window, cx).searchable(true))
+            cx.new(|cx| {
+                let choices = Choices::new((core.clone(), id), &[], none, &None, cx);
+                SelectState::new(choices, first, window, cx).searchable(true)
+            })
         };
         let (branch_field, base_field) = (field(text::current_branch), field(text::no_comparison));
         let on_branch = cx.subscribe_in(&branch_field, window, |this, _, event, window, cx| {
@@ -188,6 +298,7 @@ impl HistoryPanel {
             let branch = branch.clone().flatten();
             if this.branch != branch {
                 this.branch = branch;
+                this.offer(window, cx);
                 this.start_again(window, cx);
             }
         });
@@ -196,6 +307,7 @@ impl HistoryPanel {
             let base = base.clone().flatten();
             if this.base != base {
                 this.base = base;
+                this.offer(window, cx);
                 this.start_again(window, cx);
             }
         });
@@ -293,9 +405,14 @@ impl HistoryPanel {
     }
 
     fn set_branches(&mut self, branches: Vec<Branch>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.branches == branches {
-            return;
+        if self.branches != branches {
+            self.branches = branches;
+            self.offer(window, cx);
         }
+    }
+
+    /// Puts the branches, and the commit that the person chose, in the two fields.
+    fn offer(&self, window: &mut Window, cx: &mut Context<Self>) {
         for (field, none, chosen) in [
             (
                 &self.branch_field,
@@ -305,12 +422,13 @@ impl HistoryPanel {
             (&self.base_field, text::no_comparison, &self.base),
         ] {
             field.update(cx, |field, cx| {
-                field.set_items(choices(&branches, none), window, cx);
+                let project = (self.core.clone(), self.id);
+                let choices = Choices::new(project, &self.branches, none, chosen, cx);
+                field.set_items(choices, window, cx);
                 // One that went away may be back.
                 field.set_selected_value(chosen, window, cx);
             });
         }
-        self.branches = branches;
         cx.notify();
     }
 

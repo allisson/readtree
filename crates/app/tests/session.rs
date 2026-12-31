@@ -440,6 +440,14 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         app.tell("key enter");
         app.tell("wait 300");
     }
+    // The first commit, by its hash, takes the place of the tag that is at it.
+    app.tell("key enter");
+    app.tell(&format!("type {}", oldest.trim()));
+    let by_hash = format!("find role:listitem label:'{} first'", oldest.trim());
+    app.until(&by_hash, |e| !e.is_null());
+    app.tell("wait 300");
+    app.tell("key enter");
+    app.until(&by_hash, Value::is_null);
     let deleted = "role:listitem label:'README.md, Deleted'";
     app.until(&format!("find {deleted}"), |e| !e.is_null());
     app.tell(&format!("click {deleted}"));
@@ -447,8 +455,25 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let lines = readme.lines().count();
     let changed = format!("find role:group label:'0 lines added, {lines} removed'");
     app.until(&changed, |e| !e.is_null());
+    // Finding in the changes, with a regular expression.
+    app.tell(&format!("key {key}-f"));
+    app.tell("type '^# h.llo'");
+    app.until("find role:label", |e| e["value"] == "0/0");
+    app.tell("click role:button label:'Use a regular expression'");
+    app.until("find role:label", |e| e["value"] == "1/1");
+    app.tell("key escape");
     app.tell("click role:tab label:Files");
     app.until("find role:treeitem label:main.rs", |e| !e.is_null());
+    // A symbol of the file on the screen.
+    app.tell("click role:treeitem label:main.rs");
+    app.tell("wait 500");
+    app.tell(&format!("key {key}-p"));
+    app.tell("wait 500");
+    app.tell("type @MAIN");
+    app.until("find label:'main, function, 1'", |e| !e.is_null());
+    app.tell("wait 200");
+    app.tell("key enter");
+    app.until("find label:'main, function, 1'", Value::is_null);
 
     // Reading changed nothing. From here on, this test changes the project and the app follows.
     assert_eq!(before, snapshot(&dir.0));

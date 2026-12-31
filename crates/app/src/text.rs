@@ -72,6 +72,8 @@ texts! {
     choose: "Choose", "Escolher";
     open: "Open", "Abrir";
     close_project: "Close project", "Fechar projeto";
+    move_up: "Move up", "Mover para cima";
+    move_down: "Move down", "Mover para baixo";
     recent: "Recent projects", "Projetos recentes";
     find_recent: "Find a recent project", "Buscar um projeto recente";
     no_recent_found: "No recent project found", "Nenhum projeto recente encontrado";
@@ -103,6 +105,16 @@ texts! {
     changed_on_disk: "The file changed on the disk. Your text is still here, not saved. Reload discards your text, and Save over discards the version on the disk.", "O arquivo mudou no disco. O seu texto continua aqui, sem salvar. Recarregar descarta o seu texto, e Salvar por cima descarta a versão do disco.";
     text_kept: "Your text is still here, not saved.", "O seu texto continua aqui, sem salvar.";
     go_to_file: "Go to file", "Ir para arquivo";
+    /// In the empty field.
+    go_to_hint: "Name of a file, :line or @symbol", "Nome do arquivo, :linha ou @símbolo";
+    no_symbol_found: "No symbol found in this file", "Nenhum símbolo encontrado neste arquivo";
+    no_symbols_here: "Readtree does not know the symbols of what is on the screen", "O Readtree não conhece símbolos do que está na tela";
+    finding_symbols: "Finding the symbols of the file…", "Procurando cada símbolo do arquivo…";
+    symbol_function: "function", "função";
+    symbol_type: "type", "tipo";
+    symbol_module: "module", "módulo";
+    symbol_macro: "macro", "macro";
+    symbol_heading: "heading", "título";
     no_file_found: "No file found", "Nenhum arquivo encontrado";
     files: "Files", "Arquivos";
     changes: "Changes", "Alterações";
@@ -114,8 +126,8 @@ texts! {
     current_branch: "current", "atual";
     compare_with: "Compare with: ", "Comparar com: ";
     no_comparison: "none", "nenhum";
-    choose_branch: "Choose a branch or a tag", "Escolha um branch ou uma tag";
-    find_branch: "Find a branch or a tag", "Buscar um branch ou uma tag";
+    choose_branch: "Choose a branch, a tag or a commit", "Escolha um branch, uma tag ou um commit";
+    find_branch: "Find by name, or by the hash of a commit", "Buscar por nome, ou pelo hash de um commit";
     find_commit: "Find by message, author or hash", "Buscar por mensagem, autor ou hash";
     no_commit_found: "No commit found.", "Nenhum commit encontrado.";
     still_looking: "Still looking in the older commits…", "Ainda buscando no histórico mais antigo…";
@@ -209,6 +221,8 @@ texts! {
     whole_file: "Whole file", "Arquivo inteiro";
     shortcuts: "Shortcuts", "Atalhos";
     find_in_file: "Find in file", "Buscar no arquivo";
+    /// The number is `CONTEXT` in `diff.rs` of the core.
+    find_in_part: "This file is large, so only the 10 lines around each change are here.", "Este arquivo é grande, então só as 10 linhas ao redor de cada alteração estão aqui.";
     whole_word: "Whole word", "Palavra inteira";
     previous_match: "Previous match", "Resultado anterior";
     next_match: "Next match", "Próximo resultado";
