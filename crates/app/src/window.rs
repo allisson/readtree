@@ -27,6 +27,7 @@ use readtree_core::{
     Core, Error, Given, Language, Line, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES,
     Theme as Choice,
 };
+use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,6 +37,8 @@ actions!(
         Quit,
         OpenProject,
         CloseProject,
+        MoveProjectUp,
+        MoveProjectDown,
         GoToFile,
         FindInFile,
         SearchProject,
@@ -67,6 +70,22 @@ pub const COLORS: [u32; 6] = [0x1f6aa5, 0x8a3f7c, 0x2d7358, 0x8f3f12, 0x59651c, 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = readtree, no_json)]
 pub struct GoToProject(pub usize);
+
+/// A project that the mouse takes to another place in the sidebar.
+#[derive(Clone)]
+struct DraggedProject {
+    id: ProjectId,
+    /// Its place when the mouse took it.
+    ix: usize,
+    letter: String,
+    color: gpui::Hsla,
+}
+
+impl Render for DraggedProject {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        tile(self.letter.clone(), self.color, px(38.), px(12.)).text_size(px(16.))
+    }
+}
 
 pub struct Main {
     core: Arc<Core>,
@@ -419,6 +438,27 @@ impl Main {
         }
     }
 
+    /// Puts a project in another place of the sidebar. The one on the screen stays there (P8).
+    fn move_project(&mut self, id: ProjectId, to: usize, cx: &mut Context<Self>) {
+        let from = self.projects.iter().position(|p| p.read(cx).id() == id);
+        let Some(from) = from.filter(|_| to < self.projects.len()) else {
+            return;
+        };
+        let active = self.active().cloned();
+        let project = self.projects.remove(from);
+        self.projects.insert(to, project);
+        self.active = active.and_then(|active| self.projects.iter().position(|p| *p == active));
+        self.keep_session(cx);
+        cx.notify();
+    }
+
+    fn move_active(&mut self, step: isize, cx: &mut Context<Self>) {
+        let to = self.active.and_then(|ix| ix.checked_add_signed(step));
+        if let (Some(project), Some(to)) = (self.active(), to) {
+            self.move_project(project.read(cx).id(), to, cx);
+        }
+    }
+
     /// The one on the screen comes first.
     pub fn in_order(&self) -> Vec<Entity<ProjectView>> {
         let mut projects = self.projects.clone();
@@ -720,6 +760,8 @@ impl Main {
                     )),
             )
         });
+        let is_first = self.active == Some(0);
+        let is_last = self.active == self.projects.len().checked_sub(1);
         let menu = project.map(|project| {
             buttons("menu-button").child(
                 Button::new("project-menu")
@@ -745,8 +787,14 @@ impl Main {
                                     .text_color(cx.theme().muted_foreground),
                             ),
                     )
-                    .dropdown_menu(|menu, _, _| {
+                    .dropdown_menu(move |menu, _, _| {
                         menu.menu(text::open_project(), Box::new(OpenProject))
+                            .menu_with_disabled(text::move_up(), Box::new(MoveProjectUp), is_first)
+                            .menu_with_disabled(
+                                text::move_down(),
+                                Box::new(MoveProjectDown),
+                                is_last,
+                            )
                             .menu(text::close_project(), Box::new(CloseProject))
                     }),
             )
@@ -908,9 +956,43 @@ impl Main {
                         .text_size(px(16.)),
                 })
                 .children(name_on_focus);
+            let dragged = DraggedProject {
+                id: project.id(),
+                ix,
+                letter: initial(&project.name()),
+                color: match missing {
+                    true => cx.theme().muted,
+                    false => project_color(project.color),
+                },
+            };
+            let line = cx.theme().ring;
+            // It also takes the space between two buttons, so that no place refuses the project.
+            let target = div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(-4.))
+                .bottom(px(-4.))
+                .border_color(line)
+                .drag_over(
+                    move |style, dragged: &DraggedProject, _, _| match dragged.ix.cmp(&ix) {
+                        Ordering::Less => style.border_b_2(),
+                        Ordering::Equal => style,
+                        Ordering::Greater => style.border_t_2(),
+                    },
+                )
+                .on_drop(cx.listener(move |this, dragged: &DraggedProject, _, cx| {
+                    this.move_project(dragged.id, ix, cx)
+                }));
             // Out of the button, which would cut what does not fit in it.
             div()
+                .id(("project-place", ix))
                 .relative()
+                .on_drag(dragged, |dragged, _, _, cx| {
+                    let dragged = dragged.clone();
+                    cx.new(|_| dragged)
+                })
+                .child(target)
                 .when(active, |project| {
                     let ring = div().absolute().inset_0().rounded(px(16.));
                     project.child(ring.border_2().border_color(cx.theme().ring))
@@ -1314,6 +1396,8 @@ impl Render for Main {
             .when(self.in_settings, |window| window.key_context("Settings"))
             .on_action(cx.listener(Self::on_open_project))
             .on_action(cx.listener(Self::on_close_project))
+            .on_action(cx.listener(|this, _: &MoveProjectUp, _, cx| this.move_active(-1, cx)))
+            .on_action(cx.listener(|this, _: &MoveProjectDown, _, cx| this.move_active(1, cx)))
             .on_action(cx.listener(Self::on_go_to_project))
             .on_action(cx.listener(Self::on_go_to_file))
             .on_action(cx.listener(Self::toggle_settings))

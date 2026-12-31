@@ -240,8 +240,8 @@ It removes limits that the README lists, and shows on the screen what only had a
 It finds the way inside what is on the screen, and changes two things about the window. The behavior is in the spec: section 4.1 for the order of the projects, 4.2 for the options of find in file, 4.3 for the reading view, 4.4 for finding in a diff, 4.7 for the comparison, and 4.11 for the symbols. The suggested order is the one below, and the comparison is the first to leave if the phase grows.
 
 - [x] Write the behavior in the spec.
-- [ ] Use the whole width in the reading view (D1).
-- [ ] Change the order of the projects (P8).
+- [x] Use the whole width in the reading view (D1).
+- [x] Change the order of the projects (P8).
 - [x] Decide if `tree-sitter`, which GPUI Kit already brings, becomes a direct dependency: it does.
 - [ ] Go to a symbol of the file (N5), and check the symbols of TypeScript, whose grammar leaves to the one of JavaScript what both have.
 - [ ] Find in a diff (G8).

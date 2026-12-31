@@ -104,6 +104,79 @@ fn each_project_keeps_its_place() {
     assert_eq!(before, snapshot(&dir.0));
 }
 
+/// P8.
+#[test]
+fn a_project_moves_in_the_sidebar() {
+    let dir = TempDir::new("order");
+    let home = TempDir::new("order-home");
+    let names = ["one", "two", "three"];
+    let folders = names.map(|name| dir.0.join(name));
+    for (folder, name) in folders.iter().zip(names) {
+        fs::create_dir(folder).unwrap();
+        fs::write(folder.join(format!("{name}.txt")), name).unwrap();
+    }
+    let start = |folders: &[std::path::PathBuf]| {
+        let mut command = Command::new(APP);
+        command.args(folders);
+        set_home(&mut command, &home.0);
+        App::start(command)
+    };
+    let is_order = |app: &mut App, expected: [&str; 3]| {
+        let order = |app: &mut App| {
+            let mut places = names.map(|name| {
+                let button = app.until(&format!("find role:button label:{name}"), |e| !e.is_null());
+                (button["bounds"]["y"].as_f64().unwrap(), name)
+            });
+            places.sort_by(|a, b| a.0.total_cmp(&b.0));
+            places.map(|(_, name)| name)
+        };
+        for _ in 0..50 {
+            if order(app) == expected {
+                return;
+            }
+            app.tell("wait 100");
+        }
+        assert_eq!(order(app), expected);
+    };
+    let file = |name: &str| format!("find role:treeitem label:{name}.txt");
+    let mut app = start(&folders);
+    app.until(&file("three"), |e| !e.is_null());
+    let before = snapshot(&dir.0);
+    is_order(&mut app, names);
+    // With the mouse, down and then up. The project on the screen is still there.
+    app.tell("drag role:button label:one role:button label:three");
+    is_order(&mut app, ["two", "three", "one"]);
+    assert_eq!(app.tell(&file("three"))["count"], 1);
+    app.tell("drag role:button label:one role:button label:two");
+    is_order(&mut app, names);
+    // A click still goes to a project, and the shortcuts follow the order.
+    app.tell("click role:button label:two");
+    app.until(&file("two"), |e| !e.is_null());
+    // From the menu, up to the start. There is nowhere else to go up.
+    let up = "role:menuitem label:'Move up'";
+    app.tell(&format!("click {PROJECT_MENU}"));
+    app.until(&format!("find {up}"), |e| !e.is_null());
+    app.tell("wait 200");
+    // Open project, and then Move up.
+    app.tell("key down down enter");
+    is_order(&mut app, ["two", "one", "three"]);
+    app.until(&format!("find {up}"), Value::is_null);
+    assert_eq!(app.tell(&file("two"))["count"], 1);
+    app.tell(&format!("click {PROJECT_MENU}"));
+    app.until(&format!("find {up}"), |e| e["disabled"] == true);
+    app.tell("key escape");
+    app.until(&format!("find {up}"), Value::is_null);
+    app.tell(&format!("key {KEY}-2"));
+    app.until(&file("one"), |e| !e.is_null());
+    app.tell("quit");
+    app.child.wait().unwrap();
+
+    let mut app = start(&[]);
+    app.until(&file("one"), |e| !e.is_null());
+    is_order(&mut app, ["two", "one", "three"]);
+    assert_eq!(before, snapshot(&dir.0));
+}
+
 #[test]
 fn a_search_reaches_every_project() {
     let dir = TempDir::new("search-all");

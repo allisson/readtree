@@ -72,6 +72,8 @@ texts! {
     choose: "Choose", "Escolher";
     open: "Open", "Abrir";
     close_project: "Close project", "Fechar projeto";
+    move_up: "Move up", "Mover para cima";
+    move_down: "Move down", "Mover para baixo";
     recent: "Recent projects", "Projetos recentes";
     find_recent: "Find a recent project", "Buscar um projeto recente";
     no_recent_found: "No recent project found", "Nenhum projeto recente encontrado";
