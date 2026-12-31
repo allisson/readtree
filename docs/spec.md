@@ -56,6 +56,7 @@ Decided on December 29, 2026: the history of a file, finding a commit, a file as
 | P5 | Restore the session when the app opens | Projects and tabs come back. A missing folder shows as unavailable without blocking startup |
 | P6 | List recent projects | A project can be reopened without going through the folder picker |
 | P7 | Open folders from the terminal | `readtree .` opens the current folder, and the terminal is free right after |
+| P8 | Change the order of the projects | A project moves up or down in the sidebar, with the mouse and from the keyboard, and the order is the same after reopening the app |
 
 P5 and P6 are **[Proposed]**, and P7 was decided later. The others come from the handoff.
 
@@ -66,6 +67,14 @@ Rules for several projects (P1, P2, P4) **[Proposed]**:
 - Opening a folder that is already open goes to its project.
 - Closing a project shows the next one in the sidebar, or the previous one when it was the last. There is no confirmation, because nothing is lost on the disk, except when an allowed file has text that was not saved (E3).
 - A folder that does not open shows why, and the open projects stay in the sidebar.
+
+Rules for the order of the projects (P8) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
+
+- Dragging the icon of a project in the sidebar moves it, and a line shows where it will go. A click without dragging still goes to the project.
+- The menu of the project name, in the top bar, has Move up and Move down, which also work from the keyboard. Each one is disabled when the project is already at that end.
+- The project on the screen stays the same, also when another one moves. Every project keeps its color, its tabs and its context.
+- Ctrl+1 to Ctrl+9, go to file and the search in every open project follow the new order. Results of a search that are already on the screen keep theirs until the next search.
+- The order is saved with the session (P5). Nothing changes on the disk of the projects.
 
 Rules for file tabs (P2) **[Proposed]**:
 
@@ -112,6 +121,7 @@ Rules for the command (P7):
 | C7 | Mark changed lines in the code | The mark shows next to the number, and the View changes button opens the diff |
 | C8 | Search content across the whole project, or every open one | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
 | C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice. Text that was not saved stays (E3) |
+| C10 | Match case and use a regular expression in find in file | The two options of C8 are next to the text to find, and find the same matches in the file |
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown. GPUI Kit stops after 20 ms on a language inside another. So in a Markdown file over about 20 KB, headings keep their colors, but bold, links and code inside a paragraph may show plain. The same can happen with a very large script inside HTML.
 - **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.
@@ -121,11 +131,17 @@ Rules for the command (P7):
 - **Hidden files [Proposed]:** files and folders such as `.github` show in the tree and are included in C5 and C8. The `.git` entry is the only one not shown.
 - **Changed-line marks (C7) [Proposed]:** they compare the file on disk with the index, and View changes opens the unstaged diff. New and changed lines have the same mark, and a shorter one shows where lines went away. A file whose changes are all staged has no marks and no View changes button, and neither does an untracked file. A symbolic link has no marks, because the text on the screen is the one of the other file.
 
+Rules for the options of find in file (C10) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
+
+- Both start off, in each tab, and changing one searches again. They are also in the reading view (D5) and in a diff (G8), because the bar is the same.
+- The regular expression has the rules of C8: the same syntax, one line at a time. One with a mistake finds nothing, and the bar shows the reason. An empty match is not counted or marked.
+- A result of the project search opens the file with its options and its text in the bar, so all the matches of the file are marked, and not only the result.
+
 Rules for the project search (C8):
 
 - It searches the current project, for literal text. Three options next to the term change that, and start off: match case, use a regular expression and search every open project. Changing one searches again. A result is a line, with its first match marked.
 - Each project keeps its own term and options. The search in every open project is only one, for all of them. Changing from one to the other takes the term and the options along.
-- **Regular expression [Proposed]:** the syntax is the one of the Rust `regex` crate, without backreferences or look-around, so no expression takes exponential time. It looks at one line at a time, so `^` and `$` are the ends of each line, and nothing goes from a line to the next. An expression that also matches an empty text, such as `a*`, finds every line. One with a mistake finds nothing, and the reason shows in English. The file opens with only the result marked, because the search in the file finds only literal text.
+- **Regular expression [Proposed]:** the syntax is the one of the Rust `regex` crate, without backreferences or look-around, so no expression takes exponential time. It looks at one line at a time, so `^` and `$` are the ends of each line, and nothing goes from a line to the next. An expression that also matches an empty text, such as `a*`, finds every line. One with a mistake finds nothing, and the reason shows in English. The file opens with the same expression in find in file (C10).
 - **Every open project [Proposed]:** one project after the other, the current one first and the others in the order of the sidebar. Each file shows its project. A result in another project brings it to the screen, with the list and the keyboard in its side panel. The limit of results is for each project, so that many in one do not hide the others. A project that cannot be read shows why above the results. Closing a project takes its results away, and one that opens later comes in with the next search.
 - Results show as they are found, in the order of the tree. Typing another term cancels the previous search. Enter searches again. Changes on the disk do not.
 - It reads the current content on disk, without building an index or leaving a process running. **[Proposed]**
@@ -144,7 +160,7 @@ Rules for the project search (C8):
 | D4 | Show local images | Only images inside the project folder are loaded |
 | D5 | Find in the reading view | Ctrl+F shows the total, highlights the matches in the formatted text and moves to the next and previous one, without going to the source |
 
-- **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. "Open Markdown in" of the settings says which one comes first, and changing it also changes the open tabs where the person did not choose. The text is at most 760 px wide, in the middle, and follows the document font, the text size and the line height of the settings. The code in it uses the code font. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block.
+- **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. "Open Markdown in" of the settings says which one comes first, and changing it also changes the open tabs where the person did not choose. The text uses the whole width of the main area, from the left, as the code does, and follows the document font, the text size and the line height of the settings. The code in it uses the code font. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block. Until version 0.13 the text was at most 760 px wide, in the middle. The whole width was decided on December 31, 2026, for phase 10 of the roadmap.
 - **Find in the reading view (D5) [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. It is the same bar of find in file (C4), with the same rules, and it looks in the text as the document shows it. So `**bold** text` is found as `bold text`, and the address of a link is not found. Going to the other view keeps the text to find, and looks again there. A document that shows only its source is searched there.
   - A new text to find goes to the first match from the top of the page. When the file changes, the search is done again and the page stays.
   - Going to the other view keeps the bar as it is, open or closed, and the keyboard goes to the text of the file.
@@ -174,6 +190,7 @@ Rules for the project search (C8):
 | G5 | Show a unified or side-by-side diff | Additions and removals have both a color and a sign, and unchanged sections are collapsed |
 | G6 | Update when the disk changes | The list and the diff reflect the change without reopening the project |
 | G7 | Show a renamed file as one change, here, in a commit and in a comparison | The files and their old names match the ones of `git diff -M` in the test repositories |
+| G8 | Find in a diff | Ctrl+F shows the total, highlights the matches on both sides and moves to the next and previous one |
 
 The reference command for G3 is `git --no-optional-locks status --porcelain=v2 --find-renames --untracked-files=all --ignore-submodules=dirty -- .`, run in the opened folder. Only the tests run it, never the app. The only accepted differences are the filter cases and the repository owned by another user, both listed below.
 
@@ -190,6 +207,13 @@ The name of a Changes tab ends with `(changes)` or `(staged)`. The tab shows the
 The diff on the screen updates when the file or the repository changes, and one in another tab updates when it comes to the screen. The page stays at the same line number, but the unchanged lines that the person expanded are collapsed again, and the selection is lost. If the file is now in conflict, the tab says so and offers View file. **[Proposed]**
 
 An untracked file shows as all added, and a submodule as the line with its commit, as in Git. A diff of a Git LFS file compares the pointers. When only the mode changed, the tab says so in place of the lines. **[Proposed]**
+
+Rules for finding in a diff (G8) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
+
+- It is the bar of find in file (C4), in every Changes tab: of the disk, of a commit and of a comparison.
+- It looks in the added, removed and unchanged lines, also the ones that are collapsed. Going to a match in a collapsed part expands it. An unchanged line counts once, although it shows on both sides in side by side.
+- Where the diff has only the lines around each change, because of its size, it looks only in those lines, and the bar says so.
+- When the diff changes, the search is done again and the page stays.
 
 Cases v1 must handle:
 
@@ -325,12 +349,14 @@ Rules for a file as it was in a commit (H7):
 | B3 | Show the files that the branch changed, and the diff of each one | The files and the lines match `git diff -M base...branch` |
 | B4 | Follow the repository | A new commit in one of the two shows without reopening the project |
 | B5 | Choose a tag in place of a branch, in both fields | The list has the tags of `git tag`, and B2 and B3 match Git with them too |
+| B6 | Choose any commit in place of a branch, in both fields | Typing the start of a hash offers that commit, and B2 and B3 match Git with it too |
 
 The rules below are **[Proposed]**:
 
 - Two fields at the top of History choose the branches. The first one starts as the current branch, whatever it is, and the second one as none, which shows the history of the first. Both find a branch by part of its name. The choice stays while the project is open, and does not come back when the app opens again.
 - The list has the branches of this computer by name, and then the ones of others, as Git had them after the last `git fetch`. The app never asks another computer for them. `origin/HEAD` is not there, because it is another name of one of the others.
 - The tags come last, by name, and each one says that it is a tag, because a branch may have the same name (B5). A tag that does not lead to a commit is in the list, and choosing it says why there is nothing to show.
+- **Any commit (B6):** with four or more characters that a hash can have, the list also offers the commits whose hash starts like that, after the branches and the tags, each one with the first paragraph of its message. A commit that no branch leads to anymore is offered too, if it is still in the repository. The choice stays at that commit. It was decided on December 31, 2026, for phase 10 of the roadmap.
 - With two branches, the first row is "All the changes", selected from the start. Its files are the ones that the branch changed since it left the other one, as in a pull request: what only the other branch changed is not there. The commits come below, and work as in section 4.6.
 - A diff of "All the changes" opens in a Changes tab, with the start of the hashes of the two commits after the name of the file. The tab stays with these two commits, even if the branches go on.
 - **No commit of its own:** when the other branch already has everything, the panel says so.
@@ -468,6 +494,7 @@ Decided on December 29, 2026, for phase 8 of the roadmap.
 | N2 | Go back and forward | After following a link, a result or a name, one shortcut returns to the same file and place, and another one goes forward again |
 | N3 | Copy the path of the file | The clipboard has the path inside the project, with or without the line, and N1 accepts what was copied |
 | N4 | See the way back and forward on the screen | Two buttons do the same as the shortcuts of N2, and are disabled when there is nowhere to go |
+| N5 | Go to a symbol of the file | `@name` in go to file lists the functions, types and headings of the file on the screen, and choosing one goes to its line |
 
 The rules below are **[Proposed]**.
 
@@ -500,6 +527,15 @@ Rules for the buttons to go back and forward (N4), decided on December 30, 2026,
 
 - They are in the top bar, after the button of the side panel, only with an icon, and their hints have the shortcut.
 - They are about the project on the screen. Every place left may be one that N2 skips. Then the button is still enabled and does nothing, as the shortcut.
+
+Rules for going to a symbol (N5), decided on December 31, 2026, for phase 10 of the roadmap:
+
+- In go to file (C5), a text that starts with `@` is about the file on the screen. `@` alone lists all of its symbols, in the order of the file, and more text keeps the ones that have every word, in any case. Each one has its kind and its line. To find a path that starts with `@`, such as a package, type it without the `@`.
+- Choosing one goes to its line, and N2 returns from it.
+- **Languages:** C, C++, C#, Go, Java, JavaScript, TypeScript, PHP, Python, Ruby and Rust, whose grammars already say what a symbol is. In Markdown, the symbols are the headings, and choosing one in the reading view scrolls to it, as in D3. For any other language, the list says that it has no symbols for it.
+- It reads the names in the text, and not what the program means. So it is not a language server, does not go to a definition in another file, and may miss what a macro creates.
+- In an allowed file, it uses the text on the screen, also when it was not saved. A diff, and a file without colors because of its size, have no symbols. A file as it was in a commit (H7) has them.
+- It reads the file outside the interface thread, and stops after a limit of time, because the file is not trusted.
 
 ## 5. Read-only guarantee
 
