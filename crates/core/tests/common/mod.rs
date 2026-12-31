@@ -71,6 +71,22 @@ pub fn hostile_documents() -> [(&'static str, String); 9] {
     ]
 }
 
+/// Images that say their size and have nothing else. The first one is only found to be damaged when it is
+/// drawn. The second one would take 16 GB.
+fn hostile_images() -> [(&'static str, Vec<u8>); 2] {
+    let png = |side: u32| {
+        let side = side.to_be_bytes();
+        [
+            b"\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR",
+            &side[..],
+            &side,
+            b"\x08\x06\0\0\0",
+        ]
+        .concat()
+    };
+    [("damaged.png", png(9)), ("large.png", png(65_535))]
+}
+
 /// `project` is what the tests open. `outside` is next to it, and must never be read.
 pub fn build(base: &Path) -> PathBuf {
     let project = base.join("project");
@@ -94,6 +110,8 @@ pub fn build(base: &Path) -> PathBuf {
         "src",
         "missing.png",
         "traps.svg",
+        "untrusted/damaged.png",
+        "untrusted/large.png",
     ];
     let images: String = addresses.map(|a| format!("![{a}]({a})\n")).concat();
     let html = "<script src='https://example.com/a.js'>fetch('https://example.com')</script>\n\n\
@@ -125,6 +143,9 @@ pub fn build(base: &Path) -> PathBuf {
     fs::create_dir(project.join("untrusted")).unwrap();
     for (name, text) in hostile_documents() {
         write(&format!("untrusted/{name}"), text.as_bytes());
+    }
+    for (name, bytes) in hostile_images() {
+        write(&format!("untrusted/{name}"), &bytes);
     }
     write("src/main.rs", b"fn main() {\n    println!(\"hi\");\n}\n");
     write("src/deep/er/last.txt", b"last\n");

@@ -109,7 +109,7 @@ fn a_document_shows_formatted_or_as_its_source() {
     app.tell(&format!("key {KEY}-shift-f"));
     app.tell("type '# Two'");
     app.until("find role:listitem", |e| e["label"] == "two.md:1 # Two");
-    app.tell("key tab tab tab tab down enter");
+    app.tell("key tab tab tab tab tab down enter");
     app.until(EDITOR, |e| e["value"] == "# Two\n");
     // Its term goes to the bar of the file.
     app.tell("key right");

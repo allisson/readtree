@@ -84,7 +84,7 @@ fn the_language_changes_at_once_and_stays() {
     let shows = |app: &mut App, role: &str, name: &str| {
         app.until(&label(role, name), |e| !e.is_null());
     };
-    // The panel exists before the change, and its field keeps the text it was created with.
+    // The panel exists before the change, and its fields keep the text they were created with.
     app.tell(&format!("key {KEY}-shift-f"));
     shows(&mut app, "textinput", "Search the project");
     app.tell(&format!("key {KEY}-,"));

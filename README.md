@@ -74,7 +74,7 @@ You can also open the app as any other, and choose a folder with Ctrl+O, or Cmd+
 
 ### Read the documents first
 
-Markdown opens formatted, with tables, images and code. Links between documents open in the same project, find works in the formatted text, and one click shows the source. The text uses the whole width of the window.
+Markdown opens formatted, with tables, images and code. Links between documents open in the same project, find works in the formatted text, and one click shows the source. The text uses the whole width of the window. The images of the project open too, and an SVG shows as its text or as an image.
 
 <picture>
   <source srcset="docs/images/reading-dark.webp" media="(prefers-color-scheme: dark)">
@@ -83,7 +83,7 @@ Markdown opens formatted, with tables, images and code. Links between documents 
 
 ### Find it in the whole project
 
-Search for a text or a regular expression, in one project or in every open one. The results show as they are found. Or go to a file by its name, and to a function, a type or a heading of the file on the screen.
+Search for a text or a regular expression, in one project or in every open one, and only in some files if you want, such as `src .rs`. The results show as they are found. Or go to a file by its name, and to a function, a type or a heading of the file on the screen.
 
 <picture>
   <source srcset="docs/images/search-dark.webp" media="(prefers-color-scheme: dark)">
@@ -92,7 +92,7 @@ Search for a text or a regular expression, in one project or in every open one. 
 
 ### See what changed
 
-See what is staged, unstaged and in conflict, with each diff unified or side by side, and find something in it. It follows the disk while you work in another tool.
+See what is staged, unstaged and in conflict, with each diff unified or side by side, and find something in it. One click hides what changed only in spaces. It follows the disk while you work in another tool.
 
 <picture>
   <source srcset="docs/images/conflict-dark.webp" media="(prefers-color-scheme: dark)">
@@ -101,7 +101,7 @@ See what is staged, unstaged and in conflict, with each diff unified or side by 
 
 ### Go through the history
 
-Find a commit by its message, its author or its hash, and see its files and diffs. Follow one file, also from before it had that name, or open it as it was in a commit. Compare any two branches, tags or commits.
+Find a commit by its message, its author or its hash, and see its files and diffs. Copy the hash with one click. Follow one file, also from before it had that name, or open it as it was in a commit. Compare any two branches, tags or commits.
 
 <picture>
   <source srcset="docs/images/history-dark.webp" media="(prefers-color-scheme: dark)">
@@ -200,10 +200,12 @@ The most important limits today:
 **Files**
 
 - Files over 5 MB open without colors, files over 50 MB ask first, and files over 500 MB do not open.
+- Images over 20 MB or 40 million pixels do not open. There is no zoom, and a diff does not show images.
 - A line over 10,000 bytes has no colors, and long lines do not wrap in a file that has one.
 
 **Search**
 
+- The words that choose the files are plain text, without `*` or a way to leave files out.
 - A regular expression looks at one line at a time, without backreferences or look-around.
 - In a diff, a document, or with a regular expression, find in file stops at 10,000 matches.
 - The symbols of a file are only for C, C++, C#, Go, Java, JavaScript, TypeScript, PHP, Python, Ruby, Rust and Markdown. They are the names in the text, so what a macro creates may be missing.
@@ -237,9 +239,9 @@ There is no need to report these. But if one gets in your way, [say so](https://
 
 With the repository of the [Rust language](https://github.com/rust-lang/rust) open, which has 65,717 files, on an Apple M1:
 
-- **0.63 s** to open the app and list the changes.
-- **35 ms** to the first results of a search in all the files.
-- **135 MB** of memory, after two searches.
+- **0.72 s** to open the app and list the changes.
+- **36 ms** to the first results of a search in all the files.
+- **134 MB** of memory, after two searches.
 
 [All the numbers](docs/benchmarks.md), and how they were measured.
 

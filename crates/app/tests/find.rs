@@ -101,7 +101,7 @@ fn finds_an_expression_in_a_file_and_in_its_changes() {
             .as_str()
             .is_some_and(|l| l.starts_with("a.rs:152"))
     });
-    app.tell("key tab tab down enter");
+    app.tell("key tab tab tab down enter");
     app.tell("wait 700");
     app.tell(&format!("key {KEY}-f"));
     app.until(field, |e| e["value"] == "tide\\d");
@@ -246,4 +246,32 @@ fn a_symbol_of_the_file_is_one_text_away() {
     app.tell("key enter");
     line(&mut app, "doc.md:163");
     assert_eq!(before, snapshot(&dir.0));
+}
+
+/// The row is on the screen before GPUI Kit accepts to select it.
+#[test]
+fn enter_opens_a_row_as_soon_as_it_shows() {
+    let dir = TempDir::new("quick-enter");
+    let home = TempDir::new("quick-enter-home");
+    let project = dir.0.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("a.rs"), "struct Tide;\nfn high_tide() {}\n").unwrap();
+    let mut command = Command::new(APP);
+    command.arg(&project);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.until("find role:treeitem label:a.rs", |e| !e.is_null());
+    app.double_click("role:treeitem label:a.rs");
+    app.until("find role:multilinetextinput", |e| !e.is_null());
+    for _ in 0..10 {
+        app.tell(&format!("key {KEY}-p"));
+        app.until("find role:textinput", |e| e["focused"] == true);
+        app.tell("type '@high'");
+        let row = "find label:'high_tide, function, 2'";
+        // Without the pause of `until`, which is longer than what this looks for.
+        while app.tell(row)["count"] == 0 {}
+        app.tell("key enter");
+        app.until(row, Value::is_null);
+        app.until("find role:textinput", Value::is_null);
+    }
 }

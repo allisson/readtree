@@ -11,6 +11,7 @@ use gpui::{
     Context, Entity, FontWeight, HighlightStyle, SharedString, StyledText, Subscription, Task,
     WeakEntity, Window, div, px, rgb,
 };
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
@@ -462,10 +463,19 @@ impl Render for GoTo {
             .on_confirm(move |at, window, cx| {
                 let _ = that.update(cx, |this, cx| this.choose(at, window, cx));
             });
-        match symbols {
+        let command = match symbols {
             Some(symbols) => command.group(symbols),
             None => groups.fold(command, Command::group),
-        }
+        };
+        // The row that `select` chose shows before GPUI Kit accepts it, and Enter would do nothing.
+        div()
+            .capture_action(cx.listener(|this, _: &Confirm, window, cx| {
+                if this.state.read(cx).selected_index().is_none() {
+                    cx.stop_propagation();
+                    this.choose(this.chosen, window, cx);
+                }
+            }))
+            .child(command)
     }
 }
 

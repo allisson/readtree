@@ -177,7 +177,7 @@ fn reading_each_repository_changes_nothing_and_runs_nothing() {
             };
             // A commit ends with its time zone.
             has(&mut app, "listitem", &|l| l.ends_with(char::is_alphabetic));
-            app.tell("key tab tab down enter");
+            app.tell("key tab tab tab down enter");
             has(&mut app, "tab", &|l| {
                 let hash = l.strip_suffix(')').and_then(|l| l.rsplit('(').next());
                 hash.is_some_and(|h| h.len() == 7 && h.chars().all(|c| c.is_ascii_hexdigit()))

@@ -39,7 +39,7 @@ pub use find::Files;
 pub use git::{Branch, Head};
 pub use handover::Given;
 pub use history::{ChangedFile, Commit, CommitDetails, CommitId, Fork, History};
-pub use image::{Image, ImageKind};
+pub use image::{Image, ImageKind, MAX_BYTES as MAX_IMAGE_BYTES, MAX_PIXELS as MAX_IMAGE_PIXELS};
 pub use line::{Line, split_line};
 pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
@@ -85,6 +85,10 @@ pub enum Error {
     Large(u64),
     /// Over [`MAX_FILE_BYTES`].
     TooLarge(u64),
+    /// An image with too many bytes or pixels.
+    LargeImage,
+    /// It starts as an image, and the rest does not make one.
+    DamagedImage,
     /// Too many lines of a file changed, and nobody agreed to open the diff.
     ManyChanges {
         added: u32,
@@ -271,7 +275,8 @@ impl Core {
 
     /// Compares two versions of a file that `status`, `commit` or `changed_files` lists. `from` is the old
     /// name that they give, and counts only while the old version has no file with the new one. `large` says
-    /// that the person agreed to open a large file, or one with many changes.
+    /// that the person agreed to open a large file, or one with many changes. `ignore_spaces` compares the
+    /// lines as `git diff -w` does.
     pub fn diff(
         &self,
         id: ProjectId,
@@ -279,8 +284,10 @@ impl Core {
         file: &RelPath,
         from: Option<&RelPath>,
         large: bool,
+        ignore_spaces: bool,
     ) -> Result<FileDiff, Error> {
-        diff::diff(&self.roots(id).0, which, file, from, large)
+        let root = &self.roots(id).0;
+        diff::diff(root, which, file, from, large, ignore_spaces)
     }
 
     /// Reads a file as a commit has it, as text. `large` says that the person agreed to open a large one.
@@ -331,9 +338,10 @@ impl Core {
     }
 
     /// Searches the files of the project for a text or a regular expression, on other threads. Dropping the result stops it.
-    pub fn search(&self, id: ProjectId, query: Query) -> Search {
+    /// It reads only the files whose path has every word of `files`, or all of them without a word.
+    pub fn search(&self, id: ProjectId, query: Query, files: &str) -> Search {
         let (root, named) = self.roots(id);
-        Search::start(root, named, query)
+        Search::start(root, named, query, files)
     }
 
     /// Reads a file as text, following a symbolic link only while it stays in the project. `large` says
@@ -357,7 +365,8 @@ impl Core {
         file.save(&root, &named, text)
     }
 
-    /// Reads an image to show in a document. An SVG comes without its references to other files.
+    /// Reads an image to show. An SVG comes without its references to other files. [`Error::Binary`] when the
+    /// content is not of an image.
     pub fn image(&self, id: ProjectId, file: &RelPath) -> Result<Image, Error> {
         let (root, named) = self.roots(id);
         image::load(&path::resolve(&root, &named, file)?)

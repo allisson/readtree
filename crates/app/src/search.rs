@@ -29,6 +29,8 @@ pub struct SearchPanel {
     /// `None` for every open project.
     project: Option<ProjectId>,
     term: Entity<InputState>,
+    /// The words that the path of a file must have (C11).
+    files: Entity<InputState>,
     match_case: bool,
     regex: bool,
     /// What found the results on the screen.
@@ -38,7 +40,7 @@ pub struct SearchPanel {
     progress: Vec<(Rc<Owner>, Progress)>,
     /// Dropping it stops the search.
     running: Task<()>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// The project of a result.
@@ -67,6 +69,7 @@ impl SearchPanel {
     ) -> Self {
         let name = term_name(project.is_none());
         let term = cx.new(|cx| InputState::new(window, cx).placeholder(name));
+        let files = cx.new(|cx| InputState::new(window, cx).placeholder(text::search_files()));
         let results = cx.new(|cx| {
             let empty = Results {
                 found: vec![],
@@ -78,11 +81,13 @@ impl SearchPanel {
         });
         // GPUI Kit leaves the list out of the Tab order.
         let _ = results.focus_handle(cx).tab_stop(true);
-        let typed = cx.subscribe_in(&term, window, |this, _, event: &InputEvent, window, cx| {
-            // Enter searches again, because the files may have changed.
-            if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
-                this.search(window, cx);
-            }
+        let [typed, typed_files] = [&term, &files].map(|field| {
+            cx.subscribe_in(field, window, |this, _, event: &InputEvent, window, cx| {
+                // Enter searches again, because the files may have changed.
+                if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
+                    this.search(window, cx);
+                }
+            })
         });
         let chosen = cx.subscribe_in(&results, window, |this, _, event, window, cx| {
             if let ListEvent::Confirm(at) = event {
@@ -94,21 +99,25 @@ impl SearchPanel {
             core,
             project,
             term,
+            files,
             match_case: false,
             regex: false,
             searched: Query::default(),
             results,
             progress: vec![],
             running: Task::ready(()),
-            _subscriptions: [typed, chosen],
+            _subscriptions: [typed, typed_files, chosen],
         }
     }
 
-    /// The field keeps its text from when it was created.
+    /// Each field keeps its text from when it was created.
     pub fn use_language(&self, window: &mut Window, cx: &mut Context<Self>) {
         let name = term_name(self.project.is_none());
         self.term
             .update(cx, |term, cx| term.set_placeholder(name, window, cx));
+        self.files.update(cx, |files, cx| {
+            files.set_placeholder(text::search_files(), window, cx)
+        });
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -135,12 +144,13 @@ impl SearchPanel {
             return;
         }
         let owners = self.owners(cx);
+        let files = self.files.read(cx).value();
         let core = self.core.clone();
         self.running = cx.spawn_in(window, async move |this, cx| {
             let mut first = true;
             // One at a time, so that the others do not delay the first.
             for owner in &owners {
-                let search = core.search(owner.id, query.clone());
+                let search = core.search(owner.id, query.clone(), &files);
                 loop {
                     search.changed().await;
                     let (found, progress) = search.take();
@@ -238,6 +248,7 @@ impl SearchPanel {
             .and_then(|m| m.read(cx).active().cloned());
         let Some(project) = project else { return };
         let (query, wide) = (self.query(cx), self.project.is_some());
+        let files = self.files.read(cx).value();
         self.running = Task::ready(());
         let other = project.update(cx, |project, cx| project.search_wide(wide, window, cx));
         other.update(cx, |other, cx| {
@@ -246,6 +257,9 @@ impl SearchPanel {
             other
                 .term
                 .update(cx, |term, cx| term.set_value(query.term, window, cx));
+            other
+                .files
+                .update(cx, |field, cx| field.set_value(files, window, cx));
             other.search(window, cx);
             other.focus(window, cx);
         });
@@ -257,6 +271,9 @@ impl SearchPanel {
             done: true,
             ..Progress::default()
         };
+        // One with an error says so by itself.
+        let mut read = self.progress.iter().filter(|(_, p)| p.error.is_none());
+        total.no_files = read.all(|(_, p)| p.no_files);
         let mut errors = vec![];
         for (owner, p) in &self.progress {
             match &p.error {
@@ -505,28 +522,29 @@ impl Render for SearchPanel {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.change_reach(window, cx))),
             );
+        let field = |state, icon, name| {
+            let input = Input::new(state)
+                .aria_label(name)
+                .pl_3()
+                .pr(px(5.))
+                .rounded(px(11.))
+                .border(px(1.5))
+                .bg(cx.theme().background)
+                .text_size(px(14.))
+                .prefix(
+                    Icon::new(icon)
+                        .size(px(15.))
+                        .text_color(cx.theme().muted_foreground),
+                );
+            // `Input` has another `h`, only for one with many lines.
+            Styled::h(input, px(38.))
+        };
+        let term = field(&self.term, IconName::Search, term_name(everywhere));
+        let files = field(&self.files, IconName::File, text::search_files_label());
         v_flex()
             .size_full()
-            .child(
-                // `Input` has another `h`, only for one with many lines.
-                Styled::h(
-                    Input::new(&self.term)
-                        .aria_label(term_name(everywhere))
-                        .pl_3()
-                        .pr(px(5.))
-                        .rounded(px(11.))
-                        .border(px(1.5))
-                        .bg(cx.theme().background)
-                        .text_size(px(14.))
-                        .prefix(
-                            Icon::new(IconName::Search)
-                                .size(px(15.))
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .suffix(options),
-                    px(38.),
-                ),
-            )
+            .child(term.suffix(options))
+            .child(files.mt_1p5())
             .children(self.status().map(|status| {
                 div()
                     .px(px(10.))

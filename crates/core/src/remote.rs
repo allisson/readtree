@@ -212,7 +212,7 @@ mod tests {
         }
         assert_eq!(get(&normal, "/page"), Err(Error::Binary));
         assert!(matches!(get(&normal, "/none"), Err(Error::Other(_))));
-        assert!(matches!(get(&normal, "/endless"), Err(Error::TooLarge(_))));
+        assert!(matches!(get(&normal, "/endless"), Err(Error::LargeImage)));
 
         let start = Instant::now();
         assert!(get(&agent(trusted(), Duration::from_millis(500)), "/slow").is_err());

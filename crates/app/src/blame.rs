@@ -1,7 +1,7 @@
 //! Who wrote each line of the file on the screen, next to the lines, and the commit of the line with the cursor
 //! (docs/spec.md, section 4.8).
 
-use crate::look::{text_button, text_button_if};
+use crate::look::{hash_button, text_button, text_button_if};
 use crate::project::{Place, ProjectView};
 use crate::text;
 use gpui::prelude::*;
@@ -119,12 +119,7 @@ impl LineCommits {
         let (what, who) = match (&self.read, blamed) {
             (_, Some(Some(BlamedCommit { commit, .. }))) => (
                 commit.subject.clone(),
-                Some(format!(
-                    "{} · {} · {}",
-                    commit.author,
-                    day(commit),
-                    commit.id
-                )),
+                Some((format!("{} · {} ·", commit.author, day(commit)), commit.id)),
             ),
             (_, Some(None)) => (text::not_committed().into(), None),
             (Some(Err(e)), _) => (text::error(e), None),
@@ -134,7 +129,8 @@ impl LineCommits {
         };
         let notice = blame.filter(|blame| blame.misses_ignored());
         let notice = notice.map(|_| text::ignored_unread());
-        let parts = [Some(&*what), who.as_deref(), notice];
+        let said = who.as_ref().map(|(who, hash)| format!("{who} {hash}"));
+        let parts = [Some(&*what), said.as_deref(), notice];
         let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let open = blamed.flatten().and_then(|blamed| {
             let (path, from) = blamed.file.clone()?;
@@ -181,9 +177,15 @@ impl LineCommits {
                     .min_w_0()
                     .gap_3()
                     .child(div().min_w_0().truncate().child(what))
-                    .children(who.map(|who| {
-                        let who = div().flex_shrink_0().max_w(px(420.)).truncate().child(who);
-                        who.text_size(px(12.)).text_color(theme.muted_foreground)
+                    .children(who.map(|(who, hash)| {
+                        let who = div().min_w_0().truncate().child(who);
+                        h_flex()
+                            .flex_shrink_0()
+                            .max_w(px(420.))
+                            .text_size(px(12.))
+                            .text_color(theme.muted_foreground)
+                            .child(who)
+                            .child(hash_button(hash, cx))
                     }))
                     .children(notice.map(|notice| {
                         div()

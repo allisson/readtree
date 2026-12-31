@@ -106,7 +106,7 @@ fn each_tab_keeps_its_place() {
     app.until("find role:listitem", |e| {
         e["label"] == "long.rs:301 fn f() {"
     });
-    app.tell("key tab tab tab tab down enter");
+    app.tell("key tab tab tab tab tab down enter");
     app.tell("wait 500");
     app.tell("click role:tab label:Files");
     let fold = "find role:button label:Fold";
@@ -174,7 +174,7 @@ fn each_tab_keeps_its_place() {
     app.until("find role:listitem", |e| {
         e["label"] == "long.rs:1 const A: u8 = 1;"
     });
-    app.tell("key tab tab tab tab down enter down enter");
+    app.tell("key tab tab tab tab tab down enter down enter");
     app.until(editor, |e| e["value"] == longer.as_str());
     app.tell("click role:tab label:Files");
     app.tell("click role:treeitem label:two.txt");
@@ -500,4 +500,296 @@ fn without_a_file_the_screen_says_what_to_do() {
     app.tell("wait 300");
     app.tell("click role:button label:'Search in project'");
     app.until(field, |e| e["focused"] == true);
+}
+
+#[test]
+fn the_tree_shows_the_file_on_the_screen() {
+    let dir = TempDir::new("in-tree");
+    let home = TempDir::new("in-tree-home");
+    let (project, other) = (dir.0.join("project"), dir.0.join("other"));
+    for folder in [&project.join("a/b"), &project.join("locked"), &other] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    for file in ["a/b/deep.txt", "locked/in.txt", "gone.txt"] {
+        fs::write(project.join(file), file).unwrap();
+    }
+    for n in 10..90 {
+        fs::write(project.join(format!("f{n}.txt")), format!("{n}")).unwrap();
+    }
+    let start = |projects: &[&std::path::Path]| {
+        let mut command = Command::new(APP);
+        command.args(projects);
+        set_home(&mut command, &home.0);
+        let mut app = App::start(command);
+        app.tell("wait 1000");
+        app.tell("resize 1000 500");
+        app
+    };
+    let mut app = start(&[&other, &project]);
+    let editor = "find role:multilinetextinput";
+    let go_to = |app: &mut App, file: &str, text: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{file}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.until(editor, |e| e["value"] == text && e["focused"] == true);
+    };
+    let row = |name: &str| format!("find role:treeitem label:{name}");
+    let selected = |e: &Value| e["selected"] == true;
+    let deep = row("deep.txt");
+
+    // It opens the folders, and the keyboard stays in the file.
+    go_to(&mut app, "deep", "a/b/deep.txt");
+    let place = app.until(&deep, selected);
+    assert_eq!(app.tell(editor)["elements"][0]["focused"], true);
+    // It scrolls only when the row is not visible.
+    go_to(&mut app, "f10", "10");
+    app.until(&row("f10.txt"), selected);
+    assert_eq!(
+        app.until(&deep, |e| !selected(e))["bounds"],
+        place["bounds"]
+    );
+    go_to(&mut app, "f89", "89");
+    app.until(&row("f89.txt"), selected);
+    app.until(&deep, Value::is_null);
+    app.tell("key ctrl-tab");
+    app.until(&deep, selected);
+
+    // A folder that the person closes stays closed, until a tab comes to the screen again.
+    app.tell("scroll role:tree 0 9000");
+    app.until(&row("a"), |e| !e.is_null());
+    app.tell("click role:treeitem label:a");
+    app.until(&deep, Value::is_null);
+    fs::write(project.join("a/new.txt"), "").unwrap();
+    fs::write(project.join("aa.txt"), "").unwrap();
+    app.until(&row("aa.txt"), |e| !e.is_null());
+    app.tell("click role:button label:'Close f89.txt'");
+    app.tell(&format!("key {KEY}-1"));
+    app.until(editor, Value::is_null);
+    app.tell(&format!("key {KEY}-2"));
+    app.until(editor, |e| e["value"] == "a/b/deep.txt");
+    app.tell("wait 500");
+    app.until(&deep, Value::is_null);
+    app.tell("key ctrl-tab");
+    app.until(&row("f10.txt"), selected);
+    app.until(&deep, Value::is_null);
+    app.tell("key ctrl-tab");
+    app.until(&deep, selected);
+
+    // The side panel does not change, and the tree shows the file when it comes back.
+    app.tell("click role:tab label:Changes");
+    app.tell("key ctrl-tab");
+    app.until(editor, |e| e["value"] == "10");
+    app.until("find role:tree", Value::is_null);
+    app.tell("click role:tab label:Files");
+    app.until(&row("f10.txt"), selected);
+    app.tell(&format!("key {KEY}-b"));
+    app.tell("key ctrl-tab");
+    app.until(editor, |e| e["value"] == "a/b/deep.txt");
+    app.tell(&format!("key {KEY}-b"));
+    app.until(&deep, selected);
+
+    // A file that is not there anymore changes nothing.
+    go_to(&mut app, "gone", "gone.txt");
+    app.until(&row("gone.txt"), |e| e.is_null() || selected(e));
+    app.tell("key ctrl-tab");
+    app.until(&deep, selected);
+    fs::remove_file(project.join("gone.txt")).unwrap();
+    app.tell("wait 1000");
+    app.tell("key ctrl-shift-tab");
+    app.until(editor, |e| e["value"] == "gone.txt");
+    app.tell("wait 500");
+    app.until(&deep, selected);
+    app.tell(&format!("key {KEY}-w"));
+
+    // A folder that cannot be read shows its error.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = project.join("locked");
+        let allow = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+        app.tell(&format!("key {KEY}-b"));
+        go_to(&mut app, "locked", "locked/in.txt");
+        allow(0o000);
+        // An administrator can read it anyway.
+        if fs::read_dir(&locked).is_err() {
+            app.tell(&format!("key {KEY}-b"));
+            app.until(&row("locked"), selected);
+            app.until(&row("in.txt"), Value::is_null);
+        }
+        allow(0o755);
+        go_to(&mut app, "f10", "10");
+    }
+
+    // The tab of the last session, too.
+    go_to(&mut app, "deep", "a/b/deep.txt");
+    app.tell("wait 1500");
+    drop(app);
+    let mut app = start(&[]);
+    app.until(editor, |e| e["value"] == "a/b/deep.txt");
+    app.until(&deep, selected);
+}
+
+#[test]
+fn an_image_opens_in_its_tab() {
+    let dir = TempDir::new("picture");
+    let home = TempDir::new("picture-home");
+    let project = build(&dir.0);
+    let file = |name: &str| project.join(name);
+    // One pixel, and a name that says something else.
+    let small: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\x33\x88\xFF\xFF\xFF\xFF\
+        \x2C\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3B";
+    let large = include_bytes!("../../../docs/images/diff-light.webp");
+    fs::write(file("small.txt"), small).unwrap();
+    fs::write(file("large.webp"), large).unwrap();
+    fs::write(file("cut.webp"), &large[..2_000]).unwrap();
+    fs::write(file("words.png"), "only words\n").unwrap();
+    let svg = |side: u32| {
+        let size = format!("width='{side}' height='{side}'");
+        let shape = "<path fill='#38f' d='M0 0h900v900z'/>";
+        format!("<svg xmlns='http://www.w3.org/2000/svg' {size}>{shape}</svg>\n")
+    };
+    fs::write(file("shape.svg"), svg(100)).unwrap();
+
+    let mut command = Command::new(APP);
+    command.arg(&project);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 600");
+    let go_to = |app: &mut App, text: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{text}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        // The dialog takes the clicks until it goes away.
+        app.tell("wait 500");
+    };
+    #[track_caller]
+    fn picture(app: &mut App, name: &str) -> (f64, f64) {
+        app.until("find role:image", |e| e["label"] == name);
+        let found = app.until("find id:image", |e| !e.is_null());
+        let side = |side: &str| found["bounds"][side].as_f64().unwrap();
+        (side("width"), side("height"))
+    }
+    let editor = "find role:multilinetextinput";
+    let source = "find role:tab label:Source";
+    let save = |app: &mut App, name: &str| {
+        if let Some(folder) = std::env::var_os("IMAGE_PICTURES") {
+            app.tell("wait 300");
+            let to = std::path::Path::new(&folder).join(name);
+            app.tell(&format!("screenshot '{}'", to.display()));
+        }
+    };
+
+    // The content says what a file is. An image is never larger than its own size.
+    go_to(&mut app, "words.png");
+    app.until(editor, |e| e["value"] == "only words\n");
+    go_to(&mut app, "small.txt");
+    assert_eq!(picture(&mut app, "small.txt"), (1., 1.));
+    assert_eq!(app.tell(editor)["count"], 0);
+    assert_eq!(app.tell(source)["count"], 0);
+    let allow = app.tell("find role:button label:Read-only");
+    assert_eq!(allow["count"], 0, "{allow}");
+    // There is no text to look for.
+    app.tell(&format!("key {KEY}-f"));
+    app.tell("wait 300");
+    assert_eq!(app.tell("find role:textinput")["count"], 0);
+    // A large one shows whole.
+    go_to(&mut app, "large.webp");
+    let (width, height) = picture(&mut app, "large.webp");
+    assert!(width > 300. && width < 800. && height > 100. && height < 600.);
+    save(&mut app, "large.png");
+    go_to(&mut app, "cut.webp");
+    app.until("find role:tab label:cut.webp", |e| e["selected"] == true);
+    app.tell("wait 500");
+    assert_eq!(app.tell("find id:image")["count"], 0);
+    save(&mut app, "cut.png");
+
+    // The ones of the project full of traps: an SVG that asks for other files, one that cannot be drawn and
+    // one over the limits.
+    go_to(&mut app, "traps.svg");
+    app.until(editor, |e| !e.is_null());
+    app.tell("click role:tab label:Image");
+    assert_eq!(picture(&mut app, "traps.svg"), (9., 9.));
+    save(&mut app, "traps.png");
+    for name in ["damaged.png", "large.png"] {
+        go_to(&mut app, name);
+        app.until(&format!("find role:tab label:{name}"), |e| {
+            e["selected"] == true
+        });
+        app.tell("wait 500");
+        assert_eq!(app.tell("find id:image")["count"], 0, "{name}");
+        assert_eq!(app.tell(editor)["count"], 0, "{name}");
+        save(&mut app, &format!("trap-{name}"));
+    }
+
+    // An SVG starts in its source, and the image follows the disk.
+    go_to(&mut app, "shape.svg");
+    app.until(editor, |e| e["value"] == svg(100).as_str());
+    app.tell("click role:tab label:Image");
+    assert_eq!(picture(&mut app, "shape.svg").0.round(), 100.);
+    assert_eq!(app.tell(editor)["count"], 0);
+    save(&mut app, "svg.png");
+    fs::write(file("shape.svg"), svg(200)).unwrap();
+    app.until("find id:image", |e| {
+        e["bounds"]["width"].as_f64().unwrap_or(0.).round() == 200.
+    });
+    // Going back returns to the image, and a line is of the source.
+    go_to(&mut app, "small.txt");
+    picture(&mut app, "small.txt");
+    app.tell(&format!("key {BACK}"));
+    picture(&mut app, "shape.svg");
+    go_to(&mut app, ":1");
+    app.until(editor, |e| e["value"] == svg(200).as_str());
+    app.tell(&format!("key {BACK}"));
+    picture(&mut app, "shape.svg");
+    // One that cannot be drawn says so, and still has its source.
+    fs::write(file("shape.svg"), "<svg\n").unwrap();
+    app.until("find id:image", Value::is_null);
+    save(&mut app, "bad-svg.png");
+    app.tell("click role:tab label:Source");
+    app.until(editor, |e| e["value"] == "<svg\n");
+    // Only the source can be edited.
+    fs::write(file("shape.svg"), svg(100)).unwrap();
+    app.until(editor, |e| e["value"] == svg(100).as_str());
+    app.tell("click role:tab label:Image");
+    picture(&mut app, "shape.svg");
+    app.tell("click role:button label:Read-only");
+    app.until(editor, |e| e["focused"] == true);
+    // The image does not have the text that was not saved.
+    app.tell("type 'x'");
+    app.until("find role:tab label:'shape.svg, Not saved'", |e| {
+        !e.is_null()
+    });
+    app.tell("click role:tab label:Image");
+    assert_eq!(picture(&mut app, "shape.svg").0.round(), 100.);
+    app.tell("click role:tab label:Source");
+    app.until(editor, |e| {
+        e["value"].as_str().is_some_and(|text| text.contains('x'))
+    });
+
+    // A file may stop being an image, and start again. One that is gone keeps the last content.
+    go_to(&mut app, "small.txt");
+    picture(&mut app, "small.txt");
+    fs::write(file("small.txt"), "a text\n").unwrap();
+    app.until(editor, |e| e["value"] == "a text\n");
+    app.tell("click role:multilinetextinput");
+    fs::write(file("small.txt"), small).unwrap();
+    picture(&mut app, "small.txt");
+    assert_eq!(app.tell(editor)["count"], 0);
+    // The shortcuts still work.
+    go_to(&mut app, "large.webp");
+    picture(&mut app, "large.webp");
+    // Also while the app still reads it again. The notice takes some of the height. The driver does not see
+    // the notice itself.
+    let top = |e: &Value| e["bounds"]["y"].as_f64();
+    let before = app.tell("find role:image")["elements"][0].clone();
+    fs::remove_file(file("large.webp")).unwrap();
+    app.until("find role:image", |e| top(e) > top(&before));
+    app.tell("wait 1500");
+    app.until("find role:image", |e| top(e) > top(&before));
+    save(&mut app, "gone.png");
 }

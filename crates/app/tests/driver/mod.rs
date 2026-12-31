@@ -88,10 +88,9 @@ impl App {
         assert_eq!(reply["ok"], true, "{line}: {reply}");
         reply
     }
-    /// Asks again until the first element, or null without one, passes `check`, and returns it.
-    #[track_caller]
     /// From the menu with the name of the project.
     #[allow(dead_code)]
+    #[track_caller]
     pub fn close_project(&mut self) {
         self.tell(&format!("click {PROJECT_MENU}"));
         let close = "role:menuitem label:'Close project'";
@@ -111,6 +110,8 @@ impl App {
         }
     }
 
+    /// Asks again until the first element, or null without one, passes `check`, and returns it.
+    #[track_caller]
     pub fn until(&mut self, line: &str, check: impl Fn(&Value) -> bool) -> Value {
         let mut reply = Value::Null;
         for _ in 0..100 {

@@ -14,10 +14,37 @@ pub struct Files(Vec<File>);
 
 struct File {
     path: RelPath,
-    /// In lower case, with `/` on every system.
+    /// The one that [`lower`] gives.
     text: String,
     /// Where the file name starts in `text`.
     name: usize,
+}
+
+/// The words that a path must have, in any case and any order.
+pub(crate) struct Words(Vec<String>);
+
+impl Words {
+    pub fn new(text: &str) -> Self {
+        let mut text = text.to_lowercase();
+        if cfg!(windows) {
+            text = text.replace('\\', "/");
+        }
+        Self(text.split_whitespace().map(String::from).collect())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `path` is the one that [`lower`] gives.
+    pub fn are_in(&self, path: &str) -> bool {
+        self.0.iter().all(|word| path.contains(word))
+    }
+}
+
+/// In lower case, with `/` on every system.
+pub(crate) fn lower(path: &RelPath) -> String {
+    path.to_string().to_lowercase()
 }
 
 impl Files {
@@ -26,14 +53,9 @@ impl Files {
     /// First the names that start with the last word, then the ones that contain it, then the ones where
     /// only the folders do. A shorter path comes first.
     pub fn find(&self, words: &str, limit: usize) -> Vec<&RelPath> {
-        let mut words = words.to_lowercase();
-        if cfg!(windows) {
-            words = words.replace('\\', "/");
-        }
-        let words: Vec<&str> = words.split_whitespace().collect();
-        let last = words.last().map_or("", |w| w.rsplit('/').next().unwrap());
-        let has_all = |f: &&File| words.iter().all(|w| f.text.contains(w));
-        let mut found: Vec<_> = (self.0.iter().filter(has_all))
+        let words = Words::new(words);
+        let last = words.0.last().map_or("", |w| w.rsplit('/').next().unwrap());
+        let mut found: Vec<_> = (self.0.iter().filter(|f| words.are_in(&f.text)))
             .map(|f| {
                 let name = &f.text[f.name..];
                 let place = (!name.starts_with(last), !name.contains(last));
@@ -50,7 +72,7 @@ impl Files {
 /// left out: the tree shows its error.
 pub(crate) fn files(root: &Path, wanted: &Weak<()>) -> Result<Files, Error> {
     let file = |path: RelPath| {
-        let text = path.to_string().to_lowercase();
+        let text = lower(&path);
         let name = text.rfind('/').map_or(0, |at| at + 1);
         File { path, text, name }
     };

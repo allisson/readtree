@@ -226,6 +226,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         );
     }
     let key = KEY;
+    let go_to_main = |app: &mut App| {
+        app.tell(&format!("key {key}-p"));
+        app.tell("wait 1000");
+        app.tell("type src/main.rs");
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.until("find role:treeitem label:main.rs", |e| {
+            e["selected"] == true
+        });
+        app.tell("wait 500");
+    };
     // The arrows move the divider, which comes before the tabs, and stop at the smallest width.
     let width = |e: &Value| e["bounds"]["width"].as_f64().unwrap();
     let normal = width(&app.tell("find role:tree")["elements"][0]);
@@ -314,6 +325,13 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let old = format!("find role:tab label:'last.txt at {}'", oldest.trim());
     app.until(&old, |e| e["selected"] == true);
     app.until(line, starts("first · t · "));
+    let whole = git(&project, &["rev-parse", oldest.trim()]);
+    let copied = format!("Copied: {}", String::from_utf8(whole).unwrap().trim());
+    app.tell(&format!(
+        "click role:button label:'Copy the hash {}'",
+        oldest.trim()
+    ));
+    app.until("find role:status id:notice", |e| e["label"] == *copied);
     app.tell(&format!("key {BACK}"));
     app.until("find role:tab label:last.txt", |e| e["selected"] == true);
     app.tell("click role:button label:Blame");
@@ -344,6 +362,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         }
     }
 
+    // An SVG asks for a file outside and one in the other computer, and only its own shape shows (C12).
+    app.tell(&format!("key {key}-p"));
+    app.tell("wait 1000");
+    app.tell("type traps.svg");
+    app.tell("wait 200");
+    app.tell("key enter");
+    app.until("find role:tab label:traps.svg", |e| e["selected"] == true);
+    app.tell("wait 500");
+    app.tell("click role:tab label:Image");
+    app.until("find id:image", |e| !e.is_null());
+
     // Finding in a document looks in the text as it shows, without the marks of the source.
     app.tell(&format!("key {key}-p"));
     app.tell("wait 1000");
@@ -369,8 +398,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:2 println!(\"changed\");"
     });
-    // After the three options of the search.
-    app.tell("key tab tab tab tab down enter");
+    // After the three options of the search and the field of the files.
+    app.tell("key tab tab tab tab tab down enter");
     let editor = "find role:multilinetextinput";
     app.until(editor, |e| {
         e["value"]
@@ -381,10 +410,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("wait 500");
     app.tell(&format!("key {key}-f"));
     app.until("find role:label", |e| e["value"] == "1/1");
-    // The first field is the one of the project search.
+    // The first two fields are the ones of the project search.
     let field = app.tell("find role:textinput");
-    assert_eq!(field["elements"][1]["value"], "println", "{field}");
+    assert_eq!(field["elements"][2]["value"], "println", "{field}");
     app.tell("key escape");
+    // Only in some files, in any case (C11).
+    let files = "role:textinput label:'Only in files with these words in the path'";
+    app.tell(&format!("click {files}"));
+    app.tell("type 'MAIN .md'");
+    app.until("find role:listitem", Value::is_null);
+    app.tell("key backspace backspace backspace");
+    app.until("find role:listitem", |e| !e.is_null());
     // The button that matches the case comes after the term, and searches again.
     app.tell(&format!("key {key}-shift-f"));
     app.tell("key tab space");
@@ -403,11 +439,28 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("wait 300");
     app.tell("key tab down");
     app.until("find role:group id:message", |e| e["label"] == "first");
+    // A commit that changed only spaces, without them and with them again (G9).
+    app.tell("click role:textinput label:'Find by message, author or hash'");
+    app.tell(&format!("key {key}-a"));
+    app.tell("type SPACES");
+    app.tell("wait 300");
+    app.tell("key tab down");
+    app.until("find role:group id:message", |e| e["label"] == "spaces");
+    let file = "role:listitem label:'src/deep/er/last.txt, Modified'";
+    app.until(&format!("find {file}"), |e| !e.is_null());
+    app.tell(&format!("click {file}"));
+    let changed = "find role:group label:'1 line added, 1 removed'";
+    app.until(changed, |e| !e.is_null());
+    app.tell("click role:button label:'Ignore spaces'");
+    app.until(changed, Value::is_null);
+    let show = "role:button label:'Show these lines'";
+    app.until(&format!("find {show}"), |e| !e.is_null());
+    app.tell(&format!("click {show}"));
+    app.until(changed, |e| !e.is_null());
     // Only the ones of a file, and back to all of them.
     app.tell("click role:tab label:Files");
-    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
-    app.tell("click role:treeitem label:main.rs");
-    app.tell("wait 500");
+    // The tree shows the file on the screen, which may be far from the last one.
+    go_to_main(&mut app);
     app.tell("click role:button label:'History of this file'");
     app.until("find role:group id:history-file", |e| {
         e["label"] == "src/main.rs"
@@ -463,10 +516,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:label", |e| e["value"] == "1/1");
     app.tell("key escape");
     app.tell("click role:tab label:Files");
-    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
+    go_to_main(&mut app);
     // A symbol of the file on the screen.
-    app.tell("click role:treeitem label:main.rs");
-    app.tell("wait 500");
     app.tell(&format!("key {key}-p"));
     app.tell("wait 500");
     app.tell("type @MAIN");
@@ -541,7 +592,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:313 struct Result;"
     });
-    app.tell("key tab tab tab tab down enter");
+    app.tell("key tab tab tab tab tab down enter");
     app.tell("wait 500");
     let line = app.until(fold, |e| !e.is_null());
     for _ in 0..6 {

@@ -25,8 +25,8 @@ use gpui_kit::component::{
     ThemeMode, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use readtree_core::{
-    Core, Error, Given, Language, Line, Opened, ProjectId, RelPath, Session, Settings, TEXT_SIZES,
-    Theme as Choice,
+    CommitId, Core, Error, Given, Language, Line, Opened, ProjectId, RelPath, Session, Settings,
+    TEXT_SIZES, Theme as Choice,
 };
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -71,6 +71,11 @@ pub const COLORS: [u32; 6] = [0x1f6aa5, 0x8a3f7c, 0x2d7358, 0x8f3f12, 0x59651c, 
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = readtree, no_json)]
 pub struct GoToProject(pub usize);
+
+/// Copies the whole hash of a commit.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = readtree, no_json)]
+pub struct CopyHash(pub CommitId);
 
 /// A project that the mouse takes to another place in the sidebar.
 #[derive(Clone)]
@@ -616,6 +621,17 @@ impl Main {
                 said.into()
             }
         };
+        self.say_copied(said, cx);
+    }
+
+    fn copy_hash(&mut self, CopyHash(commit): &CopyHash, cx: &mut Context<Self>) {
+        let hash = commit.whole();
+        let said = text::copied(&hash);
+        cx.write_to_clipboard(ClipboardItem::new_string(hash));
+        self.say_copied(said.into(), cx);
+    }
+
+    fn say_copied(&mut self, said: SharedString, cx: &mut Context<Self>) {
         self.copied = Some(said);
         self.forgetting = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COPIED).await;
@@ -1430,6 +1446,7 @@ impl Render for Main {
             }))
             .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy_path(false, cx)))
             .on_action(cx.listener(|this, _: &CopyPathWithLine, _, cx| this.copy_path(true, cx)))
+            .on_action(cx.listener(|this, copy: &CopyHash, _, cx| this.copy_hash(copy, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 this.in_project(cx, |project, cx| project.go_to_tab(1, window, cx))
             }))

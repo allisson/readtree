@@ -2,7 +2,8 @@
 
 use readtree_core::{
     Branch, ChangeKind, CommitId, Error, Group, Head, History, Language, MAX_EDITED_BYTES,
-    MAX_FILE_BYTES, MAX_HITS, NotText, Progress, RelPath, Status, Versions,
+    MAX_FILE_BYTES, MAX_HITS, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, NotText, Progress, RelPath,
+    Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -138,6 +139,8 @@ texts! {
     not_related: "The two have no commit in common, so everything that is not the same in them is here.", "Os dois não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
     search_term: "Search the project", "Buscar no projeto";
     search_everywhere: "Search every open project", "Buscar em cada projeto aberto";
+    search_files: "Files, such as: src .rs", "Arquivos, como: src .rs";
+    search_files_label: "Only in files with these words in the path", "Só em arquivos com estas palavras no caminho";
     use_regex: "Use a regular expression", "Usar uma expressão regular";
     match_case: "Match case", "Diferenciar maiúsculas de minúsculas";
     toggle_side: "Show or hide side panel", "Mostrar ou esconder o painel lateral";
@@ -187,6 +190,8 @@ texts! {
     diff_in_conflict_hint: "Git keeps more than one version of it now. View the file to see them.", "O Git guarda mais de uma versão dele agora. Veja o arquivo para encontrar as versões.";
     unified: "Unified", "Unificado";
     side_by_side: "Side by side", "Lado a lado";
+    ignore_spaces: "Ignore spaces", "Ignorar espaços";
+    ignore_spaces_hint: "Hide the changes that are only in spaces", "Esconder mudanças só de espaços";
     view_file: "View file", "Ver arquivo";
     view_version: "View version", "Ver versão";
     view_changes: "View changes", "Ver alterações";
@@ -204,8 +209,12 @@ texts! {
     no_line_commits: "Git does not keep these lines in the history of this file.", "O Git não guarda estas linhas no histórico deste arquivo.";
     no_changed_lines: "No changed lines", "Nenhuma linha alterada";
     no_changed_lines_hint: "Both versions have the same text.", "As duas versões têm o mesmo texto.";
+    only_spaces: "Only spaces changed", "Só espaços mudaram";
+    only_spaces_hint: "Ignore spaces is on, so these lines do not show.", "Ignorar espaços está ligado, então estas linhas não aparecem.";
+    show_spaces: "Show these lines", "Mostrar estas linhas";
     line_numbers: "Line numbers", "Números de linha";
     source: "Source", "Código";
+    image: "Image", "Imagem";
     /// The size is `MAX_BYTES` in `document.rs`.
     only_source: "This document has more than 1 MB or is too complex, so only its source shows.", "Este documento tem mais de 1 MB ou é complexo demais, então só o código dele aparece.";
     tab_width: "Tab width", "Largura da tabulação";
@@ -238,6 +247,7 @@ texts! {
     next_change: "Next change in the diff", "Próxima alteração no diff";
     previous_change: "Previous change in the diff", "Alteração anterior no diff";
     copy_path: "Copy the path of the file", "Copiar o caminho do arquivo";
+    copy_hash: "Copy the whole hash", "Copiar o hash inteiro";
     copy_path_with_line: "Copy the path with the line", "Copiar o caminho com a linha";
     path_not_copied: "The path was not copied. It has a line break or another control character.", "O caminho não foi copiado. Ele tem uma quebra de linha ou outro caractere de controle.";
     close_tab: "Close tab", "Fechar aba";
@@ -622,6 +632,10 @@ pub fn changes_of(name: &str, versions: Versions) -> String {
 }
 
 /// The name of a tab with the file as it was in a commit.
+pub fn copy_hash_of(id: CommitId) -> String {
+    pick(format!("Copy the hash {id}"), format!("Copiar o hash {id}"))
+}
+
 pub fn at_commit(name: &str, id: CommitId) -> String {
     pick(format!("{name} at {id}"), format!("{name} em {id}"))
 }
@@ -770,6 +784,17 @@ pub fn error(e: &Error) -> String {
                 format!("Tem {size} MB, e o limite é {limit} MB."),
             );
         }
+        Error::LargeImage => {
+            let (size, pixels) = (megabytes(&MAX_IMAGE_BYTES), MAX_IMAGE_PIXELS / 1_000_000);
+            return pick(
+                format!("The limit for an image is {size} MB and {pixels} million pixels."),
+                format!("O limite para uma imagem é {size} MB e {pixels} milhões de pixels."),
+            );
+        }
+        Error::DamagedImage => pick(
+            "The image is damaged, or too complex to show.",
+            "A imagem está danificada ou é complexa demais para mostrar.",
+        ),
         Error::ManyChanges { added, removed } => {
             let lines = changed_lines(*added as usize, *removed as usize);
             let slow = pick("It may take a while to open.", "Pode demorar para abrir.");
@@ -865,6 +890,11 @@ pub fn progress(p: &Progress, everywhere: bool) -> String {
             );
             format!("{start}{limit}. {hint}")
         }
+        (0, true) if p.no_files => pick(
+            "No file has these words in its path.",
+            "Nenhum arquivo tem estas palavras no caminho.",
+        )
+        .into(),
         (0, true) => pick("No results.", "Nenhum resultado.").into(),
         (0, false) => pick("Searching…", "Buscando…").into(),
         (hits, done) => format!(

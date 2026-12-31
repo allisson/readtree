@@ -40,7 +40,10 @@ impl Opened {
         })
     }
     fn search_for(&self, query: Query) -> (Vec<String>, Progress) {
-        let search = self.core.search(self.id, query.clone());
+        self.search_in(query, "")
+    }
+    fn search_in(&self, query: Query, files: &str) -> (Vec<String>, Progress) {
+        let search = self.core.search(self.id, query.clone(), files);
         let mut lines = vec![];
         for _ in 0..3000 {
             let (found, progress) = search.take();
@@ -148,12 +151,15 @@ fn an_image_shows_only_what_is_in_the_project() {
     let traps = String::from_utf8(traps.bytes).unwrap();
     assert!(traps.contains("#abcdef") && !traps.contains("#123456"));
     assert!(!traps.contains("<image"), "{traps}");
+    // Its damage is after the size, so only who draws it finds out.
+    assert_eq!(image("untrusted/damaged.png").unwrap().kind, ImageKind::Png);
     for (path, error) in [
         ("out-svg", Error::Outside),
         ("out-computer-file", Error::Outside),
         ("missing.png", Error::NotFound),
         ("src", Error::NotAFile),
         ("binary.bin", Error::Binary),
+        ("untrusted/large.png", Error::LargeImage),
         #[cfg(unix)]
         ("pipe", Error::NotAFile),
         #[cfg(unix)]
@@ -249,6 +255,7 @@ fn searches_only_what_the_project_shows() {
         // `latin1.txt` too.
         encoding: 2,
         unread,
+        no_files: false,
         error: None,
     };
     assert_eq!(progress, expected);
@@ -266,6 +273,31 @@ fn searches_only_what_the_project_shows() {
     assert_eq!(regex(r"^n\w+$").0, lines);
     let error = Some(Error::InvalidPattern("unclosed group".into()));
     assert_eq!(regex("(").1.error, error);
+
+    // Only in some files. The ones left out are not read, so they are not in the numbers either.
+    let only = |files: &str| {
+        let query = Query {
+            term: "needle".into(),
+            ..Query::default()
+        };
+        o.search_in(query, files)
+    };
+    let (lines, progress) = only(" .TXT  b");
+    assert_eq!(lines, ["src/b.txt:1"]);
+    assert_eq!((progress.large, progress.encoding), (0, 0));
+    assert!(!progress.no_files);
+    let (lines, progress) = only("8.txt");
+    assert_eq!((lines.len(), progress.encoding), (0, 1));
+    assert!(!progress.no_files);
+    assert_eq!(only("src/b").0, ["src/b.txt:1"]);
+    assert_eq!(only(r"src\b").0.len(), usize::from(cfg!(windows)));
+    assert_eq!(only(" ").0, all);
+    // It is not a pattern, and what Git ignores is still left out.
+    for nothing in ["*.txt", "out.log", "src .env"] {
+        let (lines, progress) = only(nothing);
+        assert_eq!(lines, [""; 0]);
+        assert!(progress.done && progress.no_files, "{nothing}");
+    }
 }
 
 #[test]
@@ -308,7 +340,14 @@ fn a_large_diff_asks_first() {
     let id = core.open_picked(root).unwrap();
     let diff = |name: &str, agreed: bool| {
         let file = RelPath::parse(name).unwrap();
-        core.diff(id, Versions::Local(Group::Unstaged), &file, None, agreed)
+        core.diff(
+            id,
+            Versions::Local(Group::Unstaged),
+            &file,
+            None,
+            agreed,
+            false,
+        )
     };
     // Nobody agrees to open a file that has nothing to show.
     for (name, old, new) in [("a.bin", 2, large), ("shrunk.bin", large, 1)] {

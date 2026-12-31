@@ -26,6 +26,7 @@ icon_assets!(
         SlidersHorizontal,
         CaseSensitive,
         Regex,
+        Space,
         Layers,
         BookOpen,
         Palette

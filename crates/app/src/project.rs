@@ -5,9 +5,10 @@ use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::edit::{self, Editing, OnDisk};
 use crate::find::{self, FindBar};
+use crate::images::{self, Picture};
 use crate::look::{
-    icon_button, inner_ring, named_button, named_width, on_border, segments, sheet, sized,
-    text_button, text_button_if, text_width,
+    icon_button, inner_ring, named_button, named_width, segments, sheet, sized, text_button,
+    text_button_if, text_width, toggled,
 };
 use crate::steps::{Spot, Step, Steps};
 use crate::symbols::Symbol;
@@ -22,8 +23,9 @@ use crate::{
 use gpui::prelude::*;
 use gpui::{
     Action, AnyElement, App, AsyncWindowContext, BackgroundExecutor, ClickEvent, Context, Entity,
-    FocusHandle, Focusable as _, FontWeight, HighlightStyle, KeyDownEvent, Pixels, Point, Role,
-    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
+    FocusHandle, Focusable as _, FontWeight, HighlightStyle, KeyDownEvent, Pixels, Point,
+    RenderImage, Role, ScrollHandle, ScrollStrategy, SharedString, Subscription, SvgRenderer, Task,
+    WeakEntity, Window, div, px, relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
@@ -114,8 +116,24 @@ enum Shown {
     Nothing,
     /// With an error, the file could not be read again and this is its last content.
     File(Entity<EditorState>, Option<Error>),
+    /// The same, for a file that is not a text.
+    Image(Entity<Picture>, Option<Error>),
     Diff(DiffView),
     Problem(Error),
+}
+
+/// What a file has. Its content says which one, and not its name.
+enum Content {
+    Text(String),
+    Image(Arc<RenderImage>),
+}
+
+/// An SVG as an image.
+struct Drawing {
+    /// Empty while it is read for the first time.
+    shown: Option<Result<Entity<Picture>, Error>>,
+    /// Dropping it cancels that.
+    _reading: Task<()>,
 }
 
 /// What a tab has of its file.
@@ -140,10 +158,15 @@ struct FileTab {
     unread: bool,
     /// It may be a large file or diff: the person agreed to it, or it grew after it opened.
     large: bool,
+    /// The person agreed to it.
+    agreed: bool,
     shown: Shown,
     /// Only for Markdown. The editor in `shown` has the same text.
     document: Option<Document>,
-    /// What the person chose in this tab. Without a choice, it follows the settings.
+    /// Only for an SVG, since the first time that the person chose the image.
+    drawing: Option<Drawing>,
+    /// What the person chose in this tab: the document or the image, and not the source. Without a choice, a
+    /// document follows the settings, and an SVG shows its source.
     reading: Option<bool>,
     /// Since the first time that the person looked for something in the file.
     find: Option<Entity<FindBar>>,
@@ -179,6 +202,9 @@ struct FileTab {
     scroll: Option<Point<Pixels>>,
     /// Dropping it cancels the file that was still opening.
     opening: Task<()>,
+    /// The disk changed and was read again while the file was still opening. A large image takes time, and
+    /// the older one would come last.
+    read_again: bool,
     /// The two versions may have changed since the app started to compare them.
     diff_old: bool,
     /// While the person may edit the file.
@@ -196,8 +222,10 @@ impl FileTab {
             temporary: false,
             unread: true,
             large: false,
+            agreed: false,
             shown: Shown::Nothing,
             document: None,
+            drawing: None,
             reading: None,
             find: None,
             place: None,
@@ -216,6 +244,7 @@ impl FileTab {
             found_mark: None,
             scroll: None,
             opening: Task::ready(()),
+            read_again: false,
             diff_old: false,
             edit: None,
             not_allowed: None,
@@ -232,6 +261,17 @@ impl FileTab {
         // The marks of a conflict only make sense in the source.
         self.reading
             .unwrap_or(settings.open_reading && !self.in_conflict)
+    }
+
+    /// It can show as an image too. The editor in `shown` has its source.
+    fn is_svg(&self) -> bool {
+        let named = || self.path.name().to_ascii_lowercase().ends_with(".svg");
+        self.version == Version::Disk && matches!(self.shown, Shown::File(..)) && named()
+    }
+
+    /// The image of an SVG is in place of its source.
+    fn draws(&self) -> bool {
+        self.reading == Some(true) && self.is_svg()
     }
 
     /// Paints the lines of the conflict, or takes the paint away.
@@ -390,6 +430,12 @@ pub struct ProjectView {
     /// The project folder is the first one.
     nodes: Vec<Node>,
     tree: Entity<TreeState>,
+    /// The last tab that came to the screen. Its place in `tabs` may be of another one now.
+    came: Option<(RelPath, Version)>,
+    /// Its file, until Files is on the screen to show it.
+    to_find: Option<RelPath>,
+    /// Opens the folders that lead to it. Dropping it cancels that.
+    finding: Task<()>,
     tabs: Vec<FileTab>,
     /// The tab on the screen. There is always one while `tabs` has any.
     front: usize,
@@ -426,6 +472,8 @@ pub struct ProjectView {
     side_hidden: bool,
     /// How wide the path above the file and the buttons with a name may be, all together.
     bar_room: Pixels,
+    /// For every diff of the project (G9). It is not saved, so that the app never opens hiding a change.
+    ignore_spaces: bool,
     shared: Shared,
     divider: FocusHandle,
     /// The project on the screen. Only this one watches the disk.
@@ -489,6 +537,9 @@ impl ProjectView {
             head: None,
             nodes: vec![root],
             tree,
+            came: None,
+            to_find: None,
+            finding: Task::ready(()),
             tabs: tabs.into_iter().enumerate().map(tab).collect(),
             front,
             tabs_scroll: ScrollHandle::new(),
@@ -512,6 +563,7 @@ impl ProjectView {
             side: Side::Files,
             side_hidden: false,
             bar_room: px(0.),
+            ignore_spaces: false,
             shared,
             divider: cx.focus_handle().tab_stop(true),
             active: false,
@@ -524,6 +576,7 @@ impl ProjectView {
         for draft in view.core.drafts(id) {
             view.recover(draft, window, cx);
         }
+        view.front_came();
         view.find_folder(false, window, cx);
         view
     }
@@ -774,7 +827,10 @@ impl ProjectView {
             Version::Disk => {}
             // Only the first time does this take long.
             Version::At(_) => return self.read_blame(cx),
-            Version::Changes(_) if tab.is_of_commit() && matches!(tab.shown, Shown::Diff(_)) => {
+            Version::Changes(_)
+                if tab.is_of_commit()
+                    && matches!(&tab.shown, Shown::Diff(diff) if diff.ignores_spaces() == self.ignore_spaces) =>
+            {
                 return;
             }
             Version::Changes(versions) => return self.compare_versions(versions, window, cx),
@@ -949,12 +1005,23 @@ impl ProjectView {
                 }
                 // One at a time, so that a large file in another tab does not delay the first.
                 for (file, large) in files {
-                    let (core, changes, path) = (core.clone(), changes.clone(), file.clone());
+                    let (reader, changes, path) = (core.clone(), changes.clone(), file.clone());
                     let read = background
-                        .spawn(async move { core.read_changed(project, &changes, &path, large) });
+                        .spawn(async move { reader.read_changed(project, &changes, &path, large) });
                     let Some(read) = read.await else { continue };
+                    let Ok(svg) = this.update(cx, |_, cx| cx.svg_renderer()) else {
+                        return;
+                    };
+                    let (core, path) = (core.clone(), file.clone());
+                    let read =
+                        background.spawn(async move { content(&core, project, &path, read, svg) });
+                    let read = read.await;
                     let formatted = can_show(&file, &read, &background).await;
                     let updated = this.update_in(cx, |this, window, cx| {
+                        if let Some(ix) = this.find_tab(&file, Version::Disk) {
+                            // Meanwhile the person may have agreed to open a large file.
+                            this.tabs[ix].read_again = this.tabs[ix].large == large;
+                        }
                         this.show(&file, Version::Disk, read, formatted, window, cx)
                     });
                     if updated.is_err() {
@@ -1056,6 +1123,7 @@ impl ProjectView {
             // The keyboard may be in the panel, and shortcuts stop working if its place goes away.
             self.focus_content(window, cx);
         }
+        self.show_in_tree(cx);
         cx.notify();
     }
 
@@ -1085,12 +1153,17 @@ impl ProjectView {
         tab.document(&self.core.settings())
     }
 
-    /// The text on the screen, if it is not a document.
+    /// The text on the screen, if it is not a document or an image.
     fn text(&self) -> Option<&Entity<EditorState>> {
         match &self.tabs.get(self.front)?.shown {
-            Shown::File(state, _) if self.document().is_none() => Some(state),
+            Shown::File(state, _) if self.document().is_none() && !self.draws() => Some(state),
             _ => None,
         }
+    }
+
+    /// The image of an SVG is on the screen.
+    fn draws(&self) -> bool {
+        self.tabs.get(self.front).is_some_and(FileTab::draws)
     }
 
     /// The file on the screen, also when it shows as a document. Not one as it was in a commit.
@@ -1106,6 +1179,9 @@ impl ProjectView {
         let Shown::File(state, _) = &tab.shown else {
             return None;
         };
+        if tab.draws() {
+            return None;
+        }
         let text = state.read(cx).text();
         let colors = text.len() <= MAX_COLORED_BYTES;
         colors.then(|| (language::of(&tab.path.name()), text.clone()))
@@ -1170,7 +1246,7 @@ impl ProjectView {
         shown.unwrap_or_else(|| self.content.clone())
     }
 
-    /// Changes between the document and its source, in this tab. Each one keeps its place.
+    /// Changes between the document, or the image, and its source, in this tab. Each one keeps its place.
     fn set_reading(&mut self, reading: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.keep_scroll(cx);
         let Some(tab) = self.tabs.get_mut(self.front) else {
@@ -1385,6 +1461,96 @@ impl ProjectView {
         cx.notify();
     }
 
+    /// Closing another tab brings the same one again, and that does not count.
+    fn front_came(&mut self) {
+        let front = self.tabs.get(self.front);
+        let front = front.map(|t| (t.path.clone(), t.version));
+        if self.came != front {
+            self.to_find = front.as_ref().map(|(path, _)| path.clone());
+            self.came = front;
+            self.finding = Task::ready(());
+        }
+    }
+
+    /// Selects the file of the tab that came to the screen, once and only if the tree is on it too.
+    fn show_in_tree(&mut self, cx: &mut Context<Self>) {
+        let has_tree = self.side == Side::Files && !self.side_hidden;
+        if !has_tree || !self.active || !matches!(self.folder, Folder::Found) {
+            return;
+        }
+        let Some(file) = self.to_find.take() else {
+            return;
+        };
+        let Some(mut folder) = self.select_in_tree(&file, None, cx) else {
+            return;
+        };
+        let (core, project) = (self.core.clone(), self.id);
+        self.finding = cx.spawn(async move |this, cx| {
+            loop {
+                let (core, path) = (core.clone(), folder.1);
+                let listed = cx.background_spawn(async move { core.list(project, &path) });
+                let listed = listed.await;
+                let next = this.update(cx, |this, cx| {
+                    if this.set_children(folder.0, listed) {
+                        this.refresh_tree(cx);
+                    }
+                    this.select_in_tree(&file, Some(folder.0), cx)
+                });
+                match next {
+                    Ok(Some(next)) => folder = next,
+                    _ => return,
+                }
+            }
+        });
+    }
+
+    /// Opens the folders that lead to a file and selects it, or returns the folder to list before that.
+    /// `listed` is the one that was just listed: what it does not have is not on the disk.
+    fn select_in_tree(
+        &mut self,
+        file: &RelPath,
+        listed: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Option<(usize, RelPath)> {
+        let (mut ix, mut folders) = (0, vec![]);
+        loop {
+            let node = &self.nodes[ix];
+            if node.entry.path == *file {
+                break;
+            }
+            if ix != 0 {
+                // The tree does not go inside a link.
+                if node.entry.kind != Kind::Folder {
+                    return None;
+                }
+                folders.push(ix);
+            }
+            let mut children = node.children.iter().flatten().flatten().copied();
+            match children.find(|&ix| file.starts_with(&self.nodes[ix].entry.path)) {
+                Some(child) => ix = child,
+                None if listed != Some(ix) => return Some((ix, node.entry.path.clone())),
+                // It shows its error.
+                None if matches!(&node.children, Some(Err(e)) if *e != Error::NotFound) => break,
+                None => return None,
+            }
+        }
+        let mut opened = false;
+        for folder in folders {
+            opened |= !std::mem::replace(&mut self.nodes[folder].expanded, true);
+        }
+        if opened {
+            self.refresh_tree(cx);
+        }
+        self.tree.update(cx, |tree, cx| {
+            if let Some(at) = tree.index_of(&ix.to_string().into()) {
+                tree.set_selected_index(Some(at), cx);
+                // Only if it is not visible.
+                tree.scroll_to_item(at, ScrollStrategy::Nearest);
+            }
+        });
+        None
+    }
+
     fn find_lines(&mut self, ix: usize) {
         let Some(Ok(children)) = self.nodes[ix].children.clone() else {
             return;
@@ -1438,6 +1604,7 @@ impl ProjectView {
         self.keep_scroll(cx);
         self.front = ix;
         self.tabs_scroll.scroll_to_item(ix);
+        self.front_came();
         if reading {
             self.focus_content(window, cx);
         }
@@ -1446,7 +1613,7 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// What waits for a file to be on the screen: reading it, the settings, its place and the keyboard.
+    /// What waits for a file to be on the screen: reading it, its row in the tree, the settings, its place and the keyboard.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.active {
             return;
@@ -1455,6 +1622,10 @@ impl ProjectView {
         if found && self.tabs.get(self.front).is_some_and(|t| t.unread) {
             self.read_tab(self.front, None, false, window, cx);
         }
+        if self.draws() && self.tabs[self.front].drawing.is_none() {
+            self.draw(self.front, cx);
+        }
+        self.show_in_tree(cx);
         self.use_settings(window, cx);
         self.settle_find(window, cx);
         self.settle_spot(window, cx);
@@ -1484,7 +1655,10 @@ impl ProjectView {
         let Some(tab) = self.tabs.get_mut(self.front) else {
             return;
         };
-        if !matches!(tab.shown, Shown::File(..) | Shown::Diff(_)) {
+        if !matches!(
+            tab.shown,
+            Shown::File(..) | Shown::Image(..) | Shown::Diff(_)
+        ) {
             return;
         }
         match tab.spot.take() {
@@ -1504,7 +1678,7 @@ impl ProjectView {
                     diff.go_back(top, cx);
                 }
             }
-            Some(Spot::Diff(None)) | None => {}
+            Some(Spot::Image | Spot::Diff(None)) | None => {}
         }
     }
 
@@ -1551,6 +1725,8 @@ impl ProjectView {
             }
         } else if let Shown::Diff(diff) = &tab.shown {
             Spot::Diff(diff.top(cx))
+        } else if tab.draws() || matches!(tab.shown, Shown::Image(..)) {
+            Spot::Image
         } else {
             tab.spot
                 .clone()
@@ -1634,7 +1810,7 @@ impl ProjectView {
         let in_document = matches!(step.spot, Spot::Document(_));
         match &step.spot {
             Spot::Text { .. } | Spot::Coming(Some(_)) => tab.reading = Some(false),
-            Spot::Document(_) => tab.reading = Some(true),
+            Spot::Document(_) | Spot::Image => tab.reading = Some(true),
             Spot::Coming(None) | Spot::Diff(_) => {}
         }
         tab.place = None;
@@ -1840,19 +2016,38 @@ impl ProjectView {
                 let next = this.update(cx, |this, _| {
                     let ix = this.find_tab(&path, Version::Changes(versions))?;
                     let tab = &mut this.tabs[ix];
-                    std::mem::take(&mut tab.diff_old).then(|| (tab.from.clone(), tab.large))
+                    let is_old = std::mem::take(&mut tab.diff_old);
+                    is_old.then(|| (tab.from.clone(), tab.large, this.ignore_spaces))
                 });
-                let Ok(Some((from, large))) = next else {
+                let Ok(Some((from, large, spaces))) = next else {
                     return;
                 };
                 let (core, file) = (core.clone(), path.clone());
+                let file = (file, from);
                 let compared =
-                    diff::compare(core, id, versions, (file, from), large, &background).await;
+                    diff::compare(core, id, versions, file, large, spaces, &background).await;
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.show_diff(&path, versions, compared, window, cx)
+                    // Or it could skip the limit of the lines that show now.
+                    if this.ignore_spaces == spaces {
+                        this.show_diff(&path, versions, compared, window, cx)
+                    }
                 });
             }
         });
+    }
+
+    /// Shows or hides the changes of spaces, in every diff of the project.
+    fn toggle_spaces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ignore_spaces = !self.ignore_spaces;
+        for tab in &mut self.tabs {
+            // More lines may show now, and nobody agreed to them.
+            if matches!(tab.version, Version::Changes(_)) {
+                tab.large = tab.agreed;
+            }
+        }
+        self.compare_front(window, cx);
+        self.focus_content(window, cx);
+        cx.notify();
     }
 
     fn show_diff(
@@ -1930,13 +2125,19 @@ impl ProjectView {
         cx: &mut Context<Self>,
     ) {
         self.tabs[ix].unread = false;
+        self.tabs[ix].read_again = false;
         let (core, project, large) = (self.core.clone(), self.id, self.tabs[ix].large);
         let (path, version) = (self.tabs[ix].path.clone(), self.tabs[ix].version);
-        let file = path.clone();
+        let (file, svg) = (path.clone(), cx.svg_renderer());
         let read = cx.background_spawn(async move {
             match version {
-                Version::At(commit) => core.read_at(project, commit, &file, large),
-                _ => core.read(project, &file, large),
+                Version::At(commit) => core
+                    .read_at(project, commit, &file, large)
+                    .map(Content::Text),
+                _ => {
+                    let read = core.read(project, &file, large);
+                    content(&core, project, &file, read, svg)
+                }
             }
         });
         self.tabs[ix].opening = cx.spawn_in(window, async move |this, cx| {
@@ -1949,7 +2150,10 @@ impl ProjectView {
                     return;
                 };
                 this.tabs[ix].place = place;
-                this.show(&path, version, read, formatted, window, cx);
+                match this.tabs[ix].read_again {
+                    true => this.settle(window, cx),
+                    false => this.show(&path, version, read, formatted, window, cx),
+                }
                 this.after_reading(ix, focus, window, cx);
             });
         });
@@ -1958,6 +2162,7 @@ impl ProjectView {
     fn open_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[self.front];
         tab.large = true;
+        tab.agreed = true;
         let (path, place) = (tab.path.clone(), tab.place.take());
         match tab.version {
             Version::Changes(versions) => {
@@ -1973,12 +2178,18 @@ impl ProjectView {
         &mut self,
         path: &RelPath,
         version: Version,
-        read: Result<String, Error>,
+        read: Result<Content, Error>,
         formatted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let ix = self.find_tab(path, version);
+        // Also while the person edits it: the image is the one on the disk.
+        if let Some(ix) = ix.filter(|&ix| self.tabs[ix].drawing.is_some())
+            && read.is_ok()
+        {
+            self.draw(ix, cx);
+        }
         if ix.is_some_and(|ix| self.tabs[ix].edit.is_some()) {
             // What to do depends on the bytes, and the person may have text that is not saved.
             self.check_disk(path, window, cx);
@@ -1993,7 +2204,7 @@ impl ProjectView {
         &mut self,
         path: &RelPath,
         version: Version,
-        read: Result<String, Error>,
+        read: Result<Content, Error>,
         formatted: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2003,6 +2214,11 @@ impl ProjectView {
             return;
         };
         cx.notify();
+        let read = match read {
+            Ok(Content::Image(image)) => return self.put_image(ix, image, window, cx),
+            Ok(Content::Text(text)) => Ok(text),
+            Err(e) => Err(e),
+        };
         if let Ok(text) = &read {
             self.set_document(ix, text, formatted, cx);
             // Before a long line comes, or it would wrap.
@@ -2021,7 +2237,7 @@ impl ProjectView {
                     edit.failed = None;
                 }
             }
-            (Shown::File(_, problem), Err(e)) => *problem = Some(e),
+            (Shown::File(_, problem) | Shown::Image(_, problem), Err(e)) => *problem = Some(e),
             (shown, Ok(text)) => {
                 tab.settings = self.core.settings();
                 let settings = &tab.settings;
@@ -2053,6 +2269,58 @@ impl ProjectView {
         tab.mark_conflict(cx);
         tab.mark_changes(cx);
         self.settle(window, cx);
+    }
+
+    fn put_image(
+        &mut self,
+        ix: usize,
+        image: Arc<RenderImage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let in_text = ix == self.front && self.content_focus(cx).contains_focused(window, cx);
+        let tab = &mut self.tabs[ix];
+        tab.shown = Shown::Image(Picture::new(image, cx), None);
+        // The file may have been a text until now. These are of its editor.
+        tab.document = None;
+        tab.drawing = None;
+        tab.marks = None;
+        tab.changed_marks = None;
+        tab.found_mark = None;
+        tab.blame = None;
+        tab.scroll = None;
+        tab.place = None;
+        if in_text && self.active {
+            self.focus_content(window, cx);
+        }
+        self.settle(window, cx);
+    }
+
+    /// Reads the image of an SVG. Until it comes, the one on the screen stays.
+    fn draw(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let (core, id, path) = (self.core.clone(), self.id, self.tabs[ix].path.clone());
+        let (file, svg) = (path.clone(), cx.svg_renderer());
+        let read = cx.background_spawn(async move { images::read(&core, id, &file, svg) });
+        let reading = cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let _ = this.update(cx, |this, cx| {
+                let ix = this.find_tab(&path, Version::Disk);
+                if let Some(drawing) = ix.and_then(|ix| this.tabs[ix].drawing.as_mut()) {
+                    drawing.shown = Some(match read {
+                        Ok(image) => Ok(Picture::new(image, cx)),
+                        // It has a text, and nothing in it to draw.
+                        Err(Error::Binary) => Err(Error::DamagedImage),
+                        Err(e) => Err(e),
+                    });
+                    cx.notify();
+                }
+            });
+        });
+        let old = self.tabs[ix].drawing.take();
+        self.tabs[ix].drawing = Some(Drawing {
+            shown: old.and_then(|old| old.shown),
+            _reading: reading,
+        });
     }
 
     /// Puts a new text in the reading view.
@@ -2123,7 +2391,7 @@ impl ProjectView {
             text: saved.unwrap_or_default(),
             formatted: false,
         };
-        let text = Ok(disk.text.clone());
+        let text = Ok(Content::Text(disk.text.clone()));
         self.put(&path, Version::Disk, text, false, window, cx);
         self.start_editing(ix, disk, window, cx);
         let tab = &mut self.tabs[ix];
@@ -2216,7 +2484,7 @@ impl ProjectView {
         self.put(
             &path,
             Version::Disk,
-            Ok(disk.text),
+            Ok(Content::Text(disk.text)),
             disk.formatted,
             window,
             cx,
@@ -2364,7 +2632,7 @@ impl ProjectView {
         self.put(
             &path,
             Version::Disk,
-            Ok(disk.text),
+            Ok(Content::Text(disk.text)),
             disk.formatted,
             window,
             cx,
@@ -2752,6 +3020,13 @@ impl ProjectView {
         let on_link = move |address: &str, window: &mut Window, cx: &mut App| {
             let _ = view.update(cx, |view, cx| view.follow(address, window, cx));
         };
+        let last_content = |e: &Error| {
+            let text = match tab.is_unsaved() {
+                true => format!("{} {}", text::error(e), text::text_kept()),
+                false => format!("{} {}", text::last_content(), text::error(e)),
+            };
+            banner(Alert::warning("last-content", text), cx)
+        };
         match &tab.shown {
             _ if tab.in_conflict && matches!(tab.version, Version::Changes(_)) => {
                 let path = tab.path.clone();
@@ -2785,17 +3060,28 @@ impl ProjectView {
             Shown::Diff(diff) => {
                 let find = tab.find.as_ref().map(|find| find.read(cx));
                 let found = find.map_or(vec![], |find| find.diff_marks());
-                diff.view(&name, &settings, found, cx)
+                let show = cx.listener(|this, _, window, cx| this.toggle_spaces(window, cx));
+                let show = Button::new("show-spaces").on_click(show);
+                diff.view(&name, &settings, found, show, cx)
             }
+            Shown::Image(picture, problem) => v_flex()
+                .size_full()
+                .children(problem.as_ref().map(last_content))
+                .child(picture.read(cx).view(name)),
+            Shown::File(_, problem) if tab.draws() => v_flex()
+                .size_full()
+                .children(problem.as_ref().map(last_content))
+                .children(self.edit_notice(tab, cx))
+                .children(tab.drawing.as_ref().and_then(|drawing| {
+                    Some(match drawing.shown.as_ref()? {
+                        Ok(picture) => picture.read(cx).view(name).into_any_element(),
+                        Err(e) => message(text::cannot_open(Some(&name)), text::error(e), cx)
+                            .into_any_element(),
+                    })
+                })),
             Shown::File(state, problem) => v_flex()
                 .size_full()
-                .children(problem.as_ref().map(|e| {
-                    let text = match tab.is_unsaved() {
-                        true => format!("{} {}", text::error(e), text::text_kept()),
-                        false => format!("{} {}", text::last_content(), text::error(e)),
-                    };
-                    banner(Alert::warning("last-content", text), cx)
-                }))
+                .children(problem.as_ref().map(last_content))
                 .children(self.edit_notice(tab, cx))
                 .map(|file| match tab.document(&settings) {
                     Some(document) => file
@@ -2913,14 +3199,34 @@ pub fn has_long_line(text: &str) -> bool {
     text.split('\n').any(|line| line.len() > MAX_LINE_BYTES)
 }
 
+/// Looks for an image in a file that is not a text.
+fn content(
+    core: &Core,
+    project: ProjectId,
+    file: &RelPath,
+    read: Result<String, Error>,
+    svg: SvgRenderer,
+) -> Result<Content, Error> {
+    match read {
+        Ok(text) => Ok(Content::Text(text)),
+        Err(e @ (Error::Binary | Error::UnsupportedEncoding)) => {
+            match images::read(core, project, file, svg) {
+                Err(Error::Binary) => Err(e),
+                image => image.map(Content::Image),
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 async fn can_show(
     file: &RelPath,
-    read: &Result<String, Error>,
+    read: &Result<Content, Error>,
     background: &BackgroundExecutor,
 ) -> bool {
     match read {
-        Ok(text) => document::can_show(file, text, background).await,
-        Err(_) => false,
+        Ok(Content::Text(text)) => document::can_show(file, text, background).await,
+        _ => false,
     }
 }
 
@@ -3249,7 +3555,8 @@ impl Render for ProjectView {
                 .copied()
                 .unwrap_or(SIDE_WIDTH),
         };
-        let roomy = window.viewport_size().width - side >= px(700.);
+        let content_width = window.viewport_size().width - side;
+        let roomy = content_width >= px(700.);
         let bar = self.tabs.get(self.front).map(|tab| {
             let is_file = tab.version == Version::Disk;
             let has_blame = self.head.is_some() && self.text().is_some();
@@ -3267,19 +3574,33 @@ impl Render for ProjectView {
             }
             let history_width = named_width(text::history(), window);
             let version_width = named_width(text::view_version(), window);
+            let spaces_width = named_width(text::ignore_spaces(), window);
+            let has_spaces = matches!(tab.version, Version::Changes(_)) && !tab.in_conflict;
             let mut wanted = path_width + px(6.) + history_width;
             if commit.is_some() {
                 wanted += version_width;
+            }
+            let icon_width = px(32.);
+            // This one loses its name before the others.
+            let mut spaces_named = false;
+            if has_spaces {
+                spaces_named = roomy && wanted + spaces_width <= self.bar_room;
+                wanted += icon_width;
             }
             let named = roomy && wanted <= self.bar_room;
             let version_now = match (commit, named) {
                 (None, _) => px(0.),
                 (Some(_), true) => version_width,
-                (Some(_), false) => px(32.),
+                (Some(_), false) => icon_width,
+            };
+            let spaces_now = match (has_spaces, spaces_named) {
+                (false, _) => px(0.),
+                (true, true) => spaces_width,
+                (true, false) => icon_width,
             };
             let this = view.clone();
             let measure = sized(move |size, window, cx| {
-                let room = size.width + version_now;
+                let room = size.width + version_now + spaces_now;
                 if this.read(cx).bar_room != room {
                     window.on_next_frame(move |_, cx| {
                         this.update(cx, |this, cx| {
@@ -3345,7 +3666,7 @@ impl Render for ProjectView {
                 .child(path)
                 .children(
                     self.diff()
-                        .filter(|diff| roomy && diff.has_lines())
+                        .filter(|diff| content_width >= px(800.) && diff.has_lines())
                         .map(|diff| {
                             // F7 is the one for the keyboard, so Tab does not stop here.
                             let go =
@@ -3373,13 +3694,21 @@ impl Render for ProjectView {
                                 )
                         }),
                 )
-                .children(tab.document.as_ref().map(|_| {
-                    let source = !tab.reads(&self.core.settings());
+                .children((tab.document.is_some() || tab.is_svg()).then(|| {
+                    let is_svg = tab.is_svg();
+                    let source = match is_svg {
+                        true => !tab.draws(),
+                        false => !tab.reads(&self.core.settings()),
+                    };
                     let choose = cx.listener(|this, ix: &usize, window, cx| {
                         this.set_reading(*ix == 0, window, cx);
                         this.focus_content(window, cx);
                     });
-                    let names = [text::reading(), text::source()];
+                    let formatted = match is_svg {
+                        true => text::image(),
+                        false => text::reading(),
+                    };
+                    let names = [formatted, text::source()];
                     let behind = cx.theme().muted;
                     segments("reading", names, Some(source.into()), behind, choose, cx)
                 }))
@@ -3397,6 +3726,16 @@ impl Render for ProjectView {
                     let behind = cx.theme().muted;
                     segments("format", names, Some(split.into()), behind, choose, cx)
                 }))
+                .when(has_spaces, |bar| {
+                    let toggle = cx.listener(|this, _, window, cx| this.toggle_spaces(window, cx));
+                    let (icon, name) = (icons::IconName::Space, text::ignore_spaces());
+                    let width = spaces_named.then_some(spaces_width);
+                    let button = named_button("ignore-spaces", icon, name, width, cx)
+                        .accessibility_label(name)
+                        .tooltip(text::ignore_spaces_hint())
+                        .on_click(toggle);
+                    bar.child(toggled(button, self.ignore_spaces, cx))
+                })
                 .children(self.diff().filter(|diff| diff.has_file()).map(|_| {
                     let path = tab.path.clone();
                     let open = cx.listener(move |this, _, window, cx| {
@@ -3425,12 +3764,8 @@ impl Render for ProjectView {
                         this.focus_content(window, cx);
                     });
                     let can = !tab.is_unsaved();
-                    let button = text_button_if(can, "blame", text::blame(), cx).toggled(is_on);
-                    let behind = cx.theme().muted;
-                    let around = on_border(cx.theme());
-                    let button = button.when(is_on, |b| b.bg(behind).border_color(around));
-                    let button = button.on_click(toggle);
-                    bar.child(button)
+                    let button = text_button_if(can, "blame", text::blame(), cx).on_click(toggle);
+                    bar.child(toggled(button, is_on, cx))
                 })
                 .when_some(
                     (self.unstaged.get(&tab.path)).filter(|_| is_file),
@@ -3510,6 +3845,7 @@ impl Render for ProjectView {
         };
         let choose = cx.listener(|this, ix: &usize, window, cx| {
             this.side = Side::ALL[*ix].0;
+            this.show_in_tree(cx);
             if this.side == Side::History {
                 let history = this.history_panel(window, cx);
                 history.update(cx, |history, cx| history.refresh(window, cx));
