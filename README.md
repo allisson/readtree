@@ -237,9 +237,9 @@ There is no need to report these. But if one gets in your way, [say so](https://
 
 With the repository of the [Rust language](https://github.com/rust-lang/rust) open, which has 65,717 files, on an Apple M1:
 
-- **0.63 s** to open the app and list the changes.
-- **35 ms** to the first results of a search in all the files.
-- **135 MB** of memory, after two searches.
+- **0.72 s** to open the app and list the changes.
+- **36 ms** to the first results of a search in all the files.
+- **134 MB** of memory, after two searches.
 
 [All the numbers](docs/benchmarks.md), and how they were measured.
 

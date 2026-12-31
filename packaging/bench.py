@@ -21,8 +21,9 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent / "target/release/readtree-app"
 SETTINGS = "Library/Application Support/readtree/settings.txt"
 # The results come in the order of the tree, so what is only in the last file shows after all the others were read.
-LAST = "zzz.txt"
+LAST = "zzz.rs"
 WORD = "readtreelastfile"
+FILES = 'role:textinput label:"Only in files with these words in the path"'
 RUNS = 5
 
 
@@ -85,6 +86,19 @@ def measure(folder):
         values["full search, ms"] = app.until("role:listitem", since, WORD)
         time.sleep(1)
         values["after search, MB"] = app.memory()
+        # The same two searches, only in some files.
+        app.tell(f"click {FILES}")
+        app.tell("type .rs")
+        app.tell("key cmd-shift-f")
+        app.tell("key cmd-a")
+        since = time.perf_counter()
+        app.tell("type BTreeMap")
+        values["first results in .rs, ms"] = app.until("role:listitem", since, "BTreeMap")
+        time.sleep(3)
+        app.tell("key cmd-a")
+        since = time.perf_counter()
+        app.tell(f"type {WORD}")
+        values["full search in .rs, ms"] = app.until("role:listitem", since, WORD)
     return values
 
 
