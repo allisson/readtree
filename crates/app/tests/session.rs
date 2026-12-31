@@ -362,6 +362,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         }
     }
 
+    // An SVG asks for a file outside and one in the other computer, and only its own shape shows (C12).
+    app.tell(&format!("key {key}-p"));
+    app.tell("wait 1000");
+    app.tell("type traps.svg");
+    app.tell("wait 200");
+    app.tell("key enter");
+    app.until("find role:tab label:traps.svg", |e| e["selected"] == true);
+    app.tell("wait 500");
+    app.tell("click role:tab label:Image");
+    app.until("find id:image", |e| !e.is_null());
+
     // Finding in a document looks in the text as it shows, without the marks of the source.
     app.tell(&format!("key {key}-p"));
     app.tell("wait 1000");
@@ -428,6 +439,24 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("wait 300");
     app.tell("key tab down");
     app.until("find role:group id:message", |e| e["label"] == "first");
+    // A commit that changed only spaces, without them and with them again (G9).
+    app.tell("click role:textinput label:'Find by message, author or hash'");
+    app.tell(&format!("key {key}-a"));
+    app.tell("type SPACES");
+    app.tell("wait 300");
+    app.tell("key tab down");
+    app.until("find role:group id:message", |e| e["label"] == "spaces");
+    let file = "role:listitem label:'src/deep/er/last.txt, Modified'";
+    app.until(&format!("find {file}"), |e| !e.is_null());
+    app.tell(&format!("click {file}"));
+    let changed = "find role:group label:'1 line added, 1 removed'";
+    app.until(changed, |e| !e.is_null());
+    app.tell("click role:button label:'Ignore spaces'");
+    app.until(changed, Value::is_null);
+    let show = "role:button label:'Show these lines'";
+    app.until(&format!("find {show}"), |e| !e.is_null());
+    app.tell(&format!("click {show}"));
+    app.until(changed, |e| !e.is_null());
     // Only the ones of a file, and back to all of them.
     app.tell("click role:tab label:Files");
     // The tree shows the file on the screen, which may be far from the last one.
