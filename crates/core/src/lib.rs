@@ -45,7 +45,7 @@ pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
 pub use read::{Entry, Kind};
 pub use remote::RemoteImage;
-pub use search::{Found, Hit, MAX_HITS, Progress, Query, Search};
+pub use search::{Found, Hit, MAX_HITS, MAX_MATCHES, Matches, Progress, Query, Search};
 pub use session::{Opened, Session};
 pub use settings::{Language, LineHeight, Settings, TEXT_SIZES, Theme};
 pub use status::{Change, ChangeKind, Group, Status};

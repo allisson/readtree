@@ -221,6 +221,8 @@ texts! {
     whole_file: "Whole file", "Arquivo inteiro";
     shortcuts: "Shortcuts", "Atalhos";
     find_in_file: "Find in file", "Buscar no arquivo";
+    /// The number is `CONTEXT` in `diff.rs` of the core.
+    find_in_part: "This file is large, so only the 10 lines around each change are here.", "Este arquivo é grande, então só as 10 linhas ao redor de cada alteração estão aqui.";
     whole_word: "Whole word", "Palavra inteira";
     previous_match: "Previous match", "Resultado anterior";
     next_match: "Next match", "Próximo resultado";

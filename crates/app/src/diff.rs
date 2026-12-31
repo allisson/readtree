@@ -1,13 +1,13 @@
 //! The changes of one file (docs/spec.md, G5), in a tab.
 
-use crate::{language, project, settings, text};
+use crate::{find, language, project, settings, text};
 use gpui::prelude::*;
 use gpui::{App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, Role, div, px};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::diff::{
     Diff, DiffFile, DiffGutterMarker, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide,
-    DiffState,
+    DiffSpanHighlight, DiffState,
 };
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use readtree_core::{CommitId, Core, Error, NotText, ProjectId, RelPath, Settings, Versions};
@@ -28,6 +28,51 @@ pub struct Compared {
     long_line: bool,
     /// How many lines come before the first change.
     unchanged: usize,
+    lines: Arc<DiffText>,
+}
+
+/// Every line of the changes, to find something in them. An unchanged one is there once.
+#[derive(PartialEq)]
+pub struct DiffText {
+    pub text: String,
+    /// Where each line starts in `text`.
+    lines: Vec<(DiffLinePosition, usize)>,
+    /// The lines far from the changes are not here.
+    pub is_part: bool,
+}
+
+impl DiffText {
+    fn new(file: &DiffFile, is_part: bool) -> Self {
+        let (mut text, mut lines) = (String::new(), vec![]);
+        for (at, line) in file.source_lines() {
+            lines.push((at, text.len()));
+            text.push_str(line);
+            text.push('\n');
+        }
+        Self {
+            text,
+            lines,
+            is_part,
+        }
+    }
+
+    /// The line with the byte `at` of the text, and where it starts.
+    pub fn line_at(&self, at: usize) -> Option<(&DiffLinePosition, usize)> {
+        let after = self.lines.partition_point(|(_, start)| *start <= at);
+        let (line, start) = self.lines.get(after.checked_sub(1)?)?;
+        Some((line, *start))
+    }
+
+    pub fn start_of(&self, line: &DiffLinePosition) -> Option<usize> {
+        let found = self.lines.iter().find(|(at, _)| at == line);
+        found.map(|(_, start)| *start)
+    }
+}
+
+/// The line at the top of the page.
+pub fn top_line(state: &DiffState) -> Option<DiffLinePosition> {
+    let top = state.top_visible_line(DiffSide::Modified);
+    top.or_else(|| state.top_visible_line(DiffSide::Original))
 }
 
 impl Compared {
@@ -69,6 +114,7 @@ pub async fn compare(
             .skip_while(|line| !line.starts_with("@@"));
         Ok(Compared {
             unchanged: lines.skip(1).take_while(|l| l.starts_with(' ')).count(),
+            lines: Arc::new(DiffText::new(&file, diff.is_part)),
             file: file.with_language(language),
             old_mode: diff.old_mode,
             new_mode: diff.new_mode,
@@ -161,9 +207,7 @@ impl DiffView {
 
     /// The line at the top of the page.
     pub fn top(&self, cx: &App) -> Option<DiffLinePosition> {
-        let state = self.state.read(cx);
-        let top = state.top_visible_line(DiffSide::Modified);
-        top.or_else(|| state.top_visible_line(DiffSide::Original))
+        top_line(self.state.read(cx))
     }
 
     pub fn go_back(&self, top: DiffLinePosition, cx: &mut App) {
@@ -180,6 +224,12 @@ impl DiffView {
             true => state.next_change(cx),
             false => state.previous_change(cx),
         });
+    }
+
+    /// Where to find something. `None` without lines.
+    pub fn find_place(&self) -> Option<find::Place> {
+        let place = || find::Place::Diff(self.state.clone(), self.now.lines.clone());
+        self.has_lines().then(place)
     }
 
     pub fn summary(&self) -> String {
@@ -208,7 +258,14 @@ impl DiffView {
             .child(h_flex().gap(px(2.)).children(blocks))
     }
 
-    pub fn view<T>(&self, name: &str, settings: &Settings, cx: &Context<T>) -> gpui::Div {
+    /// `found` is what find in file marks.
+    pub fn view<T>(
+        &self,
+        name: &str,
+        settings: &Settings,
+        found: Vec<DiffSpanHighlight>,
+        cx: &Context<T>,
+    ) -> gpui::Div {
         let modes = self.now.old_mode.zip(self.now.new_mode);
         let modes = modes.filter(|(old, new)| old != new);
         let notices = [
@@ -248,6 +305,7 @@ impl DiffView {
                 })
                 // The tab and the bar already have the name.
                 .header_visible(false)
+                .span_highlights(found)
                 .hunk_separator(DiffHunkSeparator::LineInfo)
                 .line_number(settings.line_numbers)
                 .soft_wrap(settings.wrap_lines && !self.now.long_line)

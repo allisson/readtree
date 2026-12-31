@@ -244,8 +244,8 @@ It finds the way inside what is on the screen, and changes two things about the 
 - [x] Change the order of the projects (P8).
 - [x] Decide if `tree-sitter`, which GPUI Kit already brings, becomes a direct dependency: it does.
 - [x] Go to a symbol of the file (N5).
-- [ ] Find in a diff (G8).
-- [ ] Use a regular expression in find in file (C10).
+- [x] Find in a diff (G8).
+- [x] Use a regular expression in find in file (C10).
 - [ ] Compare any two commits (B6).
 - [ ] Add the new features to the session test.
 - [ ] Measure a document close to 1 MB again, now that its lines are wider.

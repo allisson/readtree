@@ -4,7 +4,7 @@ use crate::blame::LineCommits;
 use crate::diff::{self, Compared, DiffView};
 use crate::document::{self, Document};
 use crate::edit::{self, Editing, OnDisk};
-use crate::find::FindBar;
+use crate::find::{self, FindBar};
 use crate::look::{
     icon_button, inner_ring, named_button, named_width, on_border, segments, sheet, sized,
     text_button, text_button_if, text_width,
@@ -362,6 +362,7 @@ pub enum Place {
         columns: Range<usize>,
         term: String,
         match_case: bool,
+        regex: bool,
     },
     Line(Line),
 }
@@ -988,25 +989,41 @@ impl ProjectView {
     }
 
     pub fn find_in_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get_mut(self.front) else {
-            return;
-        };
-        let Shown::File(state, _) = &tab.shown else {
-            return;
-        };
-        let new = || cx.new(|cx| FindBar::new(state.clone(), window, cx));
-        let find = tab.find.get_or_insert_with(new).clone();
-        self.settle_find(window, cx);
-        find.update(cx, |find, cx| find.open(window, cx));
-        cx.notify();
+        if let Some(find) = self.find_bar(window, cx) {
+            find.update(cx, |find, cx| find.open(window, cx));
+            cx.notify();
+        }
     }
 
-    /// Tells the search which view of the file is on the screen.
+    /// The one of the tab on the screen, which may be a new one. `None` when there is no text.
+    fn find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<FindBar>> {
+        let place = self.find_place()?;
+        let tab = &mut self.tabs[self.front];
+        if tab.find.is_none() {
+            let find = cx.new(|cx| FindBar::new(place, window, cx));
+            // The changes show what it finds.
+            cx.observe(&find, |_, _, cx| cx.notify()).detach();
+            tab.find = Some(find);
+        }
+        self.settle_find(window, cx);
+        self.tabs[self.front].find.clone()
+    }
+
+    fn find_place(&self) -> Option<find::Place> {
+        if let Some(document) = self.document() {
+            return Some(find::Place::Document(document.state().clone()));
+        }
+        match self.text() {
+            Some(source) => Some(find::Place::Source(source.clone())),
+            None => self.diff()?.find_place(),
+        }
+    }
+
+    /// Tells the search what is on the screen.
     fn settle_find(&self, window: &mut Window, cx: &mut App) {
         let find = self.tabs.get(self.front).and_then(|tab| tab.find.as_ref());
-        if let Some(find) = find {
-            let document = self.document().map(|document| document.state().clone());
-            find.update(cx, |find, cx| find.set_document(document, window, cx));
+        if let (Some(find), Some(place)) = (find, self.find_place()) {
+            find.update(cx, |find, cx| find.set_place(place, window, cx));
         }
     }
 
@@ -1445,7 +1462,12 @@ impl ProjectView {
             && let Some(place) = self.tabs[self.front].place.take()
         {
             let mark = self.tabs[self.front].found_mark.clone();
-            go_to_place(state, mark, place, window);
+            // The editor finds only literal text.
+            let find = match place {
+                Place::Result { regex: true, .. } => self.find_bar(window, cx),
+                _ => None,
+            };
+            go_to_place(state, mark, find, place, window);
         }
         if let Some(document) = self.document().cloned()
             && let Some(section) = self.tabs[self.front].section.take()
@@ -2760,7 +2782,11 @@ impl ProjectView {
                 )
             }
             Shown::Problem(e) => message(text::cannot_open(Some(&name)), text::error(e), cx),
-            Shown::Diff(diff) => diff.view(&name, &settings, cx),
+            Shown::Diff(diff) => {
+                let find = tab.find.as_ref().map(|find| find.read(cx));
+                let found = find.map_or(vec![], |find| find.diff_marks());
+                diff.view(&name, &settings, found, cx)
+            }
             Shown::File(state, problem) => v_flex()
                 .size_full()
                 .children(problem.as_ref().map(|e| {
@@ -3045,6 +3071,7 @@ fn replace_text(
 fn go_to_place(
     state: Entity<EditorState>,
     mark: Option<TextDecorationCollection>,
+    find: Option<Entity<FindBar>>,
     place: Place,
     window: &mut Window,
 ) {
@@ -3057,6 +3084,7 @@ fn go_to_place(
                 columns,
                 term,
                 match_case,
+                ..
             } => (line, columns, term, match_case),
             Place::Line(Line { line, column }) => {
                 state.update(cx, |state, cx| {
@@ -3094,7 +3122,12 @@ fn go_to_place(
         }
         // Highlights every match. The current one starts as the first on the screen, so by now this one
         // is only a few away, even in a file with many.
-        after_drawing(window, move |_, cx| {
+        after_drawing(window, move |window, cx| {
+            if let Some(find) = find {
+                return find.update(cx, |find, cx| {
+                    find.show_result(term, match_case, start, window, cx)
+                });
+            }
             state.update(cx, |state, cx| {
                 state.set_search_query("", !match_case, cx);
                 state.set_search_query(term, !match_case, cx);
@@ -3427,7 +3460,7 @@ impl Render for ProjectView {
             .children(
                 (self.tabs.get(self.front))
                     .and_then(|tab| tab.find.clone())
-                    .filter(|find| find.read(cx).is_open()),
+                    .filter(|find| find.read(cx).is_open() && self.find_place().is_some()),
             )
             .child(
                 div()

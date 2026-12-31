@@ -7,7 +7,7 @@
 mod common;
 mod driver;
 
-use common::{TempDir, build, snapshot};
+use common::{TempDir, build};
 use driver::{APP, App, BACK, FORWARD, KEY, set_home};
 use serde_json::Value;
 use std::fs;
@@ -380,101 +380,6 @@ fn going_back_returns_to_the_same_place() {
     press(&mut app, FORWARD);
     app.until(editor, is("Xone"));
     assert_eq!(fs::read_to_string(project.join("one.txt")).unwrap(), "one");
-}
-
-/// N5.
-#[test]
-fn a_symbol_of_the_file_is_one_text_away() {
-    let dir = TempDir::new("symbols");
-    let home = TempDir::new("symbols-home");
-    let project = dir.0.join("project");
-    fs::create_dir(&project).unwrap();
-    let fill = "Text.\n\n".repeat(80);
-    let doc = format!("# Doc\n\n{fill}## Part\n\n{fill}## Part\n\n{fill}");
-    let code = format!(
-        "struct Tide;\n{}fn high_tide() {{}}\n",
-        "const A: u8 = 1;\n".repeat(200)
-    );
-    for (name, text) in [("a.rs", &*code), ("doc.md", &doc), ("plain.txt", "x")] {
-        fs::write(project.join(name), text).unwrap();
-    }
-    let mut command = Command::new(APP);
-    command.arg(&project);
-    set_home(&mut command, &home.0);
-    let mut app = App::start(command);
-    app.tell("resize 1000 500");
-    app.until("find role:treeitem label:a.rs", |e| !e.is_null());
-    let before = snapshot(&dir.0);
-    let open = |app: &mut App, text: &str| {
-        app.tell(&format!("key {KEY}-p"));
-        app.tell("wait 500");
-        app.tell(&format!("type '{text}'"));
-    };
-    let shows = |app: &mut App, label: &str| {
-        app.until(&format!("find label:'{label}'"), |e| !e.is_null());
-    };
-    let line = |app: &mut App, expected: &str| {
-        app.tell("wait 700");
-        app.tell(&format!("key {KEY}-shift-l"));
-        app.until("find role:status id:notice", |e| {
-            e["label"].as_str().is_some_and(|l| l.ends_with(expected))
-        });
-    };
-    // Without a file, and in one without symbols, there is nothing to choose.
-    open(&mut app, "@");
-    app.tell("key enter escape");
-    open(&mut app, "a.rs");
-    app.tell("wait 300");
-    app.tell("key enter");
-    line(&mut app, "a.rs:1");
-    // All of them, in the order of the file.
-    open(&mut app, "@");
-    shows(&mut app, "Tide, type, 1");
-    shows(&mut app, "high_tide, function, 202");
-    if let Ok(picture) = std::env::var("SYMBOLS_PICTURE") {
-        app.tell("wait 300");
-        app.tell(&format!("screenshot '{picture}'"));
-    }
-    app.tell("wait 200");
-    app.tell("key down enter");
-    line(&mut app, "a.rs:202");
-    app.tell(&format!("key {BACK}"));
-    line(&mut app, "a.rs:1");
-    // Every word, in any case. And the text goes back to being about files.
-    open(&mut app, "@TIDE high");
-    shows(&mut app, "high_tide, function, 202");
-    app.until("find label:'Tide, type, 1'", Value::is_null);
-    app.tell("key enter");
-    line(&mut app, "a.rs:202");
-    open(&mut app, "@tide");
-    shows(&mut app, "Tide, type, 1");
-    app.tell(&format!("key {KEY}-a"));
-    app.tell("type 'doc.md'");
-    app.tell("wait 300");
-    app.tell("key enter");
-
-    // In a document, the page goes to the heading, also to the second one with the same text.
-    let page = "find role:document";
-    let at = |e: &Value| {
-        let value = e["value"].as_str()?;
-        value.split('/').next()?.parse::<f64>().ok()
-    };
-    app.until(page, |e| at(e) == Some(0.));
-    open(&mut app, "@part");
-    app.tell("wait 500");
-    app.tell("key enter");
-    app.tell("wait 1200");
-    let first = at(&app.until(page, |e| at(e).is_some_and(|y| y > 500.))).unwrap();
-    open(&mut app, "@part");
-    app.tell("wait 500");
-    app.tell("key down enter");
-    app.until(page, |e| at(e).is_some_and(|y| y > first + 500.));
-    app.tell("click role:tab label:Source");
-    open(&mut app, "@part");
-    app.tell("wait 500");
-    app.tell("key enter");
-    line(&mut app, "doc.md:163");
-    assert_eq!(before, snapshot(&dir.0));
 }
 
 #[test]

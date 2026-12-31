@@ -68,6 +68,10 @@ name = "history"
 required-features = ["driver"]
 
 [[test]]
+name = "find"
+required-features = ["driver"]
+
+[[test]]
 name = "tabs"
 required-features = ["driver"]
 

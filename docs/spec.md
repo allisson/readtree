@@ -134,7 +134,7 @@ Rules for the command (P7):
 Rules for a regular expression in find in file (C10) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
 
 - The option comes after match case and whole word, which work with it. It starts off, in each tab, and changing it searches again. It is also in the reading view (D5) and in a diff (G8), because the bar is the same.
-- The regular expression has the rules of C8: the same syntax, one line at a time. One with a mistake finds nothing, and the bar shows the reason. An empty match is not counted or marked.
+- The regular expression has the rules of C8: the same syntax, one line at a time. One with a mistake finds nothing, and the bar shows the reason. An empty match is not counted or marked. It looks outside the interface thread, and stops at 10,000 matches, with a `+` after the total.
 - A result of the project search opens the file with its options and its text in the bar, so all the matches of the file are marked, and not only the result.
 
 Rules for the project search (C8):
@@ -161,7 +161,7 @@ Rules for the project search (C8):
 | D5 | Find in the reading view | Ctrl+F shows the total, highlights the matches in the formatted text and moves to the next and previous one, without going to the source |
 
 - **Reading view [Proposed]:** a `.md` or `.markdown` file opens formatted, and the Reading and Source buttons next to its path change it. Each view keeps its own place. "Open Markdown in" of the settings says which one comes first, and changing it also changes the open tabs where the person did not choose. The text uses the whole width of the main area, from the left, as the code does, and follows the document font, the text size and the line height of the settings. The code in it uses the code font. The arrows, Page Up, Page Down, Space, Home and End move the page. The YAML at the start of a document shows as a code block. Until version 0.13 the text was at most 760 px wide, in the middle. The whole width was decided on December 31, 2026, for phase 10 of the roadmap.
-- **Find in the reading view (D5) [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. It is the same bar of find in file (C4), with the same rules, and it looks in the text as the document shows it. So `**bold** text` is found as `bold text`, and the address of a link is not found. Going to the other view keeps the text to find, and looks again there. A document that shows only its source is searched there.
+- **Find in the reading view (D5) [Proposed]:** decided on December 30, 2026, for phase 9 of the roadmap. It is the same bar of find in file (C4), with the same rules, except that it ignores the case in every alphabet and stops at 10,000 matches, as in C10. It looks in the text as the document shows it. So `**bold** text` is found as `bold text`, and the address of a link is not found. Going to the other view keeps the text to find, and looks again there. A document that shows only its source is searched there.
   - A new text to find goes to the first match from the top of the page. When the file changes, the search is done again and the page stays.
   - Going to the other view keeps the bar as it is, open or closed, and the keyboard goes to the text of the file.
   - The bar is of the app, in both views, because the one of GPUI Kit only works in its editor and does not follow the look of the app.
@@ -211,7 +211,7 @@ An untracked file shows as all added, and a submodule as the line with its commi
 Rules for finding in a diff (G8) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
 
 - It is the bar of find in file (C4), in every Changes tab: of the disk, of a commit and of a comparison.
-- It looks in the added, removed and unchanged lines, also the ones that are collapsed. Going to a match in a collapsed part expands it. An unchanged line counts once, although it shows on both sides in side by side.
+- It looks in the added, removed and unchanged lines, also the ones that are collapsed. Going to a match in a collapsed part expands it. An unchanged line counts once. Side by side shows it twice, and only the one on the right has the mark.
 - Where the diff has only the lines around each change, because of its size, it looks only in those lines, and the bar says so.
 - When the diff changes, the search is done again and the page stays.
 

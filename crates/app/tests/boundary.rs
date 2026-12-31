@@ -133,5 +133,13 @@ fn the_interface_has_no_other_dependency() {
         .filter(|l| l.starts_with(|c: char| c.is_alphabetic()))
         .map(|l| l.split(' ').next().unwrap())
         .collect();
-    assert_eq!(names, ["readtree-core", "gpui", "gpui-kit", "sys-locale"]);
+    // `tree-sitter` only reads the text that it gets, and GPUI Kit already brings it.
+    let known = [
+        "readtree-core",
+        "gpui",
+        "gpui-kit",
+        "tree-sitter",
+        "sys-locale",
+    ];
+    assert_eq!(names, known);
 }

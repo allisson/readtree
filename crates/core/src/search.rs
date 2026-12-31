@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::sync_channel;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::task::{Poll, Waker};
 use std::thread;
 
@@ -20,6 +20,9 @@ pub const MAX_HITS: usize = 2000;
 
 /// A file over this size is skipped.
 const MAX_SEARCHED_BYTES: u64 = 5 * 1024 * 1024;
+
+/// In one file. More would take too long to paint.
+pub const MAX_MATCHES: usize = 10_000;
 
 /// How much of the line shows before the match, and in all, in characters.
 const BEFORE: usize = 12;
@@ -35,6 +38,48 @@ pub struct Query {
 }
 
 impl Query {
+    /// Finds every match, in one line at a time and without the empty ones. With `whole_word`, only the ones that
+    /// are not a part of a longer word. It stops when nobody has `wanted` anymore.
+    pub fn find_all(
+        &self,
+        text: &str,
+        whole_word: bool,
+        wanted: &Weak<()>,
+    ) -> Result<Matches, Error> {
+        let mut all = Matches::default();
+        if self.term.is_empty() {
+            return Ok(all);
+        }
+        let term = self.compile()?;
+        let is_part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let mut start = 0;
+        for whole in text.split_inclusive('\n') {
+            let line = whole.lines().next().unwrap_or_default();
+            for found in term.find_iter(line).map(|found| found.range()) {
+                if wanted.strong_count() == 0 {
+                    return Ok(all);
+                }
+                let around = (
+                    line[..found.start].chars().next_back(),
+                    line[found.end..].chars().next(),
+                );
+                if found.is_empty() || whole_word && (is_part(around.0) || is_part(around.1)) {
+                    continue;
+                }
+                if all.ranges.len() == MAX_MATCHES {
+                    all.more = true;
+                    return Ok(all);
+                }
+                all.ranges.push(start + found.start..start + found.end);
+            }
+            if wanted.strong_count() == 0 {
+                break;
+            }
+            start += whole.len();
+        }
+        Ok(all)
+    }
+
     fn compile(&self) -> Result<Regex, Error> {
         let pattern = match self.regex {
             true => self.term.clone(),
@@ -50,6 +95,15 @@ impl Query {
             Error::InvalidPattern(why.trim_start_matches("error: ").into())
         })
     }
+}
+
+/// Every match in a text, for find in file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Matches {
+    /// In bytes, in order.
+    pub ranges: Vec<Range<usize>>,
+    /// It stopped at [`MAX_MATCHES`].
+    pub more: bool,
 }
 
 /// A line with the text. Only its first match counts.
@@ -356,6 +410,65 @@ mod tests {
         assert_eq!(find(text, "^$"), [(2, 0..0)]);
         assert_eq!(find("é\n", "|x"), [(0, 0..0)]);
         assert_eq!(find("", "^"), []);
+    }
+
+    #[test]
+    fn finds_every_match_in_a_text() {
+        let wanted = Arc::new(());
+        let find = |text: &str, term: &str, regex: bool, whole: bool| {
+            let query = query(term, false, regex);
+            let all = query.find_all(text, whole, &Arc::downgrade(&wanted));
+            let all = all.unwrap();
+            assert!(!all.more);
+            let found = all
+                .ranges
+                .into_iter()
+                .map(|at| (at.start, text[at].to_string()));
+            found.collect::<Vec<_>>()
+        };
+        let at = |found: &[(usize, &str)]| -> Vec<_> {
+            found
+                .iter()
+                .map(|(at, text)| (*at, text.to_string()))
+                .collect()
+        };
+        let text = "a1 b22\r\n\r\n\u{c9}A1 _a1\n(a1)";
+        let start = text.rfind("a1").unwrap();
+        assert_eq!(
+            find(text, "a1", false, false),
+            at(&[(0, "a1"), (12, "A1"), (16, "a1"), (start, "a1")])
+        );
+        assert_eq!(
+            find(text, "a1", false, true),
+            at(&[(0, "a1"), (start, "a1")])
+        );
+        assert_eq!(
+            find(text, r"\d+$", true, false),
+            at(&[(4, "22"), (17, "1")])
+        );
+        // A sign is a sign without the option, and an empty match is none.
+        assert_eq!(find(text, "(a", false, false), at(&[(start - 1, "(a")]));
+        assert_eq!(find(text, "x*", true, false), []);
+        assert_eq!(find(text, r"\s+", true, false), at(&[(2, " "), (14, " ")]));
+        assert_eq!(find(text, "\u{e9}", false, false), at(&[(10, "\u{c9}")]));
+        assert_eq!(find(text, "", false, false), []);
+
+        let all = query("a", false, false)
+            .find_all(
+                &"a".repeat(MAX_MATCHES + 1),
+                false,
+                &Arc::downgrade(&wanted),
+            )
+            .unwrap();
+        assert_eq!((all.ranges.len(), all.more), (MAX_MATCHES, true));
+        let nobody = Weak::new();
+        let all = query("a", false, false).find_all("a", false, &nobody);
+        assert_eq!(all, Ok(Matches::default()));
+        assert!(
+            query("(", false, true)
+                .find_all("a", false, &nobody)
+                .is_err()
+        );
     }
 
     #[test]

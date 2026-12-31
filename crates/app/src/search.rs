@@ -292,12 +292,9 @@ impl SearchPanel {
         let place = Place::Result {
             line: hit.line,
             columns: hit.columns.clone(),
-            // The editor finds only literal text, so with a regular expression it marks only the result.
-            term: match self.searched.regex {
-                true => String::new(),
-                false => self.searched.term.clone(),
-            },
+            term: self.searched.term.clone(),
             match_case: self.searched.match_case,
+            regex: self.searched.regex,
         };
         // The keyboard stays in the list, to open the next one, like in the tree.
         if self.project.is_some() {
