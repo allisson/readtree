@@ -620,10 +620,10 @@ fn the_tree_shows_the_file_on_the_screen() {
         }
         allow(0o755);
         go_to(&mut app, "f10", "10");
-        go_to(&mut app, "deep", "a/b/deep.txt");
     }
 
     // The tab of the last session, too.
+    go_to(&mut app, "deep", "a/b/deep.txt");
     app.tell("wait 1500");
     drop(app);
     let mut app = start(&[]);
