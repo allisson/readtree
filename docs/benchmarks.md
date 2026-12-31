@@ -13,7 +13,7 @@ Measured in the real app, with the repository of the [Rust language](https://git
 | Memory with no project | 61 MB | 61 MB |
 | Memory with the repository open, after two searches | 134 MB | 135 MB |
 
-Measured on December 31, 2026, before version 0.15.0, with other apps open and the files already in the disk cache of the system. It is the middle one of three rounds of five runs, and one round for the two rows with no project. The words `.rs` leave 40,395 files.
+Measured on December 31, 2026, before version 0.15.0, with other apps open and the files already in the disk cache of the system. There were three rounds of five runs: the median is the one of the middle round, and the worst is of all of them. The two rows with no project are of one round. The words `.rs` leave 40,395 files.
 
 What else the computer does changes the time to search all the files: some rounds took 1.2 s and others 2.1 s, with the same app. Version 0.14.0, measured in turns with this one, had the same times. The first time after the computer starts is slower. There is no index: each search reads the files again. With no project, 6 MB of the memory come from measuring: the app alone uses 55 MB. Windows and Linux were not measured.
 

@@ -228,7 +228,8 @@ def take(theme):
             # The second option after the term makes it a regular expression.
             tell("key tab tab space")
             until("role:listitem")
-            tell("key tab tab down down down enter")
+            # After the third option and the field of the files.
+            tell("key tab tab tab down down down enter")
             picture("search")
             tell("click role:button label:Blame")
             until("id:line-commit")
@@ -249,13 +250,14 @@ def take(theme):
             tell("wait 700")
             tell("click role:tab label:History")
             until("role:listitem")
-            # The commits come after the field that finds one, then the message and the files.
+            # The commits come after the field that finds one, then the message, its hash and the files.
             tell("click role:textinput label:'Find by message, author or hash'")
             tell("type wave")
             tell("wait 700")
             tell("key tab down down")
             tell("wait 700")
-            tell("key tab tab down enter")
+            tell("key tab tab tab down enter")
+            until("role:group label:'5 lines added, 1 removed'")
             picture("history")
             tell("click role:tab label:Changes")
             until("role:listitem")

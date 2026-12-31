@@ -266,7 +266,7 @@ It shows where the open file is and what an image looks like, and leaves out of 
 - [x] Add to the project full of traps an image that is damaged, one over the limits and an SVG that asks for other files, if they are not there yet, and open them in a tab.
 - [x] Add the new features to the session test.
 - [x] Measure again the first results and the full search, with and without words for the files.
-- [ ] Update `README.md` and its pictures.
+- [x] Update `README.md` and its pictures.
 
 **Exit when:** N6, C11, C12, G9 and H8 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
 
@@ -292,4 +292,4 @@ It shows where the open file is and what an image looks like, and leaves out of 
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is done too, and version 0.14.0 has it. Phase 11 is next, for version 0.15.0: its behavior is in the spec, and nothing is built yet. Phase 12 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is done too, and version 0.14.0 has it. Phase 11 is done too, for version 0.15.0, which was not released yet. Phase 12 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
