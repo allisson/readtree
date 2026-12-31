@@ -91,7 +91,7 @@ Rules for file tabs (P2) **[Proposed]**:
 Rules for the session and the recent projects (P5, P6) **[Proposed]**:
 
 - The projects come back in the same order, each one with its tabs, and the one that was on the screen shows. The temporary tab is still temporary. A file is read only when its tab comes to the screen.
-- The place in each file, the open folders of the tree, the searches and the width of the panel do not come back.
+- The place in each file, the open folders of the tree, except the ones of the file on the screen (N6), the searches and the width of the panel do not come back.
 - Folders given in the terminal open after the ones of the session, and the last one shows.
 - The app looks for the folders after the window opens, so a slow disk does not delay it. A project without its folder keeps its place and its tabs, with a mark in the sidebar. It offers to try again or to remove it from the sidebar, and going to it also tries again.
 - The recent projects are the last ten that were closed, the last one first. An open project is not there.
@@ -122,6 +122,8 @@ Rules for the command (P7):
 | C8 | Search content across the whole project, or every open one | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
 | C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice. Text that was not saved stays (E3) |
 | C10 | Use a regular expression in find in file | The option of C8 is next to the text to find, and finds the same matches in the file |
+| C11 | Search only in some files | With `crates .rs` in the field of the files, every result of C8 is in a file whose path has both words |
+| C12 | Show an image of the project | A PNG, JPEG, GIF or WebP file opens as an image, and an SVG shows as its text or as an image |
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown. GPUI Kit stops after 20 ms on a language inside another. So in a Markdown file over about 20 KB, headings keep their colors, but bold, links and code inside a paragraph may show plain. The same can happen with a very large script inside HTML.
 - **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.
@@ -149,6 +151,24 @@ Rules for the project search (C8):
 - It stops at 2,000 results and says there are more. **[Proposed]**
 - In Markdown, the result opens in the source view so the line matches.
 - There is no text replacement, here or in an allowed file.
+
+Rules for searching only in some files (C11) **[Proposed]**, decided on December 31, 2026, for phase 11 of the roadmap:
+
+- A second field, below the text to find, takes words. Only the files whose path inside the project has every word count, in any case, as in go to file (C5). An empty field means every file. On Windows, `\` works as `/`.
+- A word is found anywhere in the path. So `.rs` also finds `notes.rst`, and `*` has no special meaning.
+- The other files are not read. The limit of results and the number of skipped files are only about the ones that count.
+- Changing the field searches again, and so does Enter in it. Without a text to find, it does nothing.
+- It goes with the text and its options: each project keeps its own, and the search in every open project has one for all of them. It does not come back when the app opens again.
+- When it leaves nothing to search, the panel says that no file has those words in its path, which is not the same as a text that was not found.
+
+Rules for showing an image (C12) **[Proposed]**, decided on December 31, 2026, for phase 11 of the roadmap:
+
+- The content says that a file is an image, and not its name. Any other binary file keeps its message (C6).
+- The limits, a long GIF and the cleaning of an SVG are the ones of the local images of a document (section 4.3). An image over a limit says so in place of the image. One that is damaged says that it could not be shown.
+- It shows whole, at its own size or smaller, and never larger. There is no zoom. The background is the one of a document.
+- **SVG:** a file with a name that ends in `.svg` opens in its source, as before, with the Image and Source buttons in the place of Reading and Source. The choice is only for that tab. A result of the search and a line (N1) go to the source. The image is the one on the disk, without the text that was not saved. Allowing the editing goes to the source.
+- The tab follows the disk (C9), and comes back with the session (P5). Its path can be copied, without a line (N3), and it has the History button. It has no blame, find in file or symbols, and cannot be allowed (E4), except an SVG in its source.
+- A diff and a file as it was in a commit (H7) do not show images. They keep the message for a binary file.
 
 ### 4.3 Documentation
 
@@ -191,6 +211,7 @@ Rules for the project search (C8):
 | G6 | Update when the disk changes | The list and the diff reflect the change without reopening the project |
 | G7 | Show a renamed file as one change, here, in a commit and in a comparison | The files and their old names match the ones of `git diff -M` in the test repositories |
 | G8 | Find in a diff | Ctrl+F shows the total, highlights the matches on both sides and moves to the next and previous one |
+| G9 | Ignore spaces in a diff | The added and removed lines match the ones of `git diff -w` in the test repositories |
 
 The reference command for G3 is `git --no-optional-locks status --porcelain=v2 --find-renames --untracked-files=all --ignore-submodules=dirty -- .`, run in the opened folder. Only the tests run it, never the app. The only accepted differences are the filter cases and the repository owned by another user, both listed below.
 
@@ -214,6 +235,16 @@ Rules for finding in a diff (G8) **[Proposed]**, decided on December 31, 2026, f
 - It looks in the added, removed and unchanged lines, also the ones that are collapsed. Going to a match in a collapsed part expands it. An unchanged line counts once. Side by side shows it twice, and only the one on the right has the mark.
 - Where the diff has only the lines around each change, because of its size, it looks only in those lines, and the bar says so.
 - When the diff changes, the search is done again and the page stays.
+
+Rules for ignoring spaces in a diff (G9) **[Proposed]**, decided on December 31, 2026, for phase 11 of the roadmap:
+
+- A button above the diff, in every Changes tab, turns it on and off. It works from the keyboard, and looks like the Blame button while it is on (section 8).
+- It starts off. The choice is for every diff of the project, until the project closes, and is not saved, so that the app never opens hiding a change.
+- The rule is the one of `git diff -w`: two lines are the same when only their spaces and tabs differ, also in the middle and when one has none. So `foo(a, b)` and `foo(a,b)` are the same. CRLF and LF are the same too, and so is a last line with or without its line break. A new empty line still counts.
+- An unchanged line shows the text of the new version, as in Git. Side by side, the left side has it too, so its spaces may not be the ones of the old version.
+- When only spaces changed, the tab says so in place of the lines, with a button that turns it off.
+- The numbers of lines added and removed, F7, find in a diff (G8) and the limit of a large diff (section 6) are about the lines that show.
+- The list of changes (G3), the renamed files (G7), the changed-line marks (C7) and the blame do not change. So a file in the list may have a diff without lines.
 
 Cases v1 must handle:
 
@@ -295,6 +326,7 @@ Options other than language, font and theme are **[Proposed]**.
 | H5 | List only the commits that changed one file | The list has every commit of `git log --follow`, in the same order, in the test repositories, and the ones that Git leaves out when only one side of a merge renamed the file. The other differences are in the rules below |
 | H6 | Find a commit by its message, its author or its hash | The list has the commits of `git log -i -F --grep`, with the ones of the author and the one of the hash, however old they are |
 | H7 | Show a file as it was in a commit | The text is the one of `git show commit:file`, and it cannot be edited |
+| H8 | Copy the hash of a commit | The clipboard has the whole hash, and H6 and B6 find the commit with it |
 
 The rules below are **[Proposed]**:
 
@@ -339,6 +371,12 @@ Rules for a file as it was in a commit (H7):
 - It has colors, find in file and copying the path (N3), and does not follow the disk. It has no changed-line marks, and E1 does not apply (E4). Its blame is the one of that commit (L4). A line without a name in go to file is one of a file of the disk, so it finds nothing there, and the tab does not come back when the app opens again.
 - A Markdown document shows only its source, because its images and links would be the ones of now.
 - The limits of section 6 for large files, and the messages for binary files and unsupported encodings, are the same. A Git LFS file shows its pointer, because Git keeps only that. A symbolic link and a submodule do not have the button.
+
+Rules for copying the hash (H8), decided on December 31, 2026, for phase 11 of the roadmap:
+
+- The start of the hash is a button, in the selected commit of the History panel and in the bar of the blame. A click copies the whole hash, and the keyboard reaches it too. There is no shortcut.
+- The footer says that it was copied, for 5 seconds, as in N3. The hint of the button says what it does.
+- A line that is not committed yet has no hash, so there is no button. In "All the changes" of a comparison there is none either.
 
 ### 4.7 Comparison of branches
 
@@ -495,6 +533,7 @@ Decided on December 29, 2026, for phase 8 of the roadmap.
 | N3 | Copy the path of the file | The clipboard has the path inside the project, with or without the line, and N1 accepts what was copied |
 | N4 | See the way back and forward on the screen | Two buttons do the same as the shortcuts of N2, and are disabled when there is nowhere to go |
 | N5 | Go to a symbol of the file | `@name` in go to file lists the functions, types and headings of the file on the screen, and choosing one goes to its line |
+| N6 | See the file on the screen in the tree | After going to a file by its name, a result or a link, its folders are open in Files and its row is selected |
 
 The rules below are **[Proposed]**.
 
@@ -536,6 +575,15 @@ Rules for going to a symbol (N5), decided on December 31, 2026, for phase 10 of 
 - It reads the names in the text, and not what the program means. So it is not a language server, does not go to a definition in another file, and may miss what a macro creates.
 - In an allowed file, it uses the text on the screen, also when it was not saved. A diff, and a file without colors because of its size, have no symbols. A file as it was in a commit (H7) has them.
 - It reads the file outside the interface thread, and stops after a limit of time, because the file is not trusted.
+
+Rules for showing the file in the tree (N6), decided on December 31, 2026, for phase 11 of the roadmap:
+
+- When a tab comes to the screen, Files opens the folders that lead to its file, selects its row and scrolls only if the row is not visible. It has no button and no setting.
+- The keyboard stays where it was, and the side panel does not change from Changes, Search or History to Files. If Files is not on the screen, this happens when it shows.
+- It happens once for each time that a tab comes to the screen. So a folder that the person closes after that stays closed, also when the disk changes. Going to another project and back leaves the tree as it was (P2).
+- It opens folders and never closes one. Each folder is read outside the interface thread, one after the other. If another tab comes to the screen meanwhile, only the last one counts.
+- A folder that cannot be read shows its error, and the selection stops there. A file that is not on the disk anymore changes nothing.
+- A diff and a file as it was in a commit (H7) show the file with that path, if it is there.
 
 ## 5. Read-only guarantee
 

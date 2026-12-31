@@ -253,7 +253,24 @@ It finds the way inside what is on the screen, and changes two things about the 
 
 **Exit when:** P8, C10, G8, B6 and N5 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
 
-## Phase 11: stable version (1.0)
+## Phase 11: what is on the screen and what is noise (0.15)
+
+It shows where the open file is and what an image looks like, and leaves out of a search and of a diff what does not matter. The behavior is in the spec: section 4.2 for the search and the images, 4.4 for the diff, 4.6 for the hash, and 4.11 for the tree. The suggested order is the one below. Ignoring spaces is the first to leave if the phase grows, because it has to match Git.
+
+- [x] Write the behavior in the spec.
+- [ ] Copy the hash of a commit (H8).
+- [ ] Show the file on the screen in the tree (N6).
+- [ ] Search only in some files (C11).
+- [ ] Show an image of the project (C12).
+- [ ] Ignore spaces in a diff (G9), with cases in the test repositories where only spaces changed, compared with `git diff -w`.
+- [ ] Add to the project full of traps an image that is damaged, one over the limits and an SVG that asks for other files, if they are not there yet, and open them in a tab.
+- [ ] Add the new features to the session test.
+- [ ] Measure again the first results and the full search, with and without words for the files.
+- [ ] Update `README.md` and its pictures.
+
+**Exit when:** N6, C11, C12, G9 and H8 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
+
+## Phase 12: stable version (1.0)
 
 - [ ] Fix what the beta revealed.
 - [ ] Measure everything against the targets again and publish the results.
@@ -275,4 +292,4 @@ It finds the way inside what is on the screen, and changes two things about the 
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is done too, and version 0.14.0 has it. Phase 11 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is done too, and version 0.14.0 has it. Phase 11 is next, for version 0.15.0: its behavior is in the spec, and nothing is built yet. Phase 12 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
