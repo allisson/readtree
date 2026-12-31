@@ -294,6 +294,27 @@ fn two_branches_are_compared() {
     app.tell("wait 300");
     app.tell("key enter");
     app.until(&row("a.txt, Modified"), |e| !e.is_null());
+    // So does any commit, by the start of its hash, in any case. The field keeps it when a branch comes.
+    let middle = git(&repo, &["rev-parse", "feature/tides~1"]);
+    let middle = String::from_utf8(middle).unwrap()[..7].to_string();
+    app.tell("key enter");
+    app.until(&row("main"), |e| !e.is_null());
+    app.tell(&format!("type {}", middle.to_uppercase()));
+    app.until(&row(&format!("{middle} Change a")), |e| !e.is_null());
+    app.tell("wait 300");
+    picture(&mut app, "commit");
+    app.tell("key enter");
+    app.until(&row("a.txt, Modified"), Value::is_null);
+    app.until(&row("b.txt, Added"), |e| !e.is_null());
+    git(&repo, &["branch", "another", "main"]);
+    app.tell("wait 1500");
+    app.tell("key enter");
+    app.until(&row("another"), |e| !e.is_null());
+    app.until(&row(&middle), |e| !e.is_null());
+    app.tell("type main");
+    app.tell("wait 300");
+    app.tell("key enter");
+    app.until(&row("a.txt, Modified"), |e| !e.is_null());
 
     // The comparison follows the branches.
     git(&repo, &["merge", "-q", "-m", "Join", "feature/tides"]);

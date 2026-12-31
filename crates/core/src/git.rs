@@ -30,8 +30,8 @@ pub enum Head {
     Detached(String),
 }
 
-/// A branch, on this computer or as another one had it the last time, or a tag. It comes only from the lists
-/// of the core, so its full name has no `..`, drive or `\`.
+/// A branch, on this computer or as another one had it the last time, a tag, or a commit by its hash. It comes only
+/// from the lists of the core, so its full name has no `..`, drive or `\`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch(BString);
 
@@ -39,11 +39,23 @@ impl Branch {
     pub fn is_tag(&self) -> bool {
         self.0.starts_with(TAG)
     }
+
+    /// The name of any other one starts with `refs/`.
+    pub fn is_commit(&self) -> bool {
+        !self.0.starts_with(b"refs/")
+    }
+
+    pub(crate) fn of_commit(id: ObjectId) -> Self {
+        Self(id.to_string().into())
+    }
 }
 
-/// Its name, as `git branch --all` and `git tag` write it.
+/// Its name, as `git branch --all` and `git tag` write it. Of a commit, the start of its hash.
 impl fmt::Display for Branch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_commit() {
+            return write!(f, "{}", self.0[..self.0.len().min(7)].to_str_lossy());
+        }
         let short = [LOCAL, REMOTE, TAG]
             .iter()
             .find_map(|p| self.0.strip_prefix(*p));
@@ -437,12 +449,15 @@ pub(crate) fn branches(folder: &Path) -> Result<Vec<Branch>, Error> {
     Ok(names.into_iter().filter(is_branch).map(Branch).collect())
 }
 
-/// The last commit of a branch, or the one of a tag.
+/// The last commit of a branch, the one of a tag, or the commit itself.
 pub(crate) fn branch_commit(
     repo: &Repo,
     objects: &Objects,
     branch: &Branch,
 ) -> Result<ObjectId, Error> {
+    if branch.is_commit() {
+        return objects.tagged(ObjectId::from_hex(&branch.0).map_err(|_| Error::NotFound)?);
+    }
     let id = commit_of(repo, branch.0.clone())?.ok_or(Error::NotFound)?;
     match branch.is_tag() {
         true => objects.tagged(id),

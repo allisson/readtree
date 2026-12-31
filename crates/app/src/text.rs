@@ -126,8 +126,8 @@ texts! {
     current_branch: "current", "atual";
     compare_with: "Compare with: ", "Comparar com: ";
     no_comparison: "none", "nenhum";
-    choose_branch: "Choose a branch or a tag", "Escolha um branch ou uma tag";
-    find_branch: "Find a branch or a tag", "Buscar um branch ou uma tag";
+    choose_branch: "Choose a branch, a tag or a commit", "Escolha um branch, uma tag ou um commit";
+    find_branch: "Find by name, or by the hash of a commit", "Buscar por nome, ou pelo hash de um commit";
     find_commit: "Find by message, author or hash", "Buscar por mensagem, autor ou hash";
     no_commit_found: "No commit found.", "Nenhum commit encontrado.";
     still_looking: "Still looking in the older commits…", "Ainda buscando no histórico mais antigo…";

@@ -246,7 +246,7 @@ It finds the way inside what is on the screen, and changes two things about the 
 - [x] Go to a symbol of the file (N5).
 - [x] Find in a diff (G8).
 - [x] Use a regular expression in find in file (C10).
-- [ ] Compare any two commits (B6).
+- [x] Compare any two commits (B6).
 - [ ] Add the new features to the session test.
 - [ ] Measure a document close to 1 MB again, now that its lines are wider.
 - [ ] Update `README.md`, which lists some of them as limits, and its pictures.

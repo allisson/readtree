@@ -225,6 +225,11 @@ impl Core {
         git::branches(&self.roots(id).0)
     }
 
+    /// The commits whose hash starts with `text`, to use in place of a branch. None with fewer than four characters.
+    pub fn commits_like(&self, id: ProjectId, text: &str) -> Result<Vec<(Branch, Commit)>, Error> {
+        history::commits_like(&self.roots(id).0, text)
+    }
+
     /// Where the commits of a branch start, or the ones of the current one. With `base`, only the ones that
     /// are not in it. `None` without Git, [`Error::NotFound`] when a branch is not there anymore,
     /// and [`Error::NotACommit`] for a tag of something else.

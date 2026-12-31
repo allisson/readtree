@@ -151,11 +151,10 @@ impl History {
     fn is_wanted(&self, id: &ObjectId, commit: &Parsed) -> bool {
         let text = &self.text;
         let has = |place: &str| place.to_lowercase().contains(text);
-        let is_hash = text.len() >= MIN_HASH && text.bytes().all(|b| b.is_ascii_hexdigit());
         text.is_empty()
             || has(&commit.message)
             || has(&commit.author)
-            || is_hash && id.to_string().starts_with(text)
+            || is_hash(text) && id.to_string().starts_with(text)
     }
 
     fn is_excluded(&self, id: &ObjectId) -> bool {
@@ -520,6 +519,27 @@ pub(crate) fn start(
         history.add(tip, names, &stored.objects);
     }
     Ok(Some(history))
+}
+
+/// The commits whose hash starts with `text`, to choose in place of a branch, also the ones that no branch leads to.
+/// None when it is not the start of a hash.
+pub(crate) fn commits_like(root: &Path, text: &str) -> Result<Vec<(Branch, Commit)>, Error> {
+    if !is_hash(text) {
+        return Ok(vec![]);
+    }
+    let Some(stored) = Stored::of(root)? else {
+        return Ok(vec![]);
+    };
+    let found = stored.objects.commits_like(&text.to_lowercase())?;
+    let read = |id| {
+        let commit = Parsed::read(&stored.objects, &id).ok()?;
+        Some((Branch::of_commit(id), commit.listed(CommitId(id))))
+    };
+    Ok(found.into_iter().filter_map(read).collect())
+}
+
+fn is_hash(text: &str) -> bool {
+    text.len() >= MIN_HASH && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The next commits, in the order of `git log`. There may be none and still be more to read. An error comes
