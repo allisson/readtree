@@ -5,6 +5,7 @@ use gpui::prelude::*;
 use gpui::{App, BackgroundExecutor, Context, Entity, FocusHandle, Focusable as _, Role, div, px};
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::alert::Alert;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::diff::{
     Diff, DiffFile, DiffGutterMarker, DiffHunkSeparator, DiffLinePosition, DiffMode, DiffSide,
     DiffSpanHighlight, DiffState,
@@ -24,6 +25,9 @@ pub struct Compared {
     not_text: Option<NotText>,
     from: Option<RelPath>,
     commit: Option<CommitId>,
+    /// It was compared this way.
+    ignores_spaces: bool,
+    only_spaces: bool,
     /// It does not wrap, like a file with such a line.
     long_line: bool,
     /// How many lines come before the first change.
@@ -98,10 +102,11 @@ pub async fn compare(
     versions: Versions,
     (path, from): (RelPath, Option<RelPath>),
     large: bool,
+    ignore_spaces: bool,
     background: &BackgroundExecutor,
 ) -> Result<Compared, Error> {
     let work = async move {
-        let diff = core.diff(id, versions, &path, from.as_ref(), large)?;
+        let diff = core.diff(id, versions, &path, from.as_ref(), large, ignore_spaces)?;
         let files = DiffFile::parse(&diff.patch).map_err(|e| Error::Other(e.to_string()))?;
         let file = files.into_iter().next().ok_or(Error::NotFound)?;
         let language = match diff.patch.len() <= project::MAX_COLORED_BYTES {
@@ -121,6 +126,8 @@ pub async fn compare(
             not_text: diff.not_text,
             from: diff.from,
             commit: diff.commit,
+            ignores_spaces: ignore_spaces,
+            only_spaces: diff.only_spaces,
             long_line: project::has_long_line(&diff.patch),
         })
     };
@@ -184,6 +191,10 @@ impl DiffView {
 
     pub fn has_lines(&self) -> bool {
         self.now.file.additions() + self.now.file.deletions() > 0
+    }
+
+    pub fn ignores_spaces(&self) -> bool {
+        self.now.ignores_spaces
     }
 
     /// The file is still there, and can open.
@@ -258,12 +269,13 @@ impl DiffView {
             .child(h_flex().gap(px(2.)).children(blocks))
     }
 
-    /// `found` is what find in file marks.
+    /// `found` is what find in file marks. `show_spaces` compares the spaces again.
     pub fn view<T>(
         &self,
         name: &str,
         settings: &Settings,
         found: Vec<DiffSpanHighlight>,
+        show_spaces: Button,
         cx: &Context<T>,
     ) -> gpui::Div {
         let modes = self.now.old_mode.zip(self.now.new_mode);
@@ -312,6 +324,11 @@ impl DiffView {
                 .font_features(settings::font_features(settings))
                 .border_0()
                 .into_any_element(),
+            None if self.now.only_spaces => {
+                project::message(text::only_spaces(), text::only_spaces_hint(), cx)
+                    .child(show_spaces.label(text::show_spaces()))
+                    .into_any_element()
+            }
             None => project::message(text::no_changed_lines(), text::no_changed_lines_hint(), cx)
                 .into_any_element(),
         };

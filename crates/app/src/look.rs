@@ -168,6 +168,14 @@ pub fn text_button_if(
         )
 }
 
+/// The look of a button that stays on until another click.
+pub fn toggled(button: Button, is_on: bool, cx: &App) -> Button {
+    let theme = cx.theme();
+    button.toggled(is_on).when(is_on, |b| {
+        b.border_1().bg(theme.muted).border_color(on_border(theme))
+    })
+}
+
 /// The start of the hash of a commit, which copies all of it.
 pub fn hash_button(commit: CommitId, cx: &App) -> Button {
     Button::new("copy-hash")

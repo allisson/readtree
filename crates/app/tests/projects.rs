@@ -665,6 +665,114 @@ fn an_open_diff_follows_the_disk() {
 }
 
 #[test]
+fn a_diff_may_ignore_spaces() {
+    let dir = TempDir::new("spaces");
+    let home = TempDir::new("spaces-home");
+    let repo = dir.0.join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "core.autocrlf", "false"]);
+    let write = |name: &str, text: &str| fs::write(repo.join(name), text).unwrap();
+    let many = "line\n".repeat(3_000);
+    write("both.rs", "fn a() {\nf(a, b);\n}\nlet x = 1;\n");
+    write("many.txt", &many);
+    write("only.txt", "a b\n");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    write("only.txt", "a  b\n");
+    git(&repo, &["commit", "-q", "-a", "-m", "second"]);
+    write("both.rs", "fn a() {\n    f(a,b);\n}\nlet x = 2;\n");
+    write("many.txt", &many.replace("line", "  line"));
+
+    let mut command = Command::new(APP);
+    command.arg(&repo);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1200 700");
+    app.tell("click role:tab label:Changes");
+    let before = snapshot(&dir.0);
+    let picture = |app: &mut App, name: &str| {
+        if let Ok(folder) = std::env::var("DIFF_PICTURES") {
+            app.tell("wait 500");
+            app.tell(&format!("screenshot {folder}/{name}.png"));
+        }
+    };
+    let says = |app: &mut App, label: &str| {
+        app.until(&format!("find role:group label:'{label}'"), |e| {
+            !e.is_null()
+        });
+    };
+    let (both, many) = (
+        "role:listitem label:'Unstaged: both.rs, Modified'",
+        "role:listitem label:'Unstaged: many.txt, Modified'",
+    );
+    let toggle = "click role:button label:'Ignore spaces'";
+    let show = "find role:button label:'Show these lines'";
+    let agree = "find role:button label:'Show diff'";
+    // It starts off.
+    app.until(&format!("find {both}"), |e| !e.is_null());
+    app.double_click(both);
+    says(&mut app, "2 lines added, 2 removed");
+    picture(&mut app, "spaces-off");
+    app.tell(toggle);
+    says(&mut app, "1 line added, 1 removed");
+    picture(&mut app, "spaces-on");
+    app.tell("resize 1000 700");
+    picture(&mut app, "spaces-narrow");
+    app.tell("resize 1200 700");
+    // Find looks only in the lines that show, with the text of the new version.
+    app.tell(&format!("key {KEY}-f"));
+    app.tell("type 'f(a'");
+    app.until("find role:label", |e| e["value"] == "1/1");
+    app.tell("key escape");
+
+    // The other diffs follow. One without lines says why.
+    app.tell(&format!("click {many}"));
+    app.until(show, |e| !e.is_null());
+    picture(&mut app, "spaces-only");
+    // Now there are more lines than the limit, and nobody agreed to them.
+    app.tell("click role:button label:'Show these lines'");
+    app.until(agree, |e| !e.is_null());
+    app.tell(toggle);
+    app.until(show, |e| !e.is_null());
+    app.tell(toggle);
+    app.until(agree, |e| !e.is_null());
+    app.tell("click role:button label:'Show diff'");
+    says(&mut app, "3,000 lines added, 3,000 removed");
+    // The tab does not ask again.
+    app.tell(toggle);
+    app.until(show, |e| !e.is_null());
+    app.tell(toggle);
+    says(&mut app, "3,000 lines added, 3,000 removed");
+    // The one of before was compared without spaces.
+    app.tell("click role:tab label:'both.rs (changes)'");
+    says(&mut app, "2 lines added, 2 removed");
+
+    // A commit does not change, but what shows of it does. The keyboard is enough.
+    app.tell("click role:tab label:History");
+    app.until("find role:listitem", |e| !e.is_null());
+    app.tell("click role:listitem nth=0");
+    let file = "role:listitem label:'only.txt, Modified'";
+    app.until(&format!("find {file}"), |e| !e.is_null());
+    app.double_click(file);
+    says(&mut app, "1 line added, 1 removed");
+    app.tell(toggle);
+    app.until(show, |e| !e.is_null());
+    // The tabs and the buttons above come first.
+    for _ in 0..20 {
+        app.tell("key tab");
+        if app.tell(show)["elements"][0]["focused"] == true {
+            break;
+        }
+    }
+    app.until(show, |e| e["focused"] == true);
+    app.tell("key enter");
+    says(&mut app, "1 line added, 1 removed");
+    assert_eq!(before, snapshot(&dir.0));
+}
+
+#[test]
 fn a_diff_that_is_large_or_not_text_says_so() {
     let dir = TempDir::new("large-diff");
     let home = TempDir::new("large-diff-home");

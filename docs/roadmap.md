@@ -262,7 +262,7 @@ It shows where the open file is and what an image looks like, and leaves out of 
 - [x] Show the file on the screen in the tree (N6).
 - [x] Search only in some files (C11).
 - [x] Show an image of the project (C12).
-- [ ] Ignore spaces in a diff (G9), with cases in the test repositories where only spaces changed, compared with `git diff -w`.
+- [x] Ignore spaces in a diff (G9), with cases in the test repositories where only spaces changed, compared with `git diff -w`.
 - [ ] Add to the project full of traps an image that is damaged, one over the limits and an SVG that asks for other files, if they are not there yet, and open them in a tab.
 - [ ] Add the new features to the session test.
 - [ ] Measure again the first results and the full search, with and without words for the files.

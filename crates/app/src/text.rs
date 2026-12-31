@@ -190,6 +190,8 @@ texts! {
     diff_in_conflict_hint: "Git keeps more than one version of it now. View the file to see them.", "O Git guarda mais de uma versão dele agora. Veja o arquivo para encontrar as versões.";
     unified: "Unified", "Unificado";
     side_by_side: "Side by side", "Lado a lado";
+    ignore_spaces: "Ignore spaces", "Ignorar espaços";
+    ignore_spaces_hint: "Hide the changes that are only in spaces", "Esconder mudanças só de espaços";
     view_file: "View file", "Ver arquivo";
     view_version: "View version", "Ver versão";
     view_changes: "View changes", "Ver alterações";
@@ -207,6 +209,9 @@ texts! {
     no_line_commits: "Git does not keep these lines in the history of this file.", "O Git não guarda estas linhas no histórico deste arquivo.";
     no_changed_lines: "No changed lines", "Nenhuma linha alterada";
     no_changed_lines_hint: "Both versions have the same text.", "As duas versões têm o mesmo texto.";
+    only_spaces: "Only spaces changed", "Só espaços mudaram";
+    only_spaces_hint: "Ignore spaces is on, so these lines do not show.", "Ignorar espaços está ligado, então estas linhas não aparecem.";
+    show_spaces: "Show these lines", "Mostrar estas linhas";
     line_numbers: "Line numbers", "Números de linha";
     source: "Source", "Código";
     image: "Image", "Imagem";

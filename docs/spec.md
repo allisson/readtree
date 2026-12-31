@@ -238,12 +238,12 @@ Rules for finding in a diff (G8) **[Proposed]**, decided on December 31, 2026, f
 
 Rules for ignoring spaces in a diff (G9) **[Proposed]**, decided on December 31, 2026, for phase 11 of the roadmap:
 
-- A button above the diff, in every Changes tab, turns it on and off. It works from the keyboard, and looks like the Blame button while it is on (section 8).
+- A button above the diff, in every Changes tab, turns it on and off. It works from the keyboard, and looks like the Blame button while it is on (section 8). Without room for its name, it shows only its icon. A file in conflict has no diff, so its tab does not have the button.
 - It starts off. The choice is for every diff of the project, until the project closes, and is not saved, so that the app never opens hiding a change.
 - The rule is the one of `git diff -w`: two lines are the same when only their spaces and tabs differ, also in the middle and when one has none. So `foo(a, b)` and `foo(a,b)` are the same. CRLF and LF are the same too, and so is a last line with or without its line break. A new empty line still counts.
 - An unchanged line shows the text of the new version, as in Git. Side by side, the left side has it too, so its spaces may not be the ones of the old version.
 - When only spaces changed, the tab says so in place of the lines, with a button that turns it off.
-- The numbers of lines added and removed, F7, find in a diff (G8) and the limit of a large diff (section 6) are about the lines that show.
+- The numbers of lines added and removed, F7, find in a diff (G8) and the limit of a large diff (section 6) are about the lines that show. So turning it off may ask before it shows a large diff, but not in a tab where the person already agreed.
 - The list of changes (G3), the renamed files (G7), the changed-line marks (C7) and the blame do not change. So a file in the list may have a diff without lines.
 
 Cases v1 must handle:

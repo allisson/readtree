@@ -13,11 +13,12 @@ use gix::index::entry::{Flags, Mode};
 use gix::index::fs::Metadata;
 use gix::objs::Kind;
 use gix_imara_diff::{
-    Algorithm, Diff, InternedInput,
+    Algorithm, Diff, IndentHeuristic, IndentLevel, InternedInput, SliderHeuristic, Token,
     sources::{byte_lines, lines},
 };
 use std::collections::HashMap;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::path::Path;
 
@@ -59,6 +60,8 @@ pub struct FileDiff {
     pub commit: Option<CommitId>,
     /// The patch has only the lines around each change, because of the size of the file.
     pub is_part: bool,
+    /// The two versions are not the same, and the patch has no lines because it ignores spaces.
+    pub only_spaces: bool,
 }
 
 /// A version that changed cannot be shown as text.
@@ -107,6 +110,7 @@ pub(crate) fn diff(
     file: &RelPath,
     from: Option<&RelPath>,
     large: bool,
+    ignore_spaces: bool,
 ) -> Result<FileDiff, Error> {
     let get = |file: &RelPath| match which {
         Versions::Local(group) => versions(root, group, file, limit(large)),
@@ -157,15 +161,13 @@ pub(crate) fn diff(
         },
     };
     let max_changes = if large { u32::MAX } else { MAX_CHANGED_LINES };
-    let is_part = !is_whole(old.as_deref(), new.as_deref());
+    let (old, new) = (old.as_deref(), new.as_deref());
+    let patch = patch(&file.to_string(), old, new, max_changes, ignore_spaces)?;
+    let has_lines = patch.lines().nth(2).is_some();
     Ok(FileDiff {
-        is_part,
-        patch: patch(
-            &file.to_string(),
-            old.as_deref(),
-            new.as_deref(),
-            max_changes,
-        )?,
+        is_part: !is_whole(old, new),
+        only_spaces: !has_lines && old.unwrap_or("") != new.unwrap_or(""),
+        patch,
         old_mode,
         new_mode,
         not_text,
@@ -409,6 +411,50 @@ fn compare<T: AsRef<[u8]>>(input: &InternedInput<T>) -> Diff {
     diff
 }
 
+/// A line that is the same as another one when only their spaces differ, with the rule of `git diff -w`.
+#[derive(Default)]
+struct Loose<'a>(&'a str);
+
+impl Loose<'_> {
+    fn bytes(&self) -> impl Iterator<Item = u8> {
+        let is_space = |b: &u8| matches!(b, b' ' | b'\t' | b'\r' | b'\n');
+        self.0.bytes().filter(move |b| !is_space(b))
+    }
+}
+
+impl PartialEq for Loose<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes().eq(other.bytes())
+    }
+}
+
+impl Eq for Loose<'_> {}
+
+impl Hash for Loose<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.bytes().for_each(|b| state.write_u8(b));
+    }
+}
+
+/// Like `compare`, but ignores spaces.
+fn compare_loose(old: &[&str], new: &[&str]) -> Diff {
+    let mut input = InternedInput::default();
+    input.update_before(old.iter().map(|line| Loose(line)));
+    input.update_after(new.iter().map(|line| Loose(line)));
+    let mut diff = Diff::compute(Algorithm::Myers, &input);
+    // Where a change may be in more than one place, Git decides by how far each line is from the margin. Here
+    // equal lines may not have the same distance, so each one goes by its number.
+    let numbers: Vec<_> = (0..old.len().max(new.len()) as u32).map(Token).collect();
+    let before = input.before.as_ptr();
+    diff.postprocess_with_heuristic(&input, |tokens: &[Token], change, first_end| {
+        let lines = if tokens.as_ptr() == before { old } else { new };
+        let indent = |at: Token| IndentLevel::for_ascii_line(lines[at.0 as usize].bytes(), 8);
+        let numbers = &numbers[..tokens.len()];
+        IndentHeuristic::new(indent).best_slider_end(numbers, change, first_end)
+    });
+    diff
+}
+
 fn is_whole(old: Option<&str>, new: Option<&str>) -> bool {
     old.map_or(0, str::len) + new.map_or(0, str::len) <= MAX_WHOLE_BYTES
 }
@@ -419,6 +465,7 @@ fn patch(
     old: Option<&str>,
     new: Option<&str>,
     max_changes: u32,
+    ignore_spaces: bool,
 ) -> Result<String, Error> {
     let name = name.replace(char::is_control, "?");
     let header = |sign: &str, side: Option<&str>, folder: &str| match side {
@@ -427,20 +474,21 @@ fn patch(
     };
     let mut patch = header("---", old, "a") + &header("+++", new, "b");
     let whole = is_whole(old, new);
-    let (old, new) = (old.unwrap_or(""), new.unwrap_or(""));
+    let (old_text, new_text) = (old.unwrap_or(""), new.unwrap_or(""));
     let context = match whole {
         true => u32::MAX,
         false => CONTEXT,
     };
-    let input = InternedInput::new(lines(old), lines(new));
-    let diff = compare(&input);
+    let (old, new): (Vec<_>, Vec<_>) = (lines(old_text).collect(), lines(new_text).collect());
+    let diff = match ignore_spaces {
+        true => compare_loose(&old, &new),
+        false => compare(&InternedInput::new(lines(old_text), lines(new_text))),
+    };
     let (added, removed) = (diff.count_additions(), diff.count_removals());
     if added.saturating_add(removed) > max_changes {
         return Err(Error::ManyChanges { added, removed });
     }
     let changes: Vec<_> = diff.hunks().collect();
-    let lines = |side: &[_]| -> Vec<&str> { side.iter().map(|&t| input.interner[t]).collect() };
-    let (old, new) = (lines(&input.before), lines(&input.after));
 
     let near = context.saturating_mul(2);
     for group in changes.chunk_by(|a, b| b.before.start - a.before.end <= near) {
@@ -466,9 +514,11 @@ fn patch(
                 }
             }
         };
-        let mut at = first.before.start - before;
+        // The lines that did not change come from the new version, as in Git, which counts when only their
+        // spaces changed.
+        let mut at = first.after.start - before;
         for change in group {
-            add(' ', &old[at as usize..change.before.start as usize]);
+            add(' ', &new[at as usize..change.after.start as usize]);
             add(
                 '-',
                 &old[change.before.start as usize..change.before.end as usize],
@@ -477,9 +527,9 @@ fn patch(
                 '+',
                 &new[change.after.start as usize..change.after.end as usize],
             );
-            at = change.before.end;
+            at = change.after.end;
         }
-        add(' ', &old[at as usize..(at + after) as usize]);
+        add(' ', &new[at as usize..(at + after) as usize]);
     }
     Ok(patch)
 }
@@ -492,7 +542,10 @@ mod tests {
     fn writes_a_patch() {
         let head = "--- a/x\n+++ b/x\n";
         let is = |old, new, hunks: &str| {
-            assert_eq!(patch("x", old, new, 9).unwrap(), format!("{head}{hunks}"));
+            assert_eq!(
+                patch("x", old, new, 9, false).unwrap(),
+                format!("{head}{hunks}")
+            );
         };
         is(Some("a\n"), Some("a\n"), "");
         is(
@@ -507,12 +560,31 @@ mod tests {
         );
         is(Some("a\r\n"), Some("a\n"), "@@ -1,1 +1,1 @@\n-a\r\n+a\n");
         is(Some(""), Some("a\n"), "@@ -0,0 +1,1 @@\n+a\n");
-        let empty = patch("x", None, Some(""), 9).unwrap();
+        let empty = patch("x", None, Some(""), 9, false).unwrap();
         assert_eq!(empty, "--- /dev/null\n+++ b/x\n");
         assert_eq!(
-            patch("a\nb", Some("a\n"), None, 9).unwrap(),
+            patch("a\nb", Some("a\n"), None, 9, false).unwrap(),
             "--- a/a?b\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-a\n"
         );
+    }
+
+    #[test]
+    fn a_patch_may_ignore_spaces() {
+        let is = |old, new, hunks: &str| {
+            let patch = patch("x", Some(old), Some(new), 9, true).unwrap();
+            assert_eq!(patch, format!("--- a/x\n+++ b/x\n{hunks}"));
+        };
+        is("f(a, b)\r\n\tc", " f(a,b) \nc\n", "");
+        // The line that did not change has the text of the new version.
+        is("a b\nc\n", "a  b\nd\n", "@@ -1,2 +1,2 @@\n a  b\n-c\n+d\n");
+        is("a\n", "a\n \n", "@@ -1,1 +1,2 @@\n a\n+ \n");
+        is(
+            "a\nb\n",
+            " a",
+            "@@ -1,2 +1,1 @@\n  a\n\\ No newline at end of file\n-b\n",
+        );
+        // Letters do not go from a line to another.
+        is("a\nb\n", "ab\n", "@@ -1,2 +1,1 @@\n-a\n-b\n+ab\n");
     }
 
     #[test]
@@ -521,7 +593,7 @@ mod tests {
         let same = line.repeat(20_000);
         let text = |a: &str, b: &str| format!("{a}\n{same}{b}\n{same}");
         let (old, new) = (text("a", "b"), text("A", "B"));
-        let patch = patch("x", Some(&old), Some(&new), 4).unwrap();
+        let patch = patch("x", Some(&old), Some(&new), 4, false).unwrap();
         let hunks: Vec<_> = patch.lines().filter(|l| l.starts_with("@@")).collect();
         assert_eq!(hunks, ["@@ -1,11 +1,11 @@", "@@ -19992,21 +19992,21 @@"]);
         assert_eq!(patch.lines().count(), 2 + 2 + 12 + 22);
@@ -530,7 +602,7 @@ mod tests {
     #[test]
     fn many_changes_need_an_agreement() {
         let (added, removed) = (2, 1);
-        let is = |max| patch("x", Some("a\n"), Some("b\nc\n"), max);
+        let is = |max| patch("x", Some("a\n"), Some("b\nc\n"), max, false);
         assert!(is(3).is_ok());
         assert_eq!(is(2), Err(Error::ManyChanges { added, removed }));
     }

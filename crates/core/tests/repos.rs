@@ -66,7 +66,11 @@ fn lines(patch: &str, modes: [Option<u32>; 2]) -> (Vec<String>, [Option<u32>; 2]
 }
 
 /// What Git says of the same change.
-fn reference(folder: &Path, change: &Change) -> (Vec<String>, [Option<u32>; 2]) {
+fn reference(
+    folder: &Path,
+    change: &Change,
+    ignore_spaces: bool,
+) -> (Vec<String>, [Option<u32>; 2]) {
     let path = change.path.to_string();
     let from = change.from.as_ref().map(|from| from.to_string());
     let mut args = vec!["--no-optional-locks", "diff", "--no-ext-diff", "-M"];
@@ -76,9 +80,11 @@ fn reference(folder: &Path, change: &Change) -> (Vec<String>, [Option<u32>; 2]) 
     }
     args.extend(["--", &path]);
     args.extend(from.as_deref());
-    let patch = String::from_utf8(git(folder, &args)).unwrap();
     args.insert(3, "--raw");
     let raw = String::from_utf8(git(folder, &args)).unwrap();
+    // Only for the lines, because it also leaves the file out of the list above.
+    args[3] = if ignore_spaces { "-w" } else { "--patch" };
+    let patch = String::from_utf8(git(folder, &args)).unwrap();
     let mode = |text: &str| u32::from_str_radix(text, 8).ok().filter(|m| *m > 0);
     lines(&patch, [mode(&raw[1..7]), mode(&raw[8..14])])
 }
@@ -111,7 +117,7 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
     for change in core.status(id).unwrap().unwrap().changes {
         let name = format!("{}: {}", repo.name, change.path);
         let (which, from) = (Versions::Local(change.group), change.from.as_ref());
-        let diff = core.diff(id, which, &change.path, from, false);
+        let diff = core.diff(id, which, &change.path, from, false, false);
         let text = || fs::read_to_string(repo.folder.join(change.path.to_string())).unwrap();
         match (repo.name, change.kind) {
             (_, ChangeKind::Conflict) => {}
@@ -146,7 +152,15 @@ fn check_diffs(core: &Core, id: ProjectId, repo: &repos::Repo) {
                 let diff = diff.unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(diff.from, change.from, "{name}");
                 let ours = lines(&diff.patch, [diff.old_mode, diff.new_mode]);
-                assert_eq!(ours, reference(&repo.folder, &change), "{name}");
+                assert_eq!(ours, reference(&repo.folder, &change, false), "{name}");
+                let loose = core.diff(id, which, &change.path, from, false, true);
+                let loose = loose.unwrap();
+                let modes = [loose.old_mode, loose.new_mode];
+                let ours = lines(&loose.patch, modes);
+                assert_eq!(ours, reference(&repo.folder, &change, true), "{name}");
+                let hides_all = ours.0.is_empty() && diff.patch.contains("\n@@");
+                assert_eq!(loose.only_spaces, hides_all, "{name}");
+                assert!(!diff.only_spaces, "{name}");
                 if change.group == Group::Unstaged {
                     let lines = core.changed_lines(id, &change.path, false);
                     let expected = changed_lines(&repo.folder, &change, diff.new_mode);
@@ -249,7 +263,7 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
         );
         for ChangedFile { path, from, .. } in &details.files {
             let versions = Versions::Commit(commit.id);
-            let ours = core.diff(id, versions, path, from.as_ref(), false);
+            let ours = core.diff(id, versions, path, from.as_ref(), false, false);
             if repo.name == "partial" {
                 assert_eq!(ours, Err(Error::MissingObject), "{name}");
                 continue;
@@ -257,6 +271,7 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
             let ours = ours.unwrap();
             assert_eq!(ours.from, *from, "{name}");
             check_version(core, id, repo, path, &ours);
+            let loose = core.diff(id, versions, path, from.as_ref(), false, true);
             if ours.not_text.is_some() {
                 assert!(["not-text", "renames"].contains(&repo.name), "{name}");
                 continue;
@@ -275,6 +290,9 @@ fn check_history(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
                 theirs,
                 "{name}: {path}"
             );
+            let theirs = diff(&["--no-textconv", "-w"], &end);
+            let ours = lines(&loose.unwrap().patch, [None; 2]);
+            assert_eq!(ours, lines(&theirs, [None; 2]), "{name}: {path}");
         }
     }
     commits.len()
@@ -557,7 +575,8 @@ fn check_branches(core: &Core, id: ProjectId, repo: &repos::Repo) -> usize {
             let files = files.iter().filter(|_| base_name == "refs/heads/main");
             for ChangedFile { path, from, .. } in files {
                 let versions = Versions::Between(fork.from, fork.to);
-                let ours = core.diff(id, versions, path, from.as_ref(), false).unwrap();
+                let ours = core.diff(id, versions, path, from.as_ref(), false, false);
+                let ours = ours.unwrap();
                 check_version(core, id, repo, path, &ours);
                 let path = path.to_string();
                 let inside = format!(":(exclude){path}/*");
@@ -625,7 +644,14 @@ fn check_programs(base: &Path) {
     assert_eq!(listed(&core, id), Ok(expected));
     assert_eq!(core.head(id), Ok(Some(Head::Branch("main".into()))));
     for change in core.status(id).unwrap().unwrap().changes {
-        let diff = core.diff(id, Versions::Local(change.group), &change.path, None, false);
+        let diff = core.diff(
+            id,
+            Versions::Local(change.group),
+            &change.path,
+            None,
+            false,
+            false,
+        );
         let lines = core.changed_lines(id, &change.path, false);
         let _ = blame::ours(&core, id, &change.path);
         let error = match change.path.name().as_str() {

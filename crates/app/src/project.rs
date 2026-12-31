@@ -7,8 +7,8 @@ use crate::edit::{self, Editing, OnDisk};
 use crate::find::{self, FindBar};
 use crate::images::{self, Picture};
 use crate::look::{
-    icon_button, inner_ring, named_button, named_width, on_border, segments, sheet, sized,
-    text_button, text_button_if, text_width,
+    icon_button, inner_ring, named_button, named_width, segments, sheet, sized, text_button,
+    text_button_if, text_width, toggled,
 };
 use crate::steps::{Spot, Step, Steps};
 use crate::symbols::Symbol;
@@ -158,6 +158,8 @@ struct FileTab {
     unread: bool,
     /// It may be a large file or diff: the person agreed to it, or it grew after it opened.
     large: bool,
+    /// The person agreed to it.
+    agreed: bool,
     shown: Shown,
     /// Only for Markdown. The editor in `shown` has the same text.
     document: Option<Document>,
@@ -220,6 +222,7 @@ impl FileTab {
             temporary: false,
             unread: true,
             large: false,
+            agreed: false,
             shown: Shown::Nothing,
             document: None,
             drawing: None,
@@ -469,6 +472,8 @@ pub struct ProjectView {
     side_hidden: bool,
     /// How wide the path above the file and the buttons with a name may be, all together.
     bar_room: Pixels,
+    /// For every diff of the project (G9). It is not saved, so that the app never opens hiding a change.
+    ignore_spaces: bool,
     shared: Shared,
     divider: FocusHandle,
     /// The project on the screen. Only this one watches the disk.
@@ -558,6 +563,7 @@ impl ProjectView {
             side: Side::Files,
             side_hidden: false,
             bar_room: px(0.),
+            ignore_spaces: false,
             shared,
             divider: cx.focus_handle().tab_stop(true),
             active: false,
@@ -821,7 +827,10 @@ impl ProjectView {
             Version::Disk => {}
             // Only the first time does this take long.
             Version::At(_) => return self.read_blame(cx),
-            Version::Changes(_) if tab.is_of_commit() && matches!(tab.shown, Shown::Diff(_)) => {
+            Version::Changes(_)
+                if tab.is_of_commit()
+                    && matches!(&tab.shown, Shown::Diff(diff) if diff.ignores_spaces() == self.ignore_spaces) =>
+            {
                 return;
             }
             Version::Changes(versions) => return self.compare_versions(versions, window, cx),
@@ -2007,19 +2016,38 @@ impl ProjectView {
                 let next = this.update(cx, |this, _| {
                     let ix = this.find_tab(&path, Version::Changes(versions))?;
                     let tab = &mut this.tabs[ix];
-                    std::mem::take(&mut tab.diff_old).then(|| (tab.from.clone(), tab.large))
+                    let is_old = std::mem::take(&mut tab.diff_old);
+                    is_old.then(|| (tab.from.clone(), tab.large, this.ignore_spaces))
                 });
-                let Ok(Some((from, large))) = next else {
+                let Ok(Some((from, large, spaces))) = next else {
                     return;
                 };
                 let (core, file) = (core.clone(), path.clone());
+                let file = (file, from);
                 let compared =
-                    diff::compare(core, id, versions, (file, from), large, &background).await;
+                    diff::compare(core, id, versions, file, large, spaces, &background).await;
                 let _ = this.update_in(cx, |this, window, cx| {
-                    this.show_diff(&path, versions, compared, window, cx)
+                    // Or it could skip the limit of the lines that show now.
+                    if this.ignore_spaces == spaces {
+                        this.show_diff(&path, versions, compared, window, cx)
+                    }
                 });
             }
         });
+    }
+
+    /// Shows or hides the changes of spaces, in every diff of the project.
+    fn toggle_spaces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ignore_spaces = !self.ignore_spaces;
+        for tab in &mut self.tabs {
+            // More lines may show now, and nobody agreed to them.
+            if matches!(tab.version, Version::Changes(_)) {
+                tab.large = tab.agreed;
+            }
+        }
+        self.compare_front(window, cx);
+        self.focus_content(window, cx);
+        cx.notify();
     }
 
     fn show_diff(
@@ -2134,6 +2162,7 @@ impl ProjectView {
     fn open_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = &mut self.tabs[self.front];
         tab.large = true;
+        tab.agreed = true;
         let (path, place) = (tab.path.clone(), tab.place.take());
         match tab.version {
             Version::Changes(versions) => {
@@ -3031,7 +3060,9 @@ impl ProjectView {
             Shown::Diff(diff) => {
                 let find = tab.find.as_ref().map(|find| find.read(cx));
                 let found = find.map_or(vec![], |find| find.diff_marks());
-                diff.view(&name, &settings, found, cx)
+                let show = cx.listener(|this, _, window, cx| this.toggle_spaces(window, cx));
+                let show = Button::new("show-spaces").on_click(show);
+                diff.view(&name, &settings, found, show, cx)
             }
             Shown::Image(picture, problem) => v_flex()
                 .size_full()
@@ -3524,7 +3555,8 @@ impl Render for ProjectView {
                 .copied()
                 .unwrap_or(SIDE_WIDTH),
         };
-        let roomy = window.viewport_size().width - side >= px(700.);
+        let content_width = window.viewport_size().width - side;
+        let roomy = content_width >= px(700.);
         let bar = self.tabs.get(self.front).map(|tab| {
             let is_file = tab.version == Version::Disk;
             let has_blame = self.head.is_some() && self.text().is_some();
@@ -3542,19 +3574,33 @@ impl Render for ProjectView {
             }
             let history_width = named_width(text::history(), window);
             let version_width = named_width(text::view_version(), window);
+            let spaces_width = named_width(text::ignore_spaces(), window);
+            let has_spaces = matches!(tab.version, Version::Changes(_)) && !tab.in_conflict;
             let mut wanted = path_width + px(6.) + history_width;
             if commit.is_some() {
                 wanted += version_width;
+            }
+            let icon_width = px(32.);
+            // This one loses its name before the others.
+            let mut spaces_named = false;
+            if has_spaces {
+                spaces_named = roomy && wanted + spaces_width <= self.bar_room;
+                wanted += icon_width;
             }
             let named = roomy && wanted <= self.bar_room;
             let version_now = match (commit, named) {
                 (None, _) => px(0.),
                 (Some(_), true) => version_width,
-                (Some(_), false) => px(32.),
+                (Some(_), false) => icon_width,
+            };
+            let spaces_now = match (has_spaces, spaces_named) {
+                (false, _) => px(0.),
+                (true, true) => spaces_width,
+                (true, false) => icon_width,
             };
             let this = view.clone();
             let measure = sized(move |size, window, cx| {
-                let room = size.width + version_now;
+                let room = size.width + version_now + spaces_now;
                 if this.read(cx).bar_room != room {
                     window.on_next_frame(move |_, cx| {
                         this.update(cx, |this, cx| {
@@ -3620,7 +3666,7 @@ impl Render for ProjectView {
                 .child(path)
                 .children(
                     self.diff()
-                        .filter(|diff| roomy && diff.has_lines())
+                        .filter(|diff| content_width >= px(800.) && diff.has_lines())
                         .map(|diff| {
                             // F7 is the one for the keyboard, so Tab does not stop here.
                             let go =
@@ -3680,6 +3726,16 @@ impl Render for ProjectView {
                     let behind = cx.theme().muted;
                     segments("format", names, Some(split.into()), behind, choose, cx)
                 }))
+                .when(has_spaces, |bar| {
+                    let toggle = cx.listener(|this, _, window, cx| this.toggle_spaces(window, cx));
+                    let (icon, name) = (icons::IconName::Space, text::ignore_spaces());
+                    let width = spaces_named.then_some(spaces_width);
+                    let button = named_button("ignore-spaces", icon, name, width, cx)
+                        .accessibility_label(name)
+                        .tooltip(text::ignore_spaces_hint())
+                        .on_click(toggle);
+                    bar.child(toggled(button, self.ignore_spaces, cx))
+                })
                 .children(self.diff().filter(|diff| diff.has_file()).map(|_| {
                     let path = tab.path.clone();
                     let open = cx.listener(move |this, _, window, cx| {
@@ -3708,12 +3764,8 @@ impl Render for ProjectView {
                         this.focus_content(window, cx);
                     });
                     let can = !tab.is_unsaved();
-                    let button = text_button_if(can, "blame", text::blame(), cx).toggled(is_on);
-                    let behind = cx.theme().muted;
-                    let around = on_border(cx.theme());
-                    let button = button.when(is_on, |b| b.bg(behind).border_color(around));
-                    let button = button.on_click(toggle);
-                    bar.child(button)
+                    let button = text_button_if(can, "blame", text::blame(), cx).on_click(toggle);
+                    bar.child(toggled(button, is_on, cx))
                 })
                 .when_some(
                     (self.unstaged.get(&tab.path)).filter(|_| is_file),

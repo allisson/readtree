@@ -275,7 +275,8 @@ impl Core {
 
     /// Compares two versions of a file that `status`, `commit` or `changed_files` lists. `from` is the old
     /// name that they give, and counts only while the old version has no file with the new one. `large` says
-    /// that the person agreed to open a large file, or one with many changes.
+    /// that the person agreed to open a large file, or one with many changes. `ignore_spaces` compares the
+    /// lines as `git diff -w` does.
     pub fn diff(
         &self,
         id: ProjectId,
@@ -283,8 +284,10 @@ impl Core {
         file: &RelPath,
         from: Option<&RelPath>,
         large: bool,
+        ignore_spaces: bool,
     ) -> Result<FileDiff, Error> {
-        diff::diff(&self.roots(id).0, which, file, from, large)
+        let root = &self.roots(id).0;
+        diff::diff(root, which, file, from, large, ignore_spaces)
     }
 
     /// Reads a file as a commit has it, as text. `large` says that the person agreed to open a large one.

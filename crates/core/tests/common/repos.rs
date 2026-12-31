@@ -507,6 +507,38 @@ pub fn build(base: &Path) -> Vec<Repo> {
     ];
     add("attributes", &dir, &changes);
 
+    // Files where the spaces changed, alone and with something else.
+    let dir = repo(
+        "spaces",
+        &[
+            ("only.txt", b"f(a, b)\n\tc \r\nend"),
+            ("margin.txt", b"}\n}\n"),
+            ("end.txt", b"a\nb\nc\n"),
+            ("empty.txt", b"a\nb\n"),
+            ("old.txt", long("a b").as_bytes()),
+        ],
+    );
+    write(&dir, "only.txt", " f(a,b)\nc\nend\n");
+    // Only how far each line is from the margin says which of them is the new one.
+    write(&dir, "margin.txt", "}\n}\n    }\n");
+    write(&dir, "end.txt", "a\n b");
+    write(&dir, "empty.txt", "a\n\n \nb\n");
+    git(&dir, &["mv", "old.txt", "new.txt"]);
+    write(
+        &dir,
+        "new.txt",
+        long("a b").replacen("a b", "a  b", 3) + "last\n",
+    );
+    git(&dir, &["add", "new.txt"]);
+    let changes = [
+        "staged R old.txt -> new.txt",
+        "unstaged M empty.txt",
+        "unstaged M end.txt",
+        "unstaged M margin.txt",
+        "unstaged M only.txt",
+    ];
+    add("spaces", &dir, &changes);
+
     let dir = repo(
         "not-text",
         &[("a.bin", b"\0\x01"), ("latin1.txt", b"\xE9\n")],
