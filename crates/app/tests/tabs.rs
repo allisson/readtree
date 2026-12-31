@@ -106,7 +106,7 @@ fn each_tab_keeps_its_place() {
     app.until("find role:listitem", |e| {
         e["label"] == "long.rs:301 fn f() {"
     });
-    app.tell("key tab tab tab tab down enter");
+    app.tell("key tab tab tab tab tab down enter");
     app.tell("wait 500");
     app.tell("click role:tab label:Files");
     let fold = "find role:button label:Fold";
@@ -174,7 +174,7 @@ fn each_tab_keeps_its_place() {
     app.until("find role:listitem", |e| {
         e["label"] == "long.rs:1 const A: u8 = 1;"
     });
-    app.tell("key tab tab tab tab down enter down enter");
+    app.tell("key tab tab tab tab tab down enter down enter");
     app.until(editor, |e| e["value"] == longer.as_str());
     app.tell("click role:tab label:Files");
     app.tell("click role:treeitem label:two.txt");

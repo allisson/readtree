@@ -603,6 +603,7 @@ fn read_everything(core: &Core, id: ProjectId) -> usize {
             term: "e".into(),
             ..Query::default()
         },
+        "",
     );
     for _ in 0..3000 {
         if search.take().1.done {

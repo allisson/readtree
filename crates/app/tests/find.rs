@@ -101,7 +101,7 @@ fn finds_an_expression_in_a_file_and_in_its_changes() {
             .as_str()
             .is_some_and(|l| l.starts_with("a.rs:152"))
     });
-    app.tell("key tab tab down enter");
+    app.tell("key tab tab tab down enter");
     app.tell("wait 700");
     app.tell(&format!("key {KEY}-f"));
     app.until(field, |e| e["value"] == "tide\\d");

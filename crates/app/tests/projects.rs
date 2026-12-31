@@ -49,7 +49,7 @@ fn each_project_keeps_its_place() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:604 struct Result;"
     });
-    app.tell("key tab tab tab tab down enter");
+    app.tell("key tab tab tab tab tab down enter");
     app.until(editor, |e| e["value"] == text.as_str());
     app.tell("wait 500");
     // The list, the tabs, the three buttons and the file.
@@ -227,8 +227,21 @@ fn a_search_reaches_every_project() {
     if let Ok(picture) = std::env::var("SEARCH_PICTURE") {
         app.tell(&format!("screenshot '{picture}'"));
     }
+    // Only in some files, in both. The field comes after the options.
+    app.tell("key tab tab tab tab");
+    app.tell("type 'B .MD'");
+    says(&mut app, &both[1..]);
+    app.tell("type ' x'");
+    says(&mut app, &[]);
+    app.tell("wait 300");
+    if let Ok(picture) = std::env::var("SEARCH_PICTURE") {
+        app.tell(&format!("screenshot '{picture}-files.png'"));
+    }
+    app.tell(&format!("key {KEY}-a backspace"));
+    says(&mut app, &both);
+    app.tell(&format!("key {KEY}-shift-f"));
     // The result in the other project brings it to the screen, with the list and the keyboard in it.
-    app.tell("key tab tab tab tab down down enter");
+    app.tell("key tab tab tab tab tab down down enter");
     app.until(editor, |e| e["value"] == "# Title\n\nother tide22\n");
     app.until("find role:treeitem", Value::is_null);
     says(&mut app, &both);
@@ -241,11 +254,15 @@ fn a_search_reaches_every_project() {
     says(&mut app, &both);
     app.close_project();
     says(&mut app, &both[..1]);
-    // Back to only one, with the same term. A mistake in it finds nothing, and the search goes on after it.
+    // Back to only one, with the same term and files. A mistake in it finds nothing, and the search goes on after it.
     app.tell(&format!("key {KEY}-shift-f"));
-    app.tell("key tab tab tab space");
+    app.tell("key tab tab tab tab");
+    app.tell("type 'a.t'");
+    app.tell("key shift-tab space");
     says(&mut app, &["a.txt:1 first tide10"]);
     app.until(field, |e| e["focused"] == true);
+    let files = "find role:textinput label:'Only in files with these words in the path'";
+    app.until(files, |e| e["value"] == "a.t");
     app.tell("type 'tide('");
     says(&mut app, &[]);
     app.tell(&format!("key {KEY}-shift-f"));

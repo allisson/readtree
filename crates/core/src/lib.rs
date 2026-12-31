@@ -331,9 +331,10 @@ impl Core {
     }
 
     /// Searches the files of the project for a text or a regular expression, on other threads. Dropping the result stops it.
-    pub fn search(&self, id: ProjectId, query: Query) -> Search {
+    /// It reads only the files whose path has every word of `files`, or all of them without a word.
+    pub fn search(&self, id: ProjectId, query: Query, files: &str) -> Search {
         let (root, named) = self.roots(id);
-        Search::start(root, named, query)
+        Search::start(root, named, query, files)
     }
 
     /// Reads a file as text, following a symbolic link only while it stays in the project. `large` says

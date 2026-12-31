@@ -138,6 +138,8 @@ texts! {
     not_related: "The two have no commit in common, so everything that is not the same in them is here.", "Os dois não têm nenhum commit em comum, então aqui está tudo o que é diferente entre eles.";
     search_term: "Search the project", "Buscar no projeto";
     search_everywhere: "Search every open project", "Buscar em cada projeto aberto";
+    search_files: "Files, such as: src .rs", "Arquivos, como: src .rs";
+    search_files_label: "Only in files with these words in the path", "Só em arquivos com estas palavras no caminho";
     use_regex: "Use a regular expression", "Usar uma expressão regular";
     match_case: "Match case", "Diferenciar maiúsculas de minúsculas";
     toggle_side: "Show or hide side panel", "Mostrar ou esconder o painel lateral";
@@ -870,6 +872,11 @@ pub fn progress(p: &Progress, everywhere: bool) -> String {
             );
             format!("{start}{limit}. {hint}")
         }
+        (0, true) if p.no_files => pick(
+            "No file has these words in its path.",
+            "Nenhum arquivo tem estas palavras no caminho.",
+        )
+        .into(),
         (0, true) => pick("No results.", "Nenhum resultado.").into(),
         (0, false) => pick("Searching…", "Buscando…").into(),
         (hits, done) => format!(

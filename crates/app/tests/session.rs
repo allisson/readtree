@@ -387,8 +387,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:2 println!(\"changed\");"
     });
-    // After the three options of the search.
-    app.tell("key tab tab tab tab down enter");
+    // After the three options of the search and the field of the files.
+    app.tell("key tab tab tab tab tab down enter");
     let editor = "find role:multilinetextinput";
     app.until(editor, |e| {
         e["value"]
@@ -399,10 +399,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.tell("wait 500");
     app.tell(&format!("key {key}-f"));
     app.until("find role:label", |e| e["value"] == "1/1");
-    // The first field is the one of the project search.
+    // The first two fields are the ones of the project search.
     let field = app.tell("find role:textinput");
-    assert_eq!(field["elements"][1]["value"], "println", "{field}");
+    assert_eq!(field["elements"][2]["value"], "println", "{field}");
     app.tell("key escape");
+    // Only in some files, in any case (C11).
+    let files = "role:textinput label:'Only in files with these words in the path'";
+    app.tell(&format!("click {files}"));
+    app.tell("type 'MAIN .md'");
+    app.until("find role:listitem", Value::is_null);
+    app.tell("key backspace backspace backspace");
+    app.until("find role:listitem", |e| !e.is_null());
     // The button that matches the case comes after the term, and searches again.
     app.tell(&format!("key {key}-shift-f"));
     app.tell("key tab space");
@@ -556,7 +563,7 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:listitem", |e| {
         e["label"] == "src/main.rs:313 struct Result;"
     });
-    app.tell("key tab tab tab tab down enter");
+    app.tell("key tab tab tab tab tab down enter");
     app.tell("wait 500");
     let line = app.until(fold, |e| !e.is_null());
     for _ in 0..6 {

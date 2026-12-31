@@ -1,6 +1,6 @@
 //! Searches the whole project for a text (docs/spec.md, section 4.2, C8).
 
-use crate::find::Walk;
+use crate::find::{Walk, Words, lower};
 use crate::path::{RelPath, resolve};
 use crate::{Error, read};
 use regex::{Regex, RegexBuilder};
@@ -137,6 +137,8 @@ pub struct Progress {
     pub encoding: usize,
     /// Files and folders that could not be read.
     pub unread: usize,
+    /// No file of the project has the words asked for in its path.
+    pub no_files: bool,
     /// The search could not even start.
     pub error: Option<Error>,
 }
@@ -169,14 +171,15 @@ impl Drop for Search {
 }
 
 impl Search {
-    pub(crate) fn start(root: PathBuf, named: PathBuf, query: Query) -> Self {
+    pub(crate) fn start(root: PathBuf, named: PathBuf, query: Query, files: &str) -> Self {
+        let words = Words::new(files);
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             stop: AtomicBool::new(false),
         });
         let run = shared.clone();
         thread::spawn(move || {
-            let result = search(&run, &root, &named, &query);
+            let result = search(&run, &root, &named, &query, &words);
             let mut state = run.lock();
             state.progress.done = true;
             state.progress.error = result.err();
@@ -260,7 +263,13 @@ impl State {
     }
 }
 
-fn search(shared: &Shared, root: &Path, named: &Path, query: &Query) -> Result<(), Error> {
+fn search(
+    shared: &Shared,
+    root: &Path,
+    named: &Path,
+    query: &Query,
+    words: &Words,
+) -> Result<(), Error> {
     if query.term.is_empty() {
         return Ok(());
     }
@@ -269,6 +278,7 @@ fn search(shared: &Shared, root: &Path, named: &Path, query: &Query) -> Result<(
     // The limit keeps the list of files from growing far ahead of the reading.
     let (give, files) = sync_channel::<(usize, RelPath)>(1024);
     let files = Arc::new(Mutex::new(files));
+    let mut given = 0;
     let threads = thread::available_parallelism().map_or(4, |n| n.get().min(8));
     thread::scope(|scope| {
         for _ in 0..threads {
@@ -294,14 +304,20 @@ fn search(shared: &Shared, root: &Path, named: &Path, query: &Query) -> Result<(
         }
         // Giving a file fails when every thread has stopped, but only if none is left to receive it.
         drop(files);
-        for file in walk.by_ref().enumerate() {
-            if give.send(file).is_err() {
+        // With the words, many files may come before one to give.
+        let wanted = |_: &RelPath| !shared.stop.load(Ordering::Relaxed);
+        let has_words = |path: &RelPath| words.is_empty() || words.are_in(&lower(path));
+        for path in walk.by_ref().take_while(wanted).filter(has_words) {
+            if give.send((given, path)).is_err() {
                 break;
             }
+            given += 1;
         }
         drop(give);
     });
-    shared.lock().progress.unread += walk.unread;
+    let mut state = shared.lock();
+    state.progress.unread += walk.unread;
+    state.progress.no_files = given == 0 && !words.is_empty();
     Ok(())
 }
 

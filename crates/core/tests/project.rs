@@ -40,7 +40,10 @@ impl Opened {
         })
     }
     fn search_for(&self, query: Query) -> (Vec<String>, Progress) {
-        let search = self.core.search(self.id, query.clone());
+        self.search_in(query, "")
+    }
+    fn search_in(&self, query: Query, files: &str) -> (Vec<String>, Progress) {
+        let search = self.core.search(self.id, query.clone(), files);
         let mut lines = vec![];
         for _ in 0..3000 {
             let (found, progress) = search.take();
@@ -249,6 +252,7 @@ fn searches_only_what_the_project_shows() {
         // `latin1.txt` too.
         encoding: 2,
         unread,
+        no_files: false,
         error: None,
     };
     assert_eq!(progress, expected);
@@ -266,6 +270,31 @@ fn searches_only_what_the_project_shows() {
     assert_eq!(regex(r"^n\w+$").0, lines);
     let error = Some(Error::InvalidPattern("unclosed group".into()));
     assert_eq!(regex("(").1.error, error);
+
+    // Only in some files. The ones left out are not read, so they are not in the numbers either.
+    let only = |files: &str| {
+        let query = Query {
+            term: "needle".into(),
+            ..Query::default()
+        };
+        o.search_in(query, files)
+    };
+    let (lines, progress) = only(" .TXT  b");
+    assert_eq!(lines, ["src/b.txt:1"]);
+    assert_eq!((progress.large, progress.encoding), (0, 0));
+    assert!(!progress.no_files);
+    let (lines, progress) = only("8.txt");
+    assert_eq!((lines.len(), progress.encoding), (0, 1));
+    assert!(!progress.no_files);
+    assert_eq!(only("src/b").0, ["src/b.txt:1"]);
+    assert_eq!(only(r"src\b").0.len(), usize::from(cfg!(windows)));
+    assert_eq!(only(" ").0, all);
+    // It is not a pattern, and what Git ignores is still left out.
+    for nothing in ["*.txt", "out.log", "src .env"] {
+        let (lines, progress) = only(nothing);
+        assert_eq!(lines, [""; 0]);
+        assert!(progress.done && progress.no_files, "{nothing}");
+    }
 }
 
 #[test]
