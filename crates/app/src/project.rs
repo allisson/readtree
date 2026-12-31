@@ -10,6 +10,7 @@ use crate::look::{
     text_button, text_button_if, text_width,
 };
 use crate::steps::{Spot, Step, Steps};
+use crate::symbols::Symbol;
 use crate::window::{
     CloseProject, CopyPath, GoToFile, Main, NextChange, NextPanel, PreviousChange, PreviousPanel,
     SearchProject, ToggleSide, shortcut,
@@ -39,7 +40,7 @@ use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_pane
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Rope, Sizable as _, StyledExt as _, Theme, h_flex, v_flex,
 };
 use readtree_core::{
     ChangeKind, Changes, CommitId, Core, Draft, Entry, Error, Files, Group, Head, Kind, Line,
@@ -1080,6 +1081,33 @@ impl ProjectView {
         let tab = self.tabs.get(self.front)?;
         let here = self.active && !self.is_missing() && matches!(tab.shown, Shown::File(..));
         (here && tab.version == Version::Disk).then_some(&tab.path)
+    }
+
+    /// The text to find symbols in, and its language, which is the one of its colors.
+    pub fn symbol_source(&self, cx: &App) -> Option<(&'static str, Rope)> {
+        let tab = self.tabs.get(self.front).filter(|_| !self.is_missing())?;
+        let Shown::File(state, _) = &tab.shown else {
+            return None;
+        };
+        let text = state.read(cx).text();
+        let colors = text.len() <= MAX_COLORED_BYTES;
+        colors.then(|| (language::of(&tab.path.name()), text.clone()))
+    }
+
+    /// Goes to a symbol of the file on the screen: to its section in a document, and to its line in any other text.
+    pub fn go_to_symbol(&mut self, symbol: &Symbol, window: &mut Window, cx: &mut Context<Self>) {
+        let in_document = self.document().is_some();
+        self.leave_place(cx);
+        let Some(tab) = self.tabs.get_mut(self.front) else {
+            return;
+        };
+        match &symbol.section {
+            Some(section) if in_document => tab.section = Some(section.clone()),
+            _ => tab.place = Some(Place::Line(symbol.line)),
+        }
+        self.settle(window, cx);
+        self.focus_content(window, cx);
+        cx.notify();
     }
 
     /// The path of the tab on the screen, as go to file accepts it. The line is the one of the cursor, or the

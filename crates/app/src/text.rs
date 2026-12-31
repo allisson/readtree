@@ -105,6 +105,16 @@ texts! {
     changed_on_disk: "The file changed on the disk. Your text is still here, not saved. Reload discards your text, and Save over discards the version on the disk.", "O arquivo mudou no disco. O seu texto continua aqui, sem salvar. Recarregar descarta o seu texto, e Salvar por cima descarta a versão do disco.";
     text_kept: "Your text is still here, not saved.", "O seu texto continua aqui, sem salvar.";
     go_to_file: "Go to file", "Ir para arquivo";
+    /// In the empty field.
+    go_to_hint: "Name of a file, :line or @symbol", "Nome do arquivo, :linha ou @símbolo";
+    no_symbol_found: "No symbol found in this file", "Nenhum símbolo encontrado neste arquivo";
+    no_symbols_here: "Readtree does not know the symbols of what is on the screen", "O Readtree não conhece símbolos do que está na tela";
+    finding_symbols: "Finding the symbols of the file…", "Procurando cada símbolo do arquivo…";
+    symbol_function: "function", "função";
+    symbol_type: "type", "tipo";
+    symbol_module: "module", "módulo";
+    symbol_macro: "macro", "macro";
+    symbol_heading: "heading", "título";
     no_file_found: "No file found", "Nenhum arquivo encontrado";
     files: "Files", "Arquivos";
     changes: "Changes", "Alterações";

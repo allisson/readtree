@@ -5,6 +5,7 @@ use crate::look::{MEDIUM, ground, icon_button, key_style, sheet, tile};
 use crate::project::{Place, ProjectView, Shared};
 use crate::search::SearchPanel;
 use crate::settings::{FONTS, TypedFonts};
+use crate::symbols::Symbol;
 use crate::{edit, icons, picker, settings, text};
 use gpui::prelude::*;
 use gpui::{
@@ -489,6 +490,14 @@ impl Main {
             self.show(Ok(ix), window, cx);
             let place = line.map(Place::Line);
             project.update(cx, |p, cx| p.open_file(path, place, true, window, cx));
+        }
+    }
+
+    /// Goes to a symbol of the file on the screen, also when the settings are in its place.
+    pub fn go_to_symbol(&mut self, symbol: &Symbol, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(ix), Some(project)) = (self.active, self.active().cloned()) {
+            self.show(Ok(ix), window, cx);
+            project.update(cx, |project, cx| project.go_to_symbol(symbol, window, cx));
         }
     }
 

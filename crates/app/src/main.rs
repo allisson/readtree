@@ -21,6 +21,7 @@ mod project;
 mod search;
 mod settings;
 mod steps;
+mod symbols;
 mod text;
 mod window;
 

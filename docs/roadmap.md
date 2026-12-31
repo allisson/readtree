@@ -237,15 +237,15 @@ It removes limits that the README lists, and shows on the screen what only had a
 
 ## Phase 10: inside a file and a diff (0.14)
 
-It finds the way inside what is on the screen, and changes two things about the window. The behavior is in the spec: section 4.1 for the order of the projects, 4.2 for the options of find in file, 4.3 for the reading view, 4.4 for finding in a diff, 4.7 for the comparison, and 4.11 for the symbols. The suggested order is the one below, and the comparison is the first to leave if the phase grows.
+It finds the way inside what is on the screen, and changes two things about the window. The behavior is in the spec: section 4.1 for the order of the projects, 4.2 for the regular expression in find in file, 4.3 for the reading view, 4.4 for finding in a diff, 4.7 for the comparison, and 4.11 for the symbols. The suggested order is the one below, and the comparison is the first to leave if the phase grows.
 
 - [x] Write the behavior in the spec.
 - [x] Use the whole width in the reading view (D1).
 - [x] Change the order of the projects (P8).
 - [x] Decide if `tree-sitter`, which GPUI Kit already brings, becomes a direct dependency: it does.
-- [ ] Go to a symbol of the file (N5), and check the symbols of TypeScript, whose grammar leaves to the one of JavaScript what both have.
+- [x] Go to a symbol of the file (N5).
 - [ ] Find in a diff (G8).
-- [ ] Match case and use a regular expression in find in file (C10).
+- [ ] Use a regular expression in find in file (C10).
 - [ ] Compare any two commits (B6).
 - [ ] Add the new features to the session test.
 - [ ] Measure a document close to 1 MB again, now that its lines are wider.

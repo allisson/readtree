@@ -47,6 +47,8 @@ gpui-kit = { version = "=1.1.0", features = [
     "tree-sitter-typescript",
     "tree-sitter-yaml",
 ] }
+# Finds the symbols of a file. The same version that GPUI Kit uses, with its grammars.
+tree-sitter = "0.27"
 # The languages of the system. The same version that GPUI Kit uses.
 sys-locale = "0.3"
 

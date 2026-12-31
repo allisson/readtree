@@ -121,7 +121,7 @@ Rules for the command (P7):
 | C7 | Mark changed lines in the code | The mark shows next to the number, and the View changes button opens the diff |
 | C8 | Search content across the whole project, or every open one | Lists results by file, with line number and excerpt. A click opens the file at that line, with the match highlighted |
 | C9 | Update the tree and the open file when the disk changes | Works with or without Git and keeps the scroll position. The cursor stays in the same line and column. A file that was deleted, or that cannot be read anymore, keeps its tab, with the last content read and a notice. Text that was not saved stays (E3) |
-| C10 | Match case and use a regular expression in find in file | The two options of C8 are next to the text to find, and find the same matches in the file |
+| C10 | Use a regular expression in find in file | The option of C8 is next to the text to find, and finds the same matches in the file |
 
 - **Initial languages [Proposed]:** JavaScript, TypeScript, Python, Rust, Go, Java, C, C++, C#, PHP, Ruby, HTML, CSS, SQL, Shell, JSON, YAML, TOML and Markdown. GPUI Kit stops after 20 ms on a language inside another. So in a Markdown file over about 20 KB, headings keep their colors, but bold, links and code inside a paragraph may show plain. The same can happen with a very large script inside HTML.
 - **Encodings [Proposed]:** UTF-8, and UTF-16 with a byte order mark. Anything else counts as unsupported in v1.
@@ -131,9 +131,9 @@ Rules for the command (P7):
 - **Hidden files [Proposed]:** files and folders such as `.github` show in the tree and are included in C5 and C8. The `.git` entry is the only one not shown.
 - **Changed-line marks (C7) [Proposed]:** they compare the file on disk with the index, and View changes opens the unstaged diff. New and changed lines have the same mark, and a shorter one shows where lines went away. A file whose changes are all staged has no marks and no View changes button, and neither does an untracked file. A symbolic link has no marks, because the text on the screen is the one of the other file.
 
-Rules for the options of find in file (C10) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
+Rules for a regular expression in find in file (C10) **[Proposed]**, decided on December 31, 2026, for phase 10 of the roadmap:
 
-- Both start off, in each tab, and changing one searches again. They are also in the reading view (D5) and in a diff (G8), because the bar is the same.
+- The option comes after match case and whole word, which work with it. It starts off, in each tab, and changing it searches again. It is also in the reading view (D5) and in a diff (G8), because the bar is the same.
 - The regular expression has the rules of C8: the same syntax, one line at a time. One with a mistake finds nothing, and the bar shows the reason. An empty match is not counted or marked.
 - A result of the project search opens the file with its options and its text in the bar, so all the matches of the file are marked, and not only the result.
 
@@ -532,7 +532,7 @@ Rules for going to a symbol (N5), decided on December 31, 2026, for phase 10 of 
 
 - In go to file (C5), a text that starts with `@` is about the file on the screen. `@` alone lists all of its symbols, in the order of the file, and more text keeps the ones that have every word, in any case. Each one has its kind and its line. To find a path that starts with `@`, such as a package, type it without the `@`.
 - Choosing one goes to its line, and N2 returns from it.
-- **Languages:** C, C++, C#, Go, Java, JavaScript, TypeScript, PHP, Python, Ruby and Rust, whose grammars already say what a symbol is. In Markdown, the symbols are the headings, and choosing one in the reading view scrolls to it, as in D3. For any other language, the list says that it has no symbols for it.
+- **Languages:** C, C++, C#, Go, Java, JavaScript, TypeScript, PHP, Python, Ruby and Rust, with the grammars that give the colors, so nothing else has to be read. In Markdown, the symbols are the headings, and choosing one in the reading view scrolls to it, as in D3. For any other language, the list says that it has no symbols for it.
 - It reads the names in the text, and not what the program means. So it is not a language server, does not go to a definition in another file, and may miss what a macro creates.
 - In an allowed file, it uses the text on the screen, also when it was not saved. A diff, and a file without colors because of its size, have no symbols. A file as it was in a commit (H7) has them.
 - It reads the file outside the interface thread, and stops after a limit of time, because the file is not trusted.
