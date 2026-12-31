@@ -501,3 +501,132 @@ fn without_a_file_the_screen_says_what_to_do() {
     app.tell("click role:button label:'Search in project'");
     app.until(field, |e| e["focused"] == true);
 }
+
+#[test]
+fn the_tree_shows_the_file_on_the_screen() {
+    let dir = TempDir::new("in-tree");
+    let home = TempDir::new("in-tree-home");
+    let (project, other) = (dir.0.join("project"), dir.0.join("other"));
+    for folder in [&project.join("a/b"), &project.join("locked"), &other] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    for file in ["a/b/deep.txt", "locked/in.txt", "gone.txt"] {
+        fs::write(project.join(file), file).unwrap();
+    }
+    for n in 10..90 {
+        fs::write(project.join(format!("f{n}.txt")), format!("{n}")).unwrap();
+    }
+    let start = |projects: &[&std::path::Path]| {
+        let mut command = Command::new(APP);
+        command.args(projects);
+        set_home(&mut command, &home.0);
+        let mut app = App::start(command);
+        app.tell("wait 1000");
+        app.tell("resize 1000 500");
+        app
+    };
+    let mut app = start(&[&other, &project]);
+    let editor = "find role:multilinetextinput";
+    let go_to = |app: &mut App, file: &str, text: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{file}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.until(editor, |e| e["value"] == text && e["focused"] == true);
+    };
+    let row = |name: &str| format!("find role:treeitem label:{name}");
+    let selected = |e: &Value| e["selected"] == true;
+    let deep = row("deep.txt");
+
+    // It opens the folders, and the keyboard stays in the file.
+    go_to(&mut app, "deep", "a/b/deep.txt");
+    let place = app.until(&deep, selected);
+    assert_eq!(app.tell(editor)["elements"][0]["focused"], true);
+    // It scrolls only when the row is not visible.
+    go_to(&mut app, "f10", "10");
+    app.until(&row("f10.txt"), selected);
+    assert_eq!(
+        app.until(&deep, |e| !selected(e))["bounds"],
+        place["bounds"]
+    );
+    go_to(&mut app, "f89", "89");
+    app.until(&row("f89.txt"), selected);
+    app.until(&deep, Value::is_null);
+    app.tell("key ctrl-tab");
+    app.until(&deep, selected);
+
+    // A folder that the person closes stays closed, until a tab comes to the screen again.
+    app.tell("scroll role:tree 0 9000");
+    app.until(&row("a"), |e| !e.is_null());
+    app.tell("click role:treeitem label:a");
+    app.until(&deep, Value::is_null);
+    fs::write(project.join("a/new.txt"), "").unwrap();
+    fs::write(project.join("aa.txt"), "").unwrap();
+    app.until(&row("aa.txt"), |e| !e.is_null());
+    app.tell("click role:button label:'Close f89.txt'");
+    app.tell(&format!("key {KEY}-1"));
+    app.until(editor, Value::is_null);
+    app.tell(&format!("key {KEY}-2"));
+    app.until(editor, |e| e["value"] == "a/b/deep.txt");
+    app.tell("wait 500");
+    app.until(&deep, Value::is_null);
+    app.tell("key ctrl-tab");
+    app.until(&row("f10.txt"), selected);
+    app.until(&deep, Value::is_null);
+    app.tell("key ctrl-tab");
+    app.until(&deep, selected);
+
+    // The side panel does not change, and the tree shows the file when it comes back.
+    app.tell("click role:tab label:Changes");
+    app.tell("key ctrl-tab");
+    app.until(editor, |e| e["value"] == "10");
+    app.until("find role:tree", Value::is_null);
+    app.tell("click role:tab label:Files");
+    app.until(&row("f10.txt"), selected);
+    app.tell(&format!("key {KEY}-b"));
+    app.tell("key ctrl-tab");
+    app.until(editor, |e| e["value"] == "a/b/deep.txt");
+    app.tell(&format!("key {KEY}-b"));
+    app.until(&deep, selected);
+
+    // A file that is not there anymore changes nothing.
+    go_to(&mut app, "gone", "gone.txt");
+    app.until(&row("gone.txt"), |e| e.is_null() || selected(e));
+    app.tell("key ctrl-tab");
+    app.until(&deep, selected);
+    fs::remove_file(project.join("gone.txt")).unwrap();
+    app.tell("wait 1000");
+    app.tell("key ctrl-shift-tab");
+    app.until(editor, |e| e["value"] == "gone.txt");
+    app.tell("wait 500");
+    app.until(&deep, selected);
+    app.tell(&format!("key {KEY}-w"));
+
+    // A folder that cannot be read shows its error.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = project.join("locked");
+        let allow = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+        app.tell(&format!("key {KEY}-b"));
+        go_to(&mut app, "locked", "locked/in.txt");
+        allow(0o000);
+        // An administrator can read it anyway.
+        if fs::read_dir(&locked).is_err() {
+            app.tell(&format!("key {KEY}-b"));
+            app.until(&row("locked"), selected);
+            app.until(&row("in.txt"), Value::is_null);
+        }
+        allow(0o755);
+        go_to(&mut app, "f10", "10");
+        go_to(&mut app, "deep", "a/b/deep.txt");
+    }
+
+    // The tab of the last session, too.
+    app.tell("wait 1500");
+    drop(app);
+    let mut app = start(&[]);
+    app.until(editor, |e| e["value"] == "a/b/deep.txt");
+    app.until(&deep, selected);
+}

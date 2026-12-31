@@ -226,6 +226,17 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
         );
     }
     let key = KEY;
+    let go_to_main = |app: &mut App| {
+        app.tell(&format!("key {key}-p"));
+        app.tell("wait 1000");
+        app.tell("type src/main.rs");
+        app.tell("wait 200");
+        app.tell("key enter");
+        app.until("find role:treeitem label:main.rs", |e| {
+            e["selected"] == true
+        });
+        app.tell("wait 500");
+    };
     // The arrows move the divider, which comes before the tabs, and stop at the smallest width.
     let width = |e: &Value| e["bounds"]["width"].as_f64().unwrap();
     let normal = width(&app.tell("find role:tree")["elements"][0]);
@@ -412,9 +423,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:group id:message", |e| e["label"] == "first");
     // Only the ones of a file, and back to all of them.
     app.tell("click role:tab label:Files");
-    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
-    app.tell("click role:treeitem label:main.rs");
-    app.tell("wait 500");
+    // The tree shows the file on the screen, which may be far from the last one.
+    go_to_main(&mut app);
     app.tell("click role:button label:'History of this file'");
     app.until("find role:group id:history-file", |e| {
         e["label"] == "src/main.rs"
@@ -470,10 +480,8 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     app.until("find role:label", |e| e["value"] == "1/1");
     app.tell("key escape");
     app.tell("click role:tab label:Files");
-    app.until("find role:treeitem label:main.rs", |e| !e.is_null());
+    go_to_main(&mut app);
     // A symbol of the file on the screen.
-    app.tell("click role:treeitem label:main.rs");
-    app.tell("wait 500");
     app.tell(&format!("key {key}-p"));
     app.tell("wait 500");
     app.tell("type @MAIN");

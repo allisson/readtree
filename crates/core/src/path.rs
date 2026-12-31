@@ -75,6 +75,11 @@ impl RelPath {
         &self.0
     }
 
+    /// It is `other`, or something inside it.
+    pub fn starts_with(&self, other: &Self) -> bool {
+        self.0.starts_with(&other.0)
+    }
+
     /// The last name, as it is on the disk. Empty for the project folder.
     pub(crate) fn file_name(&self) -> &OsStr {
         self.0.file_name().unwrap_or_default()

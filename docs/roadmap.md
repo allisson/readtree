@@ -259,7 +259,7 @@ It shows where the open file is and what an image looks like, and leaves out of 
 
 - [x] Write the behavior in the spec.
 - [x] Copy the hash of a commit (H8).
-- [ ] Show the file on the screen in the tree (N6).
+- [x] Show the file on the screen in the tree (N6).
 - [ ] Search only in some files (C11).
 - [ ] Show an image of the project (C12).
 - [ ] Ignore spaces in a diff (G9), with cases in the test repositories where only spaces changed, compared with `git diff -w`.

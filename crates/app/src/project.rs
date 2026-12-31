@@ -23,7 +23,8 @@ use gpui::prelude::*;
 use gpui::{
     Action, AnyElement, App, AsyncWindowContext, BackgroundExecutor, ClickEvent, Context, Entity,
     FocusHandle, Focusable as _, FontWeight, HighlightStyle, KeyDownEvent, Pixels, Point, Role,
-    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
+    ScrollHandle, ScrollStrategy, SharedString, Subscription, Task, WeakEntity, Window, div, px,
+    relative,
 };
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::actions::Confirm;
@@ -390,6 +391,12 @@ pub struct ProjectView {
     /// The project folder is the first one.
     nodes: Vec<Node>,
     tree: Entity<TreeState>,
+    /// The last tab that came to the screen. Its place in `tabs` may be of another one now.
+    came: Option<(RelPath, Version)>,
+    /// Its file, until Files is on the screen to show it.
+    to_find: Option<RelPath>,
+    /// Opens the folders that lead to it. Dropping it cancels that.
+    finding: Task<()>,
     tabs: Vec<FileTab>,
     /// The tab on the screen. There is always one while `tabs` has any.
     front: usize,
@@ -489,6 +496,9 @@ impl ProjectView {
             head: None,
             nodes: vec![root],
             tree,
+            came: None,
+            to_find: None,
+            finding: Task::ready(()),
             tabs: tabs.into_iter().enumerate().map(tab).collect(),
             front,
             tabs_scroll: ScrollHandle::new(),
@@ -524,6 +534,7 @@ impl ProjectView {
         for draft in view.core.drafts(id) {
             view.recover(draft, window, cx);
         }
+        view.front_came();
         view.find_folder(false, window, cx);
         view
     }
@@ -1056,6 +1067,7 @@ impl ProjectView {
             // The keyboard may be in the panel, and shortcuts stop working if its place goes away.
             self.focus_content(window, cx);
         }
+        self.show_in_tree(cx);
         cx.notify();
     }
 
@@ -1385,6 +1397,96 @@ impl ProjectView {
         cx.notify();
     }
 
+    /// Closing another tab brings the same one again, and that does not count.
+    fn front_came(&mut self) {
+        let front = self.tabs.get(self.front);
+        let front = front.map(|t| (t.path.clone(), t.version));
+        if self.came != front {
+            self.to_find = front.as_ref().map(|(path, _)| path.clone());
+            self.came = front;
+            self.finding = Task::ready(());
+        }
+    }
+
+    /// Selects the file of the tab that came to the screen, once and only if the tree is on it too.
+    fn show_in_tree(&mut self, cx: &mut Context<Self>) {
+        let has_tree = self.side == Side::Files && !self.side_hidden;
+        if !has_tree || !self.active || !matches!(self.folder, Folder::Found) {
+            return;
+        }
+        let Some(file) = self.to_find.take() else {
+            return;
+        };
+        let Some(mut folder) = self.select_in_tree(&file, None, cx) else {
+            return;
+        };
+        let (core, project) = (self.core.clone(), self.id);
+        self.finding = cx.spawn(async move |this, cx| {
+            loop {
+                let (core, path) = (core.clone(), folder.1);
+                let listed = cx.background_spawn(async move { core.list(project, &path) });
+                let listed = listed.await;
+                let next = this.update(cx, |this, cx| {
+                    if this.set_children(folder.0, listed) {
+                        this.refresh_tree(cx);
+                    }
+                    this.select_in_tree(&file, Some(folder.0), cx)
+                });
+                match next {
+                    Ok(Some(next)) => folder = next,
+                    _ => return,
+                }
+            }
+        });
+    }
+
+    /// Opens the folders that lead to a file and selects it, or returns the folder to list before that.
+    /// `listed` is the one that was just listed: what it does not have is not on the disk.
+    fn select_in_tree(
+        &mut self,
+        file: &RelPath,
+        listed: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Option<(usize, RelPath)> {
+        let (mut ix, mut folders) = (0, vec![]);
+        loop {
+            let node = &self.nodes[ix];
+            if node.entry.path == *file {
+                break;
+            }
+            if ix != 0 {
+                // The tree does not go inside a link.
+                if node.entry.kind != Kind::Folder {
+                    return None;
+                }
+                folders.push(ix);
+            }
+            let mut children = node.children.iter().flatten().flatten().copied();
+            match children.find(|&ix| file.starts_with(&self.nodes[ix].entry.path)) {
+                Some(child) => ix = child,
+                None if listed != Some(ix) => return Some((ix, node.entry.path.clone())),
+                // It shows its error.
+                None if matches!(&node.children, Some(Err(e)) if *e != Error::NotFound) => break,
+                None => return None,
+            }
+        }
+        let mut opened = false;
+        for folder in folders {
+            opened |= !std::mem::replace(&mut self.nodes[folder].expanded, true);
+        }
+        if opened {
+            self.refresh_tree(cx);
+        }
+        self.tree.update(cx, |tree, cx| {
+            if let Some(at) = tree.index_of(&ix.to_string().into()) {
+                tree.set_selected_index(Some(at), cx);
+                // Only if it is not visible.
+                tree.scroll_to_item(at, ScrollStrategy::Nearest);
+            }
+        });
+        None
+    }
+
     fn find_lines(&mut self, ix: usize) {
         let Some(Ok(children)) = self.nodes[ix].children.clone() else {
             return;
@@ -1438,6 +1540,7 @@ impl ProjectView {
         self.keep_scroll(cx);
         self.front = ix;
         self.tabs_scroll.scroll_to_item(ix);
+        self.front_came();
         if reading {
             self.focus_content(window, cx);
         }
@@ -1446,7 +1549,7 @@ impl ProjectView {
         cx.notify();
     }
 
-    /// What waits for a file to be on the screen: reading it, the settings, its place and the keyboard.
+    /// What waits for a file to be on the screen: reading it, its row in the tree, the settings, its place and the keyboard.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.active {
             return;
@@ -1455,6 +1558,7 @@ impl ProjectView {
         if found && self.tabs.get(self.front).is_some_and(|t| t.unread) {
             self.read_tab(self.front, None, false, window, cx);
         }
+        self.show_in_tree(cx);
         self.use_settings(window, cx);
         self.settle_find(window, cx);
         self.settle_spot(window, cx);
@@ -3510,6 +3614,7 @@ impl Render for ProjectView {
         };
         let choose = cx.listener(|this, ix: &usize, window, cx| {
             this.side = Side::ALL[*ix].0;
+            this.show_in_tree(cx);
             if this.side == Side::History {
                 let history = this.history_panel(window, cx);
                 history.update(cx, |history, cx| history.refresh(window, cx));
