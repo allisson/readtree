@@ -6954,7 +6954,7 @@ dependencies = [
 
 [[package]]
 name = "readtree"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "embed-resource",
  "gpui",
@@ -6967,7 +6967,7 @@ dependencies = [
 
 [[package]]
 name = "readtree-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "gix",
  "gix-imara-diff",
