@@ -247,9 +247,9 @@ It finds the way inside what is on the screen, and changes two things about the 
 - [x] Find in a diff (G8).
 - [x] Use a regular expression in find in file (C10).
 - [x] Compare any two commits (B6).
-- [ ] Add the new features to the session test.
-- [ ] Measure a document close to 1 MB again, now that its lines are wider.
-- [ ] Update `README.md`, which lists some of them as limits, and its pictures.
+- [x] Add the new features to the session test, except P8, which needs more than one project and has a test of its own.
+- [x] Measure a document close to 1 MB again, now that its lines are wider.
+- [x] Update `README.md`, which lists some of them as limits, and its pictures.
 
 **Exit when:** P8, C10, G8, B6 and N5 work on all three systems, or were removed from the spec on purpose, and the tests of section 5 of the spec pass with them.
 
@@ -275,4 +275,4 @@ It finds the way inside what is on the screen, and changes two things about the 
 
 ## Next step
 
-Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is next, for version 0.14.0. Phase 11 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.
+Phases 1 to 4 are built. What is left of phases 1 and 2 is to use the app for a week to read a real project, and fix what that shows. Phase 5 waits for winget to accept the app, and for people outside the project to use it on the three systems. Phase 6 is done: version 0.10.0 has all of it. Phase 7 is done too, and version 0.11.0 has it. Phase 8 is done too, and version 0.12.0 has it. Phase 9 is done too, and version 0.13.0 has it. Phase 10 is built, for version 0.14.0, and waits for the tests on Windows and Linux. Phase 11 started with the known limits, which are in the README. The rest of it depends on what the beta reveals.

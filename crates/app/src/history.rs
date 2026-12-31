@@ -103,6 +103,7 @@ struct Choices {
     /// Everything besides the commits, and the commit that the person chose.
     all: Vec<Choice>,
     shown: Vec<Choice>,
+    chosen: Option<Branch>,
 }
 
 impl Choices {
@@ -127,6 +128,7 @@ impl Choices {
             field: cx.weak_entity(),
             shown: all.clone(),
             all,
+            chosen: chosen.clone(),
         }
     }
 }
@@ -180,6 +182,12 @@ impl SelectDelegate for Choices {
                 subject: Some(commit.subject),
             });
             with_commits.shown.extend(commits);
+            // Or the field would forget it, also when the person chooses nothing.
+            if with_commits.position(&with_commits.chosen).is_none() {
+                let mut all = with_commits.all.iter();
+                let chosen = all.find(|choice| choice.branch == with_commits.chosen);
+                with_commits.shown.extend(chosen.cloned());
+            }
             let field = with_commits.field.clone();
             let _ = field.update_in(cx, |field, window, cx| {
                 field.set_items(with_commits, window, cx);

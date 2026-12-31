@@ -74,7 +74,7 @@ You can also open the app as any other, and choose a folder with Ctrl+O, or Cmd+
 
 ### Read the documents first
 
-Markdown opens formatted, with tables, images and code. Links between documents open in the same project, find works in the formatted text, and one click shows the source.
+Markdown opens formatted, with tables, images and code. Links between documents open in the same project, find works in the formatted text, and one click shows the source. The text uses the whole width of the window.
 
 <picture>
   <source srcset="docs/images/reading-dark.webp" media="(prefers-color-scheme: dark)">
@@ -83,7 +83,7 @@ Markdown opens formatted, with tables, images and code. Links between documents 
 
 ### Find it in the whole project
 
-Search for a text or a regular expression, in one project or in every open one. The results show as they are found. Or go to a file by its name.
+Search for a text or a regular expression, in one project or in every open one. The results show as they are found. Or go to a file by its name, and to a function, a type or a heading of the file on the screen.
 
 <picture>
   <source srcset="docs/images/search-dark.webp" media="(prefers-color-scheme: dark)">
@@ -92,7 +92,7 @@ Search for a text or a regular expression, in one project or in every open one. 
 
 ### See what changed
 
-See what is staged, unstaged and in conflict, with each diff unified or side by side. It follows the disk while you work in another tool.
+See what is staged, unstaged and in conflict, with each diff unified or side by side, and find something in it. It follows the disk while you work in another tool.
 
 <picture>
   <source srcset="docs/images/conflict-dark.webp" media="(prefers-color-scheme: dark)">
@@ -101,7 +101,7 @@ See what is staged, unstaged and in conflict, with each diff unified or side by 
 
 ### Go through the history
 
-Find a commit by its message, its author or its hash, and see its files and diffs. Follow one file, also from before it had that name, or open it as it was in a commit. Compare two branches or tags.
+Find a commit by its message, its author or its hash, and see its files and diffs. Follow one file, also from before it had that name, or open it as it was in a commit. Compare any two branches, tags or commits.
 
 <picture>
   <source srcset="docs/images/history-dark.webp" media="(prefers-color-scheme: dark)">
@@ -142,8 +142,8 @@ Everything works from the keyboard. On macOS, use Cmd in place of Ctrl, except t
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+P | Go to file. `main.rs:42` goes to a line of it, and `:42` to a line of the file on the screen |
-| Ctrl+F | Find in file |
+| Ctrl+P | Go to file. `main.rs:42` goes to a line of it. In the file on the screen, `:42` goes to a line, and `@name` to a function, a type or a heading |
+| Ctrl+F | Find in the file or in the diff on the screen |
 | Ctrl+Shift+F | Search in project |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next and previous tab |
 | Alt+Left, Alt+Right | Go back to the place you left, and forward again. On macOS, Ctrl+- and Ctrl+Shift+- |
@@ -156,7 +156,7 @@ Everything works from the keyboard. On macOS, use Cmd in place of Ctrl, except t
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+O | Open project |
-| Ctrl+1 to Ctrl+9 | Go to project |
+| Ctrl+1 to Ctrl+9 | Go to project, in the order of the sidebar. Drag a project there to move it, or use the menu with its name |
 | Ctrl+W | Close tab |
 | Ctrl+Shift+C, Ctrl+Shift+L | Copy the path of the file, and with the line, such as `src/main.rs:42` |
 | Ctrl+B | Show or hide the side panel |
@@ -205,7 +205,8 @@ The most important limits today:
 **Search**
 
 - A regular expression looks at one line at a time, without backreferences or look-around.
-- Find in file looks only for literal text, and does not work in a diff.
+- In a diff, a document, or with a regular expression, find in file stops at 10,000 matches.
+- The symbols of a file are only for C, C++, C#, Go, Java, JavaScript, TypeScript, PHP, Python, Ruby, Rust and Markdown. They are the names in the text, so what a macro creates may be missing.
 
 **Markdown**
 
@@ -218,11 +219,10 @@ The most important limits today:
 - Nothing is downloaded. In a partial clone, what is missing stays missing, and branches from other computers are as the last `git fetch` left them.
 - A file renamed outside Git shows as deleted and untracked until you stage it.
 - When a diff on the screen changes, the lines that you expanded are collapsed again.
-- There is no comparison of any two commits without a branch or a tag.
 
 **The app**
 
-- Tabs with a diff or with a file as it was in a commit, and the branches or tags that you compare, do not come back when the app opens again.
+- Tabs with a diff or with a file as it was in a commit, and the branches, tags or commits that you compare, do not come back when the app opens again.
 - Only the project on the screen follows the disk. The others update when you go to them.
 - Shortcuts cannot be changed.
 - It was not tested on a Mac with an Intel processor, nor on a real Linux desktop, such as GNOME or KDE. The automated tests on Linux use a virtual screen.

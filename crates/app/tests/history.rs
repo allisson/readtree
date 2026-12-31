@@ -303,6 +303,15 @@ fn two_branches_are_compared() {
     app.until(&row(&format!("{middle} Change a")), |e| !e.is_null());
     app.tell("wait 300");
     picture(&mut app, "commit");
+    // Leaving without a choice keeps the one of before.
+    app.tell("key escape");
+    let chosen = "find role:combobox label:'Compare with'";
+    app.until(chosen, |e| e["value"] == "Compare with: main");
+    app.tell("key enter");
+    app.until(&row("main"), |e| !e.is_null());
+    app.tell(&format!("type {middle}"));
+    app.until(&row(&format!("{middle} Change a")), |e| !e.is_null());
+    app.tell("wait 300");
     app.tell("key enter");
     app.until(&row("a.txt, Modified"), Value::is_null);
     app.until(&row("b.txt, Added"), |e| !e.is_null());
