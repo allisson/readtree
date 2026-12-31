@@ -151,12 +151,15 @@ fn an_image_shows_only_what_is_in_the_project() {
     let traps = String::from_utf8(traps.bytes).unwrap();
     assert!(traps.contains("#abcdef") && !traps.contains("#123456"));
     assert!(!traps.contains("<image"), "{traps}");
+    // Its damage is after the size, so only who draws it finds out.
+    assert_eq!(image("untrusted/damaged.png").unwrap().kind, ImageKind::Png);
     for (path, error) in [
         ("out-svg", Error::Outside),
         ("out-computer-file", Error::Outside),
         ("missing.png", Error::NotFound),
         ("src", Error::NotAFile),
         ("binary.bin", Error::Binary),
+        ("untrusted/large.png", Error::LargeImage),
         #[cfg(unix)]
         ("pipe", Error::NotAFile),
         #[cfg(unix)]

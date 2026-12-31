@@ -708,6 +708,24 @@ fn an_image_opens_in_its_tab() {
     assert_eq!(app.tell("find id:image")["count"], 0);
     save(&mut app, "cut.png");
 
+    // The ones of the project full of traps: an SVG that asks for other files, one that cannot be drawn and
+    // one over the limits.
+    go_to(&mut app, "traps.svg");
+    app.until(editor, |e| !e.is_null());
+    app.tell("click role:tab label:Image");
+    assert_eq!(picture(&mut app, "traps.svg"), (9., 9.));
+    save(&mut app, "traps.png");
+    for name in ["damaged.png", "large.png"] {
+        go_to(&mut app, name);
+        app.until(&format!("find role:tab label:{name}"), |e| {
+            e["selected"] == true
+        });
+        app.tell("wait 500");
+        assert_eq!(app.tell("find id:image")["count"], 0, "{name}");
+        assert_eq!(app.tell(editor)["count"], 0, "{name}");
+        save(&mut app, &format!("trap-{name}"));
+    }
+
     // An SVG starts in its source, and the image follows the disk.
     go_to(&mut app, "shape.svg");
     app.until(editor, |e| e["value"] == svg(100).as_str());
