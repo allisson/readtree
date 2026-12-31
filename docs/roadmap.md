@@ -258,7 +258,7 @@ It finds the way inside what is on the screen, and changes two things about the 
 It shows where the open file is and what an image looks like, and leaves out of a search and of a diff what does not matter. The behavior is in the spec: section 4.2 for the search and the images, 4.4 for the diff, 4.6 for the hash, and 4.11 for the tree. The suggested order is the one below. Ignoring spaces is the first to leave if the phase grows, because it has to match Git.
 
 - [x] Write the behavior in the spec.
-- [ ] Copy the hash of a commit (H8).
+- [x] Copy the hash of a commit (H8).
 - [ ] Show the file on the screen in the tree (N6).
 - [ ] Search only in some files (C11).
 - [ ] Show an image of the project (C12).

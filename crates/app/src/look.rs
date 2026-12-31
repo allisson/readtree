@@ -1,5 +1,7 @@
 //! The pieces that every screen shares, with one size and one shape (docs/spec.md, section 8).
 
+use crate::text;
+use crate::window::CopyHash;
 use gpui::prelude::*;
 use gpui::{
     App, Background, BoxShadow, ElementId, FontWeight, Hsla, Pixels, SharedString, Size, Window,
@@ -11,6 +13,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, StyledExt as _, Theme, h_flex,
 };
+use readtree_core::CommitId;
 use std::rc::Rc;
 
 /// Between the regular and the semibold.
@@ -162,6 +165,25 @@ pub fn text_button_if(
                 .font_weight(MEDIUM)
                 .text_color(color)
                 .child(name),
+        )
+}
+
+/// The start of the hash of a commit, which copies all of it.
+pub fn hash_button(commit: CommitId, cx: &App) -> Button {
+    Button::new("copy-hash")
+        .ghost()
+        .flex_none()
+        .h(px(22.))
+        .px_1()
+        .rounded(px(6.))
+        .accessibility_label(text::copy_hash_of(commit))
+        .tooltip(text::copy_hash())
+        .on_click(move |_, window, cx| window.dispatch_action(Box::new(CopyHash(commit)), cx))
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(cx.theme().muted_foreground)
+                .child(commit.to_string()),
         )
 }
 

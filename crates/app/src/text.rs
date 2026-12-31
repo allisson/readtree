@@ -238,6 +238,7 @@ texts! {
     next_change: "Next change in the diff", "Próxima alteração no diff";
     previous_change: "Previous change in the diff", "Alteração anterior no diff";
     copy_path: "Copy the path of the file", "Copiar o caminho do arquivo";
+    copy_hash: "Copy the whole hash", "Copiar o hash inteiro";
     copy_path_with_line: "Copy the path with the line", "Copiar o caminho com a linha";
     path_not_copied: "The path was not copied. It has a line break or another control character.", "O caminho não foi copiado. Ele tem uma quebra de linha ou outro caractere de controle.";
     close_tab: "Close tab", "Fechar aba";
@@ -622,6 +623,10 @@ pub fn changes_of(name: &str, versions: Versions) -> String {
 }
 
 /// The name of a tab with the file as it was in a commit.
+pub fn copy_hash_of(id: CommitId) -> String {
+    pick(format!("Copy the hash {id}"), format!("Copiar o hash {id}"))
+}
+
 pub fn at_commit(name: &str, id: CommitId) -> String {
     pick(format!("{name} at {id}"), format!("{name} em {id}"))
 }

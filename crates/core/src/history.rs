@@ -45,6 +45,13 @@ const MAX_MESSAGE: usize = 100_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CommitId(pub(crate) ObjectId);
 
+impl CommitId {
+    /// All of its hash.
+    pub fn whole(&self) -> String {
+        self.0.to_string()
+    }
+}
+
 /// The start of its hash.
 impl fmt::Display for CommitId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

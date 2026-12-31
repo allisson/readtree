@@ -86,6 +86,11 @@ fn a_commit_opens_the_diff_of_each_file() {
     });
     app.until(&row("src/main.rs, Added"), |e| !e.is_null());
     app.tell("key tab pagedown");
+    // The start of the hash comes between the message and the files, and copies all of it.
+    app.tell("key tab enter");
+    let whole = String::from_utf8(git(&repo, &["rev-parse", "HEAD"])).unwrap();
+    let copied = format!("Copied: {}", whole.trim());
+    app.until("find role:status id:notice", |e| e["label"] == *copied);
     app.tell("key tab down enter");
     let group = "find role:group label:'2 lines added, 1 removed'";
     app.until(group, |e| !e.is_null());
@@ -97,7 +102,7 @@ fn a_commit_opens_the_diff_of_each_file() {
     app.until(&tab(&format!("main.rs ({hash})")), |e| !e.is_null());
     assert_eq!(app.tell(&tab(&format!("a.txt ({hash})")))["count"], 0);
     // The older ones come when the list gets near its end.
-    app.tell("key shift-tab shift-tab");
+    app.tell("key shift-tab shift-tab shift-tab");
     for _ in 0..13 {
         app.tell(&format!("key{}", " down".repeat(10)));
         app.tell("wait 50");
@@ -117,6 +122,15 @@ fn a_commit_opens_the_diff_of_each_file() {
     app.until("find role:group label:'No commit found.'", |e| !e.is_null());
     app.tell(&format!("key {KEY}-a"));
     app.tell(&format!("type {hash}"));
+    app.until("find role:listitem", |e| {
+        first(e).starts_with("Change two files, t, ")
+    });
+    // So does the whole one, which was copied.
+    app.tell(&format!("key {KEY}-a backspace"));
+    app.until("find role:listitem nth=1", |e| !e.is_null());
+    app.tell(&format!("key {KEY}-v"));
+    app.until("find role:textinput", |e| e["value"] == whole.trim());
+    app.until("find role:listitem nth=1", Value::is_null);
     app.until("find role:listitem", |e| {
         first(e).starts_with("Change two files, t, ")
     });
@@ -413,7 +427,7 @@ fn a_file_has_its_own_history() {
     app.until(&row("a.txt, Modified"), there);
     app.until(&row("src/new.txt, Renamed from old.txt"), there);
     picture(&mut app, "file");
-    app.tell("key tab tab enter");
+    app.tell("key tab tab tab enter");
     app.until(&format!("find role:tab label:'new.txt ({renamed})'"), there);
     // The text looks only in these.
     app.tell("click role:textinput label:'Find by message, author or hash'");
@@ -672,8 +686,12 @@ fn each_line_shows_its_commit() {
     app.tell("key down");
     app.until(bar, starts("Rename and change · t · "));
     picture(&mut app, "blame");
+    // Only one test of this file copies, because they run together and the clipboard is of the whole system.
+    let copy = format!("find role:button label:'Copy the hash {renamed}'");
+    app.until(&copy, there);
     app.tell("key down");
     app.until(bar, |e| e["label"] == "Not committed yet");
+    app.until(&copy, Value::is_null);
     assert_eq!(app.tell("find role:button label:'View commit'")["count"], 0);
     // The empty line at the end goes with the one before.
     app.tell(&format!(

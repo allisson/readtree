@@ -3,7 +3,7 @@
 
 use crate::changes::{change_row, is_focused, row};
 use crate::icons::{self, IconName};
-use crate::look::{icon_button, inner_ring, sized};
+use crate::look::{hash_button, icon_button, inner_ring, sized};
 use crate::project::{ProjectView, after_drawing};
 use crate::text;
 use gpui::prelude::*;
@@ -666,10 +666,11 @@ impl HistoryPanel {
     fn details(&self, row: &Row, window: &Window, cx: &Context<Self>) -> gpui::Div {
         let muted = cx.theme().muted_foreground;
         let small = |text: String| div().text_size(px(12.)).text_color(muted).child(text);
-        let (subject, who, date) = match row {
+        let (subject, who, hash, date) = match row {
             Row::Commit(commit) => (
                 commit.subject.clone(),
-                format!("{} · {}", commit.author, commit.id),
+                format!("{} ·", commit.author),
+                Some(hash_button(commit.id, cx)),
                 Some(commit.date.clone()),
             ),
             Row::All(fork) => {
@@ -677,7 +678,12 @@ impl HistoryPanel {
                     true => text::all_changes_hint(),
                     false => text::not_related(),
                 };
-                (hint.into(), format!("{}..{}", fork.from, fork.to), None)
+                (
+                    hint.into(),
+                    format!("{}..{}", fork.from, fork.to),
+                    None,
+                    None,
+                )
             }
         };
         let (message, notice) = match &self.details {
@@ -720,7 +726,13 @@ impl HistoryPanel {
                     .line_height(px(19.))
                     .child(message),
             )
-            .child(small(who).px(px(10.)).pt_1().truncate())
+            .child(
+                h_flex()
+                    .px(px(10.))
+                    .pt_1()
+                    .child(small(who).min_w_0().truncate())
+                    .children(hash),
+            )
             .children(date.map(|date| small(date).px(px(10.)).pb_1()))
             .children(notice.map(|notice| small(notice.into()).px(px(10.)).pb_1()))
             .child(

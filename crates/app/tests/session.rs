@@ -314,6 +314,13 @@ fn a_session_changes_nothing_and_connects_to_nothing() {
     let old = format!("find role:tab label:'last.txt at {}'", oldest.trim());
     app.until(&old, |e| e["selected"] == true);
     app.until(line, starts("first · t · "));
+    let whole = git(&project, &["rev-parse", oldest.trim()]);
+    let copied = format!("Copied: {}", String::from_utf8(whole).unwrap().trim());
+    app.tell(&format!(
+        "click role:button label:'Copy the hash {}'",
+        oldest.trim()
+    ));
+    app.until("find role:status id:notice", |e| e["label"] == *copied);
     app.tell(&format!("key {BACK}"));
     app.until("find role:tab label:last.txt", |e| e["selected"] == true);
     app.tell("click role:button label:Blame");
