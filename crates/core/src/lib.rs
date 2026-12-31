@@ -39,7 +39,7 @@ pub use find::Files;
 pub use git::{Branch, Head};
 pub use handover::Given;
 pub use history::{ChangedFile, Commit, CommitDetails, CommitId, Fork, History};
-pub use image::{Image, ImageKind};
+pub use image::{Image, ImageKind, MAX_BYTES as MAX_IMAGE_BYTES, MAX_PIXELS as MAX_IMAGE_PIXELS};
 pub use line::{Line, split_line};
 pub use nesting::is_too_complex;
 pub use path::{RelPath, web_address};
@@ -85,6 +85,10 @@ pub enum Error {
     Large(u64),
     /// Over [`MAX_FILE_BYTES`].
     TooLarge(u64),
+    /// An image with too many bytes or pixels.
+    LargeImage,
+    /// It starts as an image, and the rest does not make one.
+    DamagedImage,
     /// Too many lines of a file changed, and nobody agreed to open the diff.
     ManyChanges {
         added: u32,
@@ -358,7 +362,8 @@ impl Core {
         file.save(&root, &named, text)
     }
 
-    /// Reads an image to show in a document. An SVG comes without its references to other files.
+    /// Reads an image to show. An SVG comes without its references to other files. [`Error::Binary`] when the
+    /// content is not of an image.
     pub fn image(&self, id: ProjectId, file: &RelPath) -> Result<Image, Error> {
         let (root, named) = self.roots(id);
         image::load(&path::resolve(&root, &named, file)?)

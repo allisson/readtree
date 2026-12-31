@@ -1,4 +1,4 @@
-//! Reads the images that a document shows (docs/spec.md, section 4.3).
+//! Reads the images of a document, and the ones that open in a tab (docs/spec.md, sections 4.2 and 4.3).
 
 use crate::Error;
 use std::collections::HashMap;
@@ -9,10 +9,10 @@ use std::sync::{Arc, LazyLock};
 use usvg::fontdb::{Database, Family, Query};
 use usvg::roxmltree::{self, NodeId};
 
-const MAX_BYTES: u64 = 20 * 1024 * 1024;
+pub const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 /// On the screen, each pixel takes 4 bytes in every frame, and a small file can have a lot of them.
-const MAX_PIXELS: usize = 40_000_000;
+pub const MAX_PIXELS: usize = 40_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageKind {
@@ -43,9 +43,22 @@ pub(crate) fn read(from: impl Read) -> Result<Image, Error> {
     let mut bytes = vec![];
     from.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(Error::TooLarge(bytes.len() as u64));
+        return Err(match may_be_image(&bytes) {
+            true => Error::LargeImage,
+            false => Error::Binary,
+        });
     }
     check(bytes)
+}
+
+/// With only the start of a file. Any text may be an SVG.
+fn may_be_image(start: &[u8]) -> bool {
+    use imagesize::ImageType::{Gif, Jpeg, Png, Webp};
+    match imagesize::image_type(start) {
+        Ok(kind) => matches!(kind, Png | Jpeg | Gif | Webp),
+        // The start may end in the middle of a character.
+        Err(_) => std::str::from_utf8(start).map_or_else(|e| e.error_len().is_none(), |_| true),
+    }
 }
 
 fn check(mut bytes: Vec<u8>) -> Result<Image, Error> {
@@ -64,22 +77,22 @@ fn check(mut bytes: Vec<u8>) -> Result<Image, Error> {
             });
         }
     };
-    let pixels = pixels(&bytes).ok_or(Error::Binary)?;
+    let pixels = pixels(&bytes).ok_or(Error::DamagedImage)?;
     let fits = |frames: usize| pixels.saturating_mul(frames) <= MAX_PIXELS;
     if !fits(1) {
-        return Err(Error::TooLarge(bytes.len() as u64));
+        return Err(Error::LargeImage);
     }
     match kind {
         // A long recording shows only its start, as a still image.
         ImageKind::Gif => {
-            let (frames, first) = gif_frames(&bytes).ok_or(Error::Binary)?;
+            let (frames, first) = gif_frames(&bytes).ok_or(Error::DamagedImage)?;
             if !fits(frames) {
                 bytes.truncate(first);
                 bytes.push(GIF_END);
             }
         }
         ImageKind::Webp if !fits(webp_frames(&bytes)) => {
-            return Err(Error::TooLarge(bytes.len() as u64));
+            return Err(Error::LargeImage);
         }
         _ => {}
     }
@@ -356,11 +369,26 @@ mod tests {
     fn an_image_with_too_many_pixels_is_refused() {
         assert_eq!(check(png(5_000, 8_000)).unwrap().kind, ImageKind::Png);
         for (width, height) in [(5_000, 8_001), (u32::MAX, u32::MAX)] {
-            assert!(matches!(check(png(width, height)), Err(Error::TooLarge(_))));
+            assert_eq!(check(png(width, height)), Err(Error::LargeImage));
         }
         assert_eq!(check(b"BM not one of these".to_vec()), Err(Error::Binary));
         assert_eq!(check(b"text".to_vec()), Err(Error::Binary));
         assert_eq!(check(vec![]), Err(Error::Binary));
+        // It starts as one, and has nothing to show.
+        let empty = b"GIF89a\x01\0\x01\0\0\0\0\x3B";
+        assert_eq!(check(empty.to_vec()), Err(Error::DamagedImage));
+    }
+
+    #[test]
+    fn a_large_file_is_only_a_large_image_if_it_is_one() {
+        let large = |start: &[u8], rest: u8| {
+            let rest = std::io::repeat(rest).take(MAX_BYTES);
+            super::read(start.chain(rest))
+        };
+        assert_eq!(large(&png(1, 1), 0), Err(Error::LargeImage));
+        assert_eq!(large(b"<svg>", b' '), Err(Error::LargeImage));
+        assert_eq!(large(b"PK\x03\x04", 0xFF), Err(Error::Binary));
+        assert_eq!(large(b"BM", 0), Err(Error::Binary));
     }
 
     #[test]
@@ -398,7 +426,7 @@ mod tests {
             webp
         };
         assert_eq!(check(webp(40)).unwrap().kind, ImageKind::Webp);
-        assert!(matches!(check(webp(41)), Err(Error::TooLarge(_))));
+        assert_eq!(check(webp(41)), Err(Error::LargeImage));
     }
 
     #[test]

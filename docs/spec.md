@@ -164,7 +164,7 @@ Rules for searching only in some files (C11) **[Proposed]**, decided on December
 Rules for showing an image (C12) **[Proposed]**, decided on December 31, 2026, for phase 11 of the roadmap:
 
 - The content says that a file is an image, and not its name. Any other binary file keeps its message (C6).
-- The limits, a long GIF and the cleaning of an SVG are the ones of the local images of a document (section 4.3). An image over a limit says so in place of the image. One that is damaged says that it could not be shown.
+- The limits, a long GIF and the cleaning of an SVG are the ones of the local images of a document (section 4.3). An image over a limit says so in place of the image. One that is damaged, or an SVG that is too complex, says that it could not be opened. One that was already on the screen stays there, with a notice, as a text does (C9), except the image of an SVG, which has its source.
 - It shows whole, at its own size or smaller, and never larger. There is no zoom. The background is the one of a document.
 - **SVG:** a file with a name that ends in `.svg` opens in its source, as before, with the Image and Source buttons in the place of Reading and Source. The choice is only for that tab. A result of the search and a line (N1) go to the source. The image is the one on the disk, without the text that was not saved. Allowing the editing goes to the source.
 - The tab follows the disk (C9), and comes back with the session (P5). Its path can be copied, without a line (N3), and it has the History button. It has no blame, find in file or symbols, and cannot be allowed (E4), except an SVG in its source.

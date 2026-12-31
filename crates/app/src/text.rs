@@ -2,7 +2,8 @@
 
 use readtree_core::{
     Branch, ChangeKind, CommitId, Error, Group, Head, History, Language, MAX_EDITED_BYTES,
-    MAX_FILE_BYTES, MAX_HITS, NotText, Progress, RelPath, Status, Versions,
+    MAX_FILE_BYTES, MAX_HITS, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, NotText, Progress, RelPath,
+    Status, Versions,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -208,6 +209,7 @@ texts! {
     no_changed_lines_hint: "Both versions have the same text.", "As duas versões têm o mesmo texto.";
     line_numbers: "Line numbers", "Números de linha";
     source: "Source", "Código";
+    image: "Image", "Imagem";
     /// The size is `MAX_BYTES` in `document.rs`.
     only_source: "This document has more than 1 MB or is too complex, so only its source shows.", "Este documento tem mais de 1 MB ou é complexo demais, então só o código dele aparece.";
     tab_width: "Tab width", "Largura da tabulação";
@@ -777,6 +779,17 @@ pub fn error(e: &Error) -> String {
                 format!("Tem {size} MB, e o limite é {limit} MB."),
             );
         }
+        Error::LargeImage => {
+            let (size, pixels) = (megabytes(&MAX_IMAGE_BYTES), MAX_IMAGE_PIXELS / 1_000_000);
+            return pick(
+                format!("The limit for an image is {size} MB and {pixels} million pixels."),
+                format!("O limite para uma imagem é {size} MB e {pixels} milhões de pixels."),
+            );
+        }
+        Error::DamagedImage => pick(
+            "The image is damaged, or too complex to show.",
+            "A imagem está danificada ou é complexa demais para mostrar.",
+        ),
         Error::ManyChanges { added, removed } => {
             let lines = changed_lines(*added as usize, *removed as usize);
             let slow = pick("It may take a while to open.", "Pode demorar para abrir.");

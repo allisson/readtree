@@ -630,3 +630,148 @@ fn the_tree_shows_the_file_on_the_screen() {
     app.until(editor, |e| e["value"] == "a/b/deep.txt");
     app.until(&deep, selected);
 }
+
+#[test]
+fn an_image_opens_in_its_tab() {
+    let dir = TempDir::new("picture");
+    let home = TempDir::new("picture-home");
+    let project = build(&dir.0);
+    let file = |name: &str| project.join(name);
+    // One pixel, and a name that says something else.
+    let small: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\x33\x88\xFF\xFF\xFF\xFF\
+        \x2C\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3B";
+    let large = include_bytes!("../../../docs/images/diff-light.webp");
+    fs::write(file("small.txt"), small).unwrap();
+    fs::write(file("large.webp"), large).unwrap();
+    fs::write(file("cut.webp"), &large[..2_000]).unwrap();
+    fs::write(file("words.png"), "only words\n").unwrap();
+    let svg = |side: u32| {
+        let size = format!("width='{side}' height='{side}'");
+        let shape = "<path fill='#38f' d='M0 0h900v900z'/>";
+        format!("<svg xmlns='http://www.w3.org/2000/svg' {size}>{shape}</svg>\n")
+    };
+    fs::write(file("shape.svg"), svg(100)).unwrap();
+
+    let mut command = Command::new(APP);
+    command.arg(&project);
+    set_home(&mut command, &home.0);
+    let mut app = App::start(command);
+    app.tell("wait 1000");
+    app.tell("resize 1000 600");
+    let go_to = |app: &mut App, text: &str| {
+        app.tell(&format!("key {KEY}-p"));
+        app.tell("wait 500");
+        app.tell(&format!("type '{text}'"));
+        app.tell("wait 200");
+        app.tell("key enter");
+        // The dialog takes the clicks until it goes away.
+        app.tell("wait 500");
+    };
+    #[track_caller]
+    fn picture(app: &mut App, name: &str) -> (f64, f64) {
+        app.until("find role:image", |e| e["label"] == name);
+        let found = app.until("find id:image", |e| !e.is_null());
+        let side = |side: &str| found["bounds"][side].as_f64().unwrap();
+        (side("width"), side("height"))
+    }
+    let editor = "find role:multilinetextinput";
+    let source = "find role:tab label:Source";
+    let save = |app: &mut App, name: &str| {
+        if let Some(folder) = std::env::var_os("IMAGE_PICTURES") {
+            app.tell("wait 300");
+            let to = std::path::Path::new(&folder).join(name);
+            app.tell(&format!("screenshot '{}'", to.display()));
+        }
+    };
+
+    // The content says what a file is. An image is never larger than its own size.
+    go_to(&mut app, "words.png");
+    app.until(editor, |e| e["value"] == "only words\n");
+    go_to(&mut app, "small.txt");
+    assert_eq!(picture(&mut app, "small.txt"), (1., 1.));
+    assert_eq!(app.tell(editor)["count"], 0);
+    assert_eq!(app.tell(source)["count"], 0);
+    let allow = app.tell("find role:button label:Read-only");
+    assert_eq!(allow["count"], 0, "{allow}");
+    // There is no text to look for.
+    app.tell(&format!("key {KEY}-f"));
+    app.tell("wait 300");
+    assert_eq!(app.tell("find role:textinput")["count"], 0);
+    // A large one shows whole.
+    go_to(&mut app, "large.webp");
+    let (width, height) = picture(&mut app, "large.webp");
+    assert!(width > 300. && width < 800. && height > 100. && height < 600.);
+    save(&mut app, "large.png");
+    go_to(&mut app, "cut.webp");
+    app.until("find role:tab label:cut.webp", |e| e["selected"] == true);
+    app.tell("wait 500");
+    assert_eq!(app.tell("find id:image")["count"], 0);
+    save(&mut app, "cut.png");
+
+    // An SVG starts in its source, and the image follows the disk.
+    go_to(&mut app, "shape.svg");
+    app.until(editor, |e| e["value"] == svg(100).as_str());
+    app.tell("click role:tab label:Image");
+    assert_eq!(picture(&mut app, "shape.svg").0.round(), 100.);
+    assert_eq!(app.tell(editor)["count"], 0);
+    save(&mut app, "svg.png");
+    fs::write(file("shape.svg"), svg(200)).unwrap();
+    app.until("find id:image", |e| {
+        e["bounds"]["width"].as_f64().unwrap_or(0.).round() == 200.
+    });
+    // Going back returns to the image, and a line is of the source.
+    go_to(&mut app, "small.txt");
+    picture(&mut app, "small.txt");
+    app.tell(&format!("key {BACK}"));
+    picture(&mut app, "shape.svg");
+    go_to(&mut app, ":1");
+    app.until(editor, |e| e["value"] == svg(200).as_str());
+    app.tell(&format!("key {BACK}"));
+    picture(&mut app, "shape.svg");
+    // One that cannot be drawn says so, and still has its source.
+    fs::write(file("shape.svg"), "<svg\n").unwrap();
+    app.until("find id:image", Value::is_null);
+    save(&mut app, "bad-svg.png");
+    app.tell("click role:tab label:Source");
+    app.until(editor, |e| e["value"] == "<svg\n");
+    // Only the source can be edited.
+    fs::write(file("shape.svg"), svg(100)).unwrap();
+    app.until(editor, |e| e["value"] == svg(100).as_str());
+    app.tell("click role:tab label:Image");
+    picture(&mut app, "shape.svg");
+    app.tell("click role:button label:Read-only");
+    app.until(editor, |e| e["focused"] == true);
+    // The image does not have the text that was not saved.
+    app.tell("type 'x'");
+    app.until("find role:tab label:'shape.svg, Not saved'", |e| {
+        !e.is_null()
+    });
+    app.tell("click role:tab label:Image");
+    assert_eq!(picture(&mut app, "shape.svg").0.round(), 100.);
+    app.tell("click role:tab label:Source");
+    app.until(editor, |e| {
+        e["value"].as_str().is_some_and(|text| text.contains('x'))
+    });
+
+    // A file may stop being an image, and start again. One that is gone keeps the last content.
+    go_to(&mut app, "small.txt");
+    picture(&mut app, "small.txt");
+    fs::write(file("small.txt"), "a text\n").unwrap();
+    app.until(editor, |e| e["value"] == "a text\n");
+    app.tell("click role:multilinetextinput");
+    fs::write(file("small.txt"), small).unwrap();
+    picture(&mut app, "small.txt");
+    assert_eq!(app.tell(editor)["count"], 0);
+    // The shortcuts still work.
+    go_to(&mut app, "large.webp");
+    picture(&mut app, "large.webp");
+    // Also while the app still reads it again. The notice takes some of the height. The driver does not see
+    // the notice itself.
+    let top = |e: &Value| e["bounds"]["y"].as_f64();
+    let before = app.tell("find role:image")["elements"][0].clone();
+    fs::remove_file(file("large.webp")).unwrap();
+    app.until("find role:image", |e| top(e) > top(&before));
+    app.tell("wait 1500");
+    app.until("find role:image", |e| top(e) > top(&before));
+    save(&mut app, "gone.png");
+}

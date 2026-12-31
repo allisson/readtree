@@ -25,6 +25,7 @@ pub enum Spot {
         top: Top,
     },
     Document(ListOffset),
+    Image,
     Diff(Option<DiffLinePosition>),
 }
 

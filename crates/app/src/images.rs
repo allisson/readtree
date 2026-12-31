@@ -1,8 +1,12 @@
-//! The images of one document (docs/spec.md, D4). They are read when they come to the screen.
+//! The images of one document (docs/spec.md, D4), read when they come to the screen, and the one of a tab
+//! (C12).
 
+use gpui::prelude::*;
 use gpui::{
-    App, Context, EntityId, Image, ImageCacheError, ImageFormat, RenderImage, SharedString, Task,
+    App, Context, Entity, EntityId, Image, ImageCacheError, ImageFormat, RenderImage, Role,
+    SharedString, SvgRenderer, Task, div, img,
 };
+use gpui_kit::TestSupportExt as _;
 use readtree_core::{Changes, Core, Error, ImageKind, ProjectId, RelPath, RemoteImage};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -160,16 +164,7 @@ impl Images {
     ) -> Task<()> {
         let svg = cx.svg_renderer();
         let read = cx.background_executor().spawn(async move {
-            let image = read.await;
-            let image = image.map_err(|e| ImageCacheError::Asset(e.to_string().into()))?;
-            let format = match image.kind {
-                ImageKind::Png => ImageFormat::Png,
-                ImageKind::Jpeg => ImageFormat::Jpeg,
-                ImageKind::Gif => ImageFormat::Gif,
-                ImageKind::Webp => ImageFormat::Webp,
-                ImageKind::Svg => ImageFormat::Svg,
-            };
-            let image = Image::from_bytes(format, image.bytes).to_image_data(svg);
+            let image = read.await.and_then(|image| decode(image, svg));
             image.map_err(|e| ImageCacheError::Asset(e.to_string().into()))
         });
         cx.spawn(async move |this, cx| {
@@ -181,6 +176,66 @@ impl Images {
                 }
             });
         })
+    }
+}
+
+/// Takes time. [`Error::Binary`] when the file is not an image.
+pub fn read(
+    core: &Core,
+    project: ProjectId,
+    file: &RelPath,
+    svg: SvgRenderer,
+) -> Result<Arc<RenderImage>, Error> {
+    decode(core.image(project, file)?, svg)
+}
+
+fn decode(image: readtree_core::Image, svg: SvgRenderer) -> Result<Arc<RenderImage>, Error> {
+    let format = match image.kind {
+        ImageKind::Png => ImageFormat::Png,
+        ImageKind::Jpeg => ImageFormat::Jpeg,
+        ImageKind::Gif => ImageFormat::Gif,
+        ImageKind::Webp => ImageFormat::Webp,
+        ImageKind::Svg => ImageFormat::Svg,
+    };
+    let image = Image::from_bytes(format, image.bytes).to_image_data(svg);
+    image.map_err(|_| Error::DamagedImage)
+}
+
+/// The image of a tab.
+pub struct Picture(Arc<RenderImage>);
+
+impl Picture {
+    pub fn new(image: Arc<RenderImage>, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| {
+            // GPUI keeps a copy of what it drew.
+            cx.on_release(|this: &mut Self, cx| cx.drop_image(this.0.clone(), None))
+                .detach();
+            Self(image)
+        })
+    }
+
+    /// All of it, in the middle, at its own size or smaller.
+    pub fn view(&self, name: String) -> impl IntoElement + use<> {
+        let image = img(self.0.clone())
+            // A GIF only moves with one.
+            .id("image")
+            .test_support()
+            .flex_none()
+            .max_w_full()
+            .max_h_full();
+        // GPUI does not tell a screen reader about the image itself.
+        div()
+            .id("picture")
+            .test_support()
+            .role(Role::Image)
+            .aria_label(name)
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .child(image)
     }
 }
 
