@@ -89,7 +89,8 @@ jobs:
           # winget finds the installed app by this code.
           & 'C:\Program Files\Git\bin\bash.exe' packaging/channels.sh
           if ($LASTEXITCODE) { throw 'the files for winget failed' }
-          winget validate --manifest target/packages/channels/winget --disable-interactivity
+          # The winget of the runner is older than the format, and warns about it. An error still fails.
+          winget validate --manifest target/packages/channels/winget --ignore-warnings --disable-interactivity
           if ($LASTEXITCODE) { throw 'winget does not accept the files' }
           $code = (Select-String "^ProductCode: '(.*)'" target/packages/channels/winget/*.installer.yaml).Matches[0].Groups[1].Value
           if (-not (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$code")) { throw "nothing is installed as $code" }
