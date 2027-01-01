@@ -46,8 +46,8 @@ if [ -f "$package" ]; then
     mkdir -p "$out/winget"
     common="PackageIdentifier: Allisson.Readtree
 PackageVersion: $version"
-    # winget-pkgs refuses the formats older than 1.12.
-    format=1.28.0
+    # The oldest format that winget-pkgs accepts, so that an old winget can also check the files.
+    format=1.12.0
     # winget warns when this line is missing.
     schema="# yaml-language-server: \$schema=https://aka.ms/winget-manifest"
     cat > "$out/winget/Allisson.Readtree.yaml" <<YAML
