@@ -44,10 +44,10 @@ fi
 package=target/packages/readtree-$version-windows-x64.exe
 if [ -f "$package" ]; then
     mkdir -p "$out/winget"
-    # An old version of the format, so that an old winget can also check the files.
     common="PackageIdentifier: Allisson.Readtree
 PackageVersion: $version"
-    format=1.10.0
+    # winget-pkgs refuses the formats older than 1.12.
+    format=1.28.0
     # winget warns when this line is missing.
     schema="# yaml-language-server: \$schema=https://aka.ms/winget-manifest"
     cat > "$out/winget/Allisson.Readtree.yaml" <<YAML
